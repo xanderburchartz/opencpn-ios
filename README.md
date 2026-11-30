@@ -4,11 +4,11 @@ An unofficial port of [OpenCPN](https://opencpn.org) 5.14.2 to iPhone and iPad.
 
 The app is the regular OpenCPN chart plotter, built for iOS with wxWidgets 3.3 on Qt 6. That
 is the same route as the Android version of OpenCPN. The screens follow iOS: the toolbar, the
-compass and GPS box, the zoom buttons and the SOG/COG box are drawn in iOS style, Options
+compass and GPS box, the zoom buttons and the SOG/COG box are drawn in iOS style, Settings
 works like the iOS Settings app, and dialogs open as sheets that fit the screen. On an iPad
 with a trackpad, and in the iPad app on a Mac, you scroll with two fingers and pinch to zoom.
 Plugins are built into the app, because iOS does not allow apps to load them at runtime. After
-a fresh install all plugins are off; turn them on under Options › Plugins.
+a fresh install all plugins are off; turn them on under Settings › Plugins.
 
 > **Made with Claude Code.** This port was developed by Xander Burchartz together with
 > [Claude Code](https://claude.com/product/claude-code), Anthropic's AI coding assistant. Claude wrote
@@ -18,7 +18,7 @@ a fresh install all plugins are off; turn them on under Options › Plugins.
 <p>
   <img src="docs/screenshots/ipad-chart.jpg" alt="Chart of the Markermeer on an iPad" width="24%">
   <img src="docs/screenshots/ipad-grib.jpg" alt="GRIB wind forecast with the GRIB panel on an iPad" width="24%">
-  <img src="docs/screenshots/iphone-settings.jpg" alt="Options screen on an iPhone" width="16%">
+  <img src="docs/screenshots/iphone-settings.jpg" alt="Settings screen on an iPhone" width="16%">
   <img src="docs/screenshots/iphone-navico-autopilot.jpg" alt="Navico autopilot panel over the chart on an iPhone, connected to a NAC-3 (Dutch user interface)" width="16%">
 </p>
 
@@ -82,7 +82,7 @@ free Apple ID: see [docs/building.md](docs/building.md).
 |---|---|
 | `app/` | iOS-specific code: app window, touch handling, file picker, OpenGL ES layer, plugin registration |
 | `patches/` | changes to OpenCPN, wxWidgets and the plugins, applied by `scripts/apply-patches.sh` |
-| `scripts/` | fetching the third-party source, building, signing |
+| `scripts/` | fetching the third-party source, building, signing; `scripts/testflight-feedback/` copies TestFlight feedback to issues |
 | `cmake/`, `app/cmake/` | build configuration |
 | `spikes/` | small test programs from the start of the port |
 | `docs/` | build guide, licence notes, o-charts notes |

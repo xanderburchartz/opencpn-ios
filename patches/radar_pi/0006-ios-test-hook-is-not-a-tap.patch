@@ -1,0 +1,42 @@
+radar_pi on iOS: a test hook's press is not a user's tap
+
+The app's own test hooks (OCPNIOS_TEST_SCREEN, the visual set) press the
+radar's toolbar button to show the radar window with radar_pi's emulator.
+That press is not a user's action: with OCPNIOS_TEST_NOT_A_TAP set while a
+test screen runs (OCPNIOS_TEST_SCREEN), the toolbar callback and
+ShowRadarControl do not give radar_pi permission to send (m_ios_user_action),
+so no real radar is woken or switched on. The switch can only make the gate
+stricter, never open it. The
+emulator's own control sends nothing over the network and needs no
+permission.
+
+iOS only (__OCPN__IOS__), and only with that variable set by the test hooks;
+other platforms are not affected.
+
+diff --git a/src/radar_pi.cpp b/src/radar_pi.cpp
+index 6bf5da0..2c1034b 100644
+--- a/src/radar_pi.cpp
++++ b/src/radar_pi.cpp
+@@ -755,7 +755,9 @@ int radar_pi::GetArpaTargetCount(void) {
+ 
+ void radar_pi::ShowRadarControl(int radar, bool show, bool reparent) {
+ #ifdef __OCPN__IOS__
+-  if (show) m_ios_user_action = true;  // called from a tap or menu only
++  // A tap or menu only; a test hook's call (see OnToolbarToolCallback) gives no permission.
++  if (show && !(getenv("OCPNIOS_TEST_SCREEN") && getenv("OCPNIOS_TEST_NOT_A_TAP")))
++    m_ios_user_action = true;
+ #endif
+   LOG_DIALOG(wxT("ShowRadarControl(%d, %d)"), radar, (int)show);
+   m_settings.show_radar_control[radar] = show;
+@@ -798,7 +800,10 @@ void radar_pi::OnToolbarToolCallback(int id) {
+     return;
+   }
+ #ifdef __OCPN__IOS__
+-  m_ios_user_action = true;
++  // The app's own test hooks press the button without a user: no permission to send.
++  // Only ever stricter, and only while a test screen runs (OCPNIOS_TEST_SCREEN).
++  if (!(getenv("OCPNIOS_TEST_SCREEN") && getenv("OCPNIOS_TEST_NOT_A_TAP")))
++    m_ios_user_action = true;
+ #endif
+   if (!EnsureRadarSelectionComplete(false)) {
+     return;

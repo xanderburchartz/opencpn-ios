@@ -1,0 +1,25 @@
+watchdog_pi: release the toolbar button when the window is hidden
+
+The toolbar button is a check tool that only followed taps on the button
+itself. Closing the window another way (Done on iOS, the close box on the
+desktop) left it pressed. All platforms (upstream candidate).
+
+diff --git a/src/watchdog_pi.cpp b/src/watchdog_pi.cpp
+index a2d984d..c942fa8 100644
+--- a/src/watchdog_pi.cpp
++++ b/src/watchdog_pi.cpp
+@@ -318,6 +318,14 @@ void watchdog_pi::OnToolbarToolCallback(int id)
+         icon.CopyFromBitmap(*_img_watchdog);
+         m_WatchdogDialog->SetIcon(icon);
+         m_ConfigurationDialog->SetIcon(icon);
++
++        // Closing the window without the toolbar button (its close box) left the
++        // button pressed.
++        m_WatchdogDialog->Bind(wxEVT_SHOW, [this](wxShowEvent &event) {
++            event.Skip();
++            if (!event.IsShown())
++                SetToolbarItemState(m_leftclick_tool_id, false);
++        });
+     }
+ 
+     m_WatchdogDialog->Show(!m_WatchdogDialog->IsShown());

@@ -1,0 +1,74 @@
+polar_pi: closing the Polar window hides it
+
+PolarDialog is a wxFrame that polar_pi keeps (m_pPolarDialog) and feeds with
+NMEA sentences and toolbar toggles. Closing the frame destroyed it while the
+plugin kept the pointer: the next NMEA sentence or toolbar tap used freed
+memory (polar_pi::SetNMEASentence / OnToolbarToolCallback, EXC_BAD_ACCESS).
+On iOS the sheet's Done button closes the frame; on Linux Alt+F4 now hides
+the window instead of crashing the app the same way.
+
+A vetoable close now hides the window through polar_pi::OnPolarDialogClose,
+as the toolbar button does; a close that cannot be vetoed still destroys it.
+The destructor clears the plugin's pointer, so a destroyed dialog is never
+used again. No platform hook.
+
+diff --git a/src/PolarDialog.cpp b/src/PolarDialog.cpp
+index 105e105..a19849c 100644
+--- a/src/PolarDialog.cpp
++++ b/src/PolarDialog.cpp
+@@ -19,6 +19,7 @@ PolarDlg( parent, wxID_ANY, _("Polar Diagram"), wxDefaultPosition, wxSize(1024,6
+ 
+ 	timerRPM = new wxTimer (this,501);
+ 	this->Connect( timerRPM->GetId(),wxEVT_TIMER, wxTimerEventHandler( PolarDialog::OnTimerRPM ),NULL,this);
++	this->Connect( wxEVT_CLOSE_WINDOW, wxCloseEventHandler( PolarDialog::OnClose ) );
+ }
+ 
+ PolarDialog::~PolarDialog(void)
+@@ -26,8 +27,23 @@ PolarDialog::~PolarDialog(void)
+ 	timer->Stop();
+ 	this->Disconnect( 500 ,wxEVT_TIMER, wxTimerEventHandler( PolarDialog::OnTimer ),NULL,this);
+ 	this->Disconnect( 501 ,wxEVT_TIMER, wxTimerEventHandler( PolarDialog::OnTimerRPM ),NULL,this);
++	this->Disconnect( wxEVT_CLOSE_WINDOW, wxCloseEventHandler( PolarDialog::OnClose ) );
+ 	delete timerRPM;
+ 	delete timer;
++	plugin->OnPolarDialogDestroyed();
++}
++
++// polar_pi keeps this window and feeds it NMEA data and toolbar toggles, so a
++// close (for example Alt+F4, or the Done button of the iOS sheet) must not
++// destroy the frame: hide it instead, as the toolbar button does.
++void PolarDialog::OnClose( wxCloseEvent& event )
++{
++	if(!event.CanVeto()) {
++		event.Skip();
++		return;
++	}
++	event.Veto();
++	plugin->OnPolarDialogClose();
+ }
+ 
+ void PolarDialog::OnToggleButtonRecord( wxCommandEvent& event )
+diff --git a/src/PolarDialog.h b/src/PolarDialog.h
+index 723b8bc..4a3fd11 100644
+--- a/src/PolarDialog.h
++++ b/src/PolarDialog.h
+@@ -38,6 +38,7 @@ class PolarDialog : public PolarDlg
+ 		void OnToggleButtonRecord( wxCommandEvent& event );
+ 		void OnButtonClickClearData( wxCommandEvent& event );
+ 		void OnSizePolarDlg( wxSizeEvent& event );
++		void OnClose( wxCloseEvent& event );
+ 
+ 		polar_pi*	plugin;
+ 		Polar*		polar;
+diff --git a/src/polar_pi.h b/src/polar_pi.h
+index fa86f75..fb0311e 100644
+--- a/src/polar_pi.h
++++ b/src/polar_pi.h
+@@ -88,6 +88,7 @@ public:
+ 
+       bool GetUseMS(void){ return m_bPolarUseMS; }
+       void OnPolarDialogClose();
++      void OnPolarDialogDestroyed() { m_pPolarDialog = NULL; }
+ 
+ 	  Options			*opt;
+ 

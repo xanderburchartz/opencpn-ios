@@ -1,0 +1,85 @@
+radar_pi on iOS: scan every network card, keep a hidden radar panel hidden
+
+1. NavicoLocate and RaymarineLocate rescan the network cards only on a real
+   select() error. On a timeout errno still held an older error (such as a
+   failed bind of one card), so the thread rescanned every second and, once
+   the user had opened the radar, sent the Navico wake command every second.
+   All platforms (upstream candidate).
+2. socketutil: on Apple platforms also set SO_REUSEPORT on multicast receive
+   sockets. With SO_REUSEADDR alone a second socket on INADDR_ANY and the same
+   port fails on BSD, so only the first card was scanned (Navico 6878,
+   Raymarine 5800). iOS and macOS desktop (upstream candidate for macOS).
+3. radar_pi.cpp, iOS only: when a layout restore (after the plugins were
+   reloaded for a language change) shows a radar panel that should be hidden,
+   hide it again. It showed as an empty white window. Logged each time.
+
+diff --git a/src/navico/NavicoLocate.cpp b/src/navico/NavicoLocate.cpp
+index d6a8394..2da5701 100644
+--- a/src/navico/NavicoLocate.cpp
++++ b/src/navico/NavicoLocate.cpp
+@@ -152,7 +152,9 @@ void *NavicoLocate::Entry(void) {
+     }
+ 
+     r = select(maxFd + 1, &fdin, 0, 0, &tv);
+-    if (r <= 0 && errno != 0) {
++    // Only a real select() error: on a timeout errno still holds an older error (such as
++    // a failed bind of one of the cards), which made this rescan, and wake, every second.
++    if (r < 0) {
+       UpdateEthernetCards();
+       rescan_network_cards = 0;
+     }
+diff --git a/src/radar_pi.cpp b/src/radar_pi.cpp
+index abb8944..6bf5da0 100644
+--- a/src/radar_pi.cpp
++++ b/src/radar_pi.cpp
+@@ -1185,6 +1185,17 @@ void radar_pi::TimedControlUpdate() {
+ 
+   bool updateAllControls = m_notify_control_dialog;
+   m_notify_control_dialog = false;
++#ifdef __OCPN__IOS__
++  // iOS: after a language change OpenCPN restores its window layout after the plugins
++  // were reloaded, which showed a hidden radar panel again as an empty white window.
++  for (size_t r = 0; r < M_SETTINGS.radar_count; r++) {
++    if (m_radar[r] && m_radar[r]->IsPaneShown() && !(m_settings.show && m_settings.show_radar[r])) {
++      // Logged so that a loop (hidden twice a second) would show up in the log.
++      LOG_INFO(wxT("radar_pi: hiding radar %d panel shown by a layout restore"), (int)r);
++      m_notify_radar_window_viz = true;
++    }
++  }
++#endif
+   if (m_opengl_mode_changed || m_notify_radar_window_viz) {
+     m_opengl_mode_changed = false;
+     m_notify_radar_window_viz = false;
+diff --git a/src/raymarine/RaymarineLocate.cpp b/src/raymarine/RaymarineLocate.cpp
+index 629f40f..280af33 100644
+--- a/src/raymarine/RaymarineLocate.cpp
++++ b/src/raymarine/RaymarineLocate.cpp
+@@ -185,7 +185,8 @@ void *RaymarineLocate::Entry(void) {
+     }
+ 
+     r = select(maxFd + 1, &fdin, 0, 0, &tv);
+-    if (r <= 0 && errno != 0) {
++    // Only a real select() error: on a timeout errno still holds an older error.
++    if (r < 0) {
+       UpdateEthernetCards();
+       rescan_network_cards = 0;
+     }
+diff --git a/src/socketutil.cpp b/src/socketutil.cpp
+index ee0afb4..9e8436f 100644
+--- a/src/socketutil.cpp
++++ b/src/socketutil.cpp
+@@ -187,6 +187,14 @@ SOCKET startUDPMulticastReceiveSocket(const NetworkAddress &interface_address, c
+     error_message << _("Cannot set reuse address option on socket");
+     goto fail;
+   }
++#ifdef __APPLE__
++  // On BSD systems SO_REUSEADDR does not let a second socket bind INADDR_ANY to the same
++  // port, so only the first network card could be scanned. SO_REUSEPORT does.
++  if (setsockopt(rx_socket, SOL_SOCKET, SO_REUSEPORT, (const char *)&one, sizeof(one))) {
++    error_message << _("Cannot set reuse port option on socket");
++    goto fail;
++  }
++#endif
+ 
+   if (::bind(rx_socket, (struct sockaddr *)&listenAddress, sizeof(listenAddress)) < 0) {
+     error_message << _("Cannot bind UDP socket to port ") << ntohs(mcast_address.port);

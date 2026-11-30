@@ -68,6 +68,9 @@ function(ocpnios_bundle_data target)
   # Afbeeldingen voor de iOS-vormgeving (schakelaars, app/ios/touch_ui.cpp).
   file(GLOB _iosui "${OCPNIOS_ROOT}/app/ios/ui/*.svg")
   _ocpnios_add_res(${target} SharedSupport/uidata/ios ${_iosui})
+  # Plugin icons in Settings > Plugins (app/ios/plugin_rows_ios.cpp).
+  file(GLOB _iospi "${OCPNIOS_ROOT}/app/ios/ui/plugins/*.png")
+  _ocpnios_add_res(${target} SharedSupport/uidata/ios/plugins ${_iospi})
 
   # Data van de ingebouwde plugins, zoals de Mac-bundel: SharedSupport/plugins/<naam>/data.
   set(_pis dashboard_pi grib_pi wmm_pi chartdldr_pi radar_pi)
@@ -90,6 +93,13 @@ function(ocpnios_bundle_data target)
         _ocpnios_add_res(${target} "SharedSupport/plugins/${pi}/data" "${_pd}/${_rel}")
       endif()
     endforeach()
+    # Some plugins load their panel icon from UserIcons next to data (climatology_pi:
+    # GetPluginDataDir()/UserIcons/climatology_panel.png).
+    file(GLOB _ui "${OCPNIOS_ROOT}/upstream/${pi}/UserIcons/*.png"
+                  "${OCPNIOS_ROOT}/upstream/${pi}/UserIcons/*.svg")
+    if(_ui)
+      _ocpnios_add_res(${target} "SharedSupport/plugins/${pi}/UserIcons" ${_ui})
+    endif()
   endforeach()
 endfunction()
 

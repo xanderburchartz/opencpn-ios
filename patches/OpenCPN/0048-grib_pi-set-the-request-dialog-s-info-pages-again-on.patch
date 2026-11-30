@@ -1,0 +1,82 @@
+From 7660ff5281d1e88b8dc1d37e1b26648b9747170f Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 10:30:45 +0100
+Subject: [PATCH] grib_pi: set the request dialog's info pages again on a
+ colour change
+
+The two info pages of the GRIB request dialog (ECMWF forecast, local
+models) carry the window and text colours in their own HTML, taken when
+the dialog is created. After a switch between light and dark mode the
+text kept the old colour: black text on a dark page.
+
+The pages are now built in SetInfoPages() and set again when an info page
+receives wxEVT_SYS_COLOUR_CHANGED. All platforms: on the desktop the
+pages also follow a switch of the system colours; their content is
+unchanged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ plugins/grib_pi/src/GribRequestDialog.cpp | 26 +++++++++++++++++------
+ plugins/grib_pi/src/GribRequestDialog.h   |  2 ++
+ 2 files changed, 21 insertions(+), 7 deletions(-)
+
+diff --git a/plugins/grib_pi/src/GribRequestDialog.cpp b/plugins/grib_pi/src/GribRequestDialog.cpp
+index 15c09fba1..1a0618ec1 100644
+--- a/plugins/grib_pi/src/GribRequestDialog.cpp
++++ b/plugins/grib_pi/src/GribRequestDialog.cpp
+@@ -167,6 +167,25 @@ GribRequestSetting::GribRequestSetting(GRIBUICtrlBar &parent)
+   m_bTransferSuccess = true;
+   m_downloadType = GribDownloadType::NONE;
+ 
++  SetInfoPages();
++  // The pages carry the colours in their HTML: set them again when the system
++  // colours change (e.g. a switch between light and dark mode).
++  for (wxHtmlWindow *page : {m_htmlWinWorld, m_htmlInfoWin}) {
++    page->Bind(wxEVT_SYS_COLOUR_CHANGED, [this](wxSysColourChangedEvent &ev) {
++      SetInfoPages();
++      ev.Skip();
++    });
++  }
++  ReadLocalCatalog();
++  m_bLocal_source_selected = false;
++  EnableDownloadButtons();
++
++  m_selectedAtmModelIndex = 0;
++  m_selectedWaveModelIndex = 0;
++  InitializeXygribDialog();
++}
++
++void GribRequestSetting::SetInfoPages() {
+   auto bg = wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOW)
+                 .GetAsString(wxC2S_HTML_SYNTAX);
+   auto fg = wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT)
+@@ -227,13 +246,6 @@ GribRequestSetting::GribRequestSetting(GRIBUICtrlBar &parent)
+         "<p>Collection of local weather models from various sources available "
+         "for download over the internet.</p>"
+         "</font></body></html>"));
+-  ReadLocalCatalog();
+-  m_bLocal_source_selected = false;
+-  EnableDownloadButtons();
+-
+-  m_selectedAtmModelIndex = 0;
+-  m_selectedWaveModelIndex = 0;
+-  InitializeXygribDialog();
+ }
+ 
+ GribRequestSetting::~GribRequestSetting() {
+diff --git a/plugins/grib_pi/src/GribRequestDialog.h b/plugins/grib_pi/src/GribRequestDialog.h
+index 8086850ce..12063f51c 100644
+--- a/plugins/grib_pi/src/GribRequestDialog.h
++++ b/plugins/grib_pi/src/GribRequestDialog.h
+@@ -240,6 +240,8 @@ private:
+   void SetCompactLayout();
+ #endif
+   void ReadLocalCatalog();
++  /** Set the text of the two info pages in the current system colours. */
++  void SetInfoPages();
+   void FillTreeCtrl(wxJSONValue &data);
+   void ApplyRequestConfig(unsigned rs, unsigned it, unsigned tr);
+   wxString WriteMail();
+-- 
+2.54.0 (Apple Git-157)
+

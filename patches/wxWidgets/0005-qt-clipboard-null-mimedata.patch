@@ -1,0 +1,29 @@
+wxClipboard on Qt: no crash when Qt has no clipboard data
+
+QClipboard::mimeData() returns a null pointer when there is no data to read; on
+iOS this happens with an empty or unreadable pasteboard. GetData() and
+IsSupported() dereferenced it: OpenCPN crashed on a long press on the chart,
+whose menu checks the clipboard for KML (TestFlight build 12.1). Return false
+instead. Only src/qt/clipbrd.cpp; affects the Qt port on every platform.
+
+--- a/src/qt/clipbrd.cpp
++++ b/src/qt/clipbrd.cpp
+@@ -111,6 +111,9 @@
+     wxCHECK_MSG( m_open, false, wxT("clipboard not open") );
+ 
+     const QMimeData *MimeData = QtClipboard->mimeData( (QClipboard::Mode)Mode() );
++    // Qt returns no data when the clipboard is empty or not readable (iOS).
++    if ( !MimeData )
++        return false;
+     return data.QtSetDataFrom(*MimeData);
+ }
+ 
+@@ -122,6 +125,8 @@
+ bool wxClipboard::IsSupported( const wxDataFormat& format )
+ {
+     const QMimeData *data = QtClipboard->mimeData( (QClipboard::Mode)Mode() );
++    if ( !data )
++        return false;
+     if (format.GetType() == wxDF_BITMAP)
+     {
+         return data->hasImage();

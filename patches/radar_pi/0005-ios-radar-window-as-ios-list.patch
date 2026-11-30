@@ -1,0 +1,196 @@
+radar_pi on iOS: the radar window as an iOS list
+
+The small radar window (MessageBox, shown when no radar answers or with the
+"Select radar types" and "Hide Radar" buttons) becomes an inset grouped list
+on iOS, for the popover (iPad) or sheet (iPhone) the app puts it in:
+- per radar its name as a section heading and a "Status" row with the first
+  line of the state in grey on the right (without the radar name, the heading
+  already shows it), instead of a box with a white text field;
+- "Select radar types" as a row with a chevron directly under the status rows
+  (above the NMEA and statistics boxes): the last row of that card when there
+  is one radar, its own card (with a gap above it) with more radars;
+- "Hide Radar" and "Close" as rows in a card of their own.
+Rows are styled by the app's iOS layer through ocpnios_ListRow(); a row is
+restyled only when the radar name, its text or its place changes
+(UpdateMessage runs every second). The wrapping of the long status text on
+iOS is gone with the text field.
+
+iOS only (__OCPN__IOS__); other platforms are not affected.
+
+diff --git a/include/MessageBox.h b/include/MessageBox.h
+index b5e3390..52bf7ca 100644
+--- a/include/MessageBox.h
++++ b/include/MessageBox.h
+@@ -130,6 +130,14 @@ private:
+     // For each radar we have a text box
+     wxStaticBox* m_radar_box[4];
+     wxStaticText* m_radar_text[4];
++#ifdef __OCPN__IOS__
++    // iOS: per radar a heading with its name and a "Status" row (ocpnios_ListRow).
++    wxStaticText* m_radar_head[4];
++    wxButton* m_status_row[4];
++    wxString m_status_key[4];  // last status text and card place per row
++    int m_choose_pos;          // card place of "Select radar types"
++    wxSizerItem *m_choose_gap; // gap above it when it is a card of its own
++#endif
+ 
+     // MessageBox
+     wxButton* m_choose_button;
+diff --git a/src/MessageBox.cpp b/src/MessageBox.cpp
+index 89057e3..3b5e291 100644
+--- a/src/MessageBox.cpp
++++ b/src/MessageBox.cpp
+@@ -35,6 +35,13 @@
+ #include "RadarInfo.h"
+ #include "RadarPanel.h"
+ 
++#ifdef __OCPN__IOS__
++// iOS layer (app/ios/connections_ios.cpp): a button drawn as a row of an iOS list.
++// kind 0 row to a next page (chevron), 1 action in text colour; pos 0 the only row of
++// its card, 1 first, 2 middle, 3 last; value in grey on the right.
++void ocpnios_ListRow(wxButton *b, int kind, int pos, const wxString &value);
++#endif
++
+ PLUGIN_BEGIN_NAMESPACE
+ 
+ enum {  // process ID's
+@@ -76,6 +83,12 @@ void MessageBox::Init() {
+   m_message_sizer = 0;
+   CLEAR_STRUCT(m_radar_box);
+   CLEAR_STRUCT(m_radar_text);
++#ifdef __OCPN__IOS__
++  CLEAR_STRUCT(m_radar_head);
++  CLEAR_STRUCT(m_status_row);
++  m_choose_pos = -1;
++  m_choose_gap = 0;
++#endif
+ }
+ 
+ bool MessageBox::Create(wxWindow *parent, radar_pi *pi) {
+@@ -137,10 +150,24 @@ void MessageBox::CreateControls() {
+ #endif
+ 
+   for (int i = 0; i < RADARS; i++) {
++#ifdef __OCPN__IOS__
++    // iOS: the radar's name as a section heading and its state as a "Status" row,
++    // instead of a box with a white text field.
++    m_radar_head[i] = new wxStaticText(this, wxID_ANY, wxT(""));
++    m_message_sizer->Add(m_radar_head[i], 0, wxLEFT | wxTOP, 8);
++    m_status_row[i] = new wxButton(this, wxID_ANY, _("Status"));
++    m_status_row[i]->Disable();
++    m_message_sizer->Add(m_status_row[i], 0, wxEXPAND | wxTOP, 4);
++    m_radar_head[i]->Hide();
++    m_status_row[i]->Hide();
++#endif
+     m_radar_box[i] = new wxStaticBox(this, wxID_ANY, wxT(""));
+     m_radar_box[i]->SetFont(m_pi->m_font);
+     wxStaticBoxSizer *ipSizer = new wxStaticBoxSizer(m_radar_box[i], wxVERTICAL);
+     m_message_sizer->Add(ipSizer, 0, wxEXPAND | wxALL, BORDER * 2);
++#ifdef __OCPN__IOS__
++    m_message_sizer->Hide(ipSizer);
++#endif
+ 
+     wxString presence;
+     for (size_t r = 0; r < M_SETTINGS.radar_count; r++) {
+@@ -154,6 +181,10 @@ void MessageBox::CreateControls() {
+     m_radar_box[i]->Hide();
+     m_radar_text[i]->Hide();
+   }
++#ifdef __OCPN__IOS__
++  // "Select radar types" goes here, directly under the status rows (see below).
++  const size_t choose_at = m_message_sizer->GetItemCount();
++#endif
+ 
+   wxStaticBox *optionsBox = new wxStaticBox(this, wxID_ANY, _("Required OpenCPN option"));
+   optionsBox->SetFont(m_pi->m_font);
+@@ -225,7 +256,11 @@ void MessageBox::CreateControls() {
+   m_choose_button = new wxButton(this, ID_MSG_CHOOSE, _("Select radar types"), wxDefaultPosition, wxDefaultSize, 0);
+   m_choose_button->SetFont(m_pi->m_font);
+ #ifdef __OCPN__IOS__
+-  m_message_sizer->Add(m_choose_button, 0, wxEXPAND | wxTOP, 8);
++  // Directly under the last radar's status row, as the last row of that card, above the
++  // NMEA and statistics boxes.
++  m_message_sizer->Insert(choose_at, m_choose_button, 0, wxEXPAND);
++  // With more than one radar it is a card of its own: a gap above it (UpdateMessage).
++  m_choose_gap = m_message_sizer->InsertSpacer(choose_at, 20);
+ #else
+   m_message_sizer->Add(m_choose_button, 0, wxALL, BORDER);
+ #endif
+@@ -234,7 +269,9 @@ void MessageBox::CreateControls() {
+   m_hide_radar = new wxButton(this, ID_MSG_HIDE, _("&Hide Radar"), wxDefaultPosition, wxDefaultSize, 0);
+   m_hide_radar->SetFont(m_pi->m_font);
+ #ifdef __OCPN__IOS__
+-  m_message_sizer->Add(m_hide_radar, 0, wxEXPAND | wxTOP, 8);
++  m_message_sizer->AddSpacer(20);  // gap between cards (a border was not applied)
++  m_message_sizer->Add(m_hide_radar, 0, wxEXPAND);
++  ocpnios_ListRow(m_hide_radar, 1, 0, wxString());
+ #else
+   m_message_sizer->Add(m_hide_radar, 0, wxALL, BORDER);
+ #endif
+@@ -244,7 +281,9 @@ void MessageBox::CreateControls() {
+   m_close_button = new wxButton(this, ID_MSG_CLOSE, _("&Close"), wxDefaultPosition, wxDefaultSize, 0);
+   m_close_button->SetFont(m_pi->m_font);
+ #ifdef __OCPN__IOS__
+-  m_message_sizer->Add(m_close_button, 0, wxEXPAND | wxTOP, 8);
++  m_message_sizer->AddSpacer(20);
++  m_message_sizer->Add(m_close_button, 0, wxEXPAND);
++  ocpnios_ListRow(m_close_button, 1, 0, wxString());
+ #else
+   m_message_sizer->Add(m_close_button, 0, wxALL, BORDER);
+ #endif
+@@ -377,19 +416,38 @@ bool MessageBox::UpdateMessage(bool force) {
+   m_have_mag_heading->SetValue(haveMagHeading);
+   m_have_variation->SetValue(haveVariation);
+ 
++#ifdef __OCPN__IOS__
++  // iOS: per radar its name as a heading and a "Status" row with the first line of the
++  // state in grey. One radar: its status and "Select radar types" form one card; more
++  // radars: each status alone and the radar types row on its own card.
++  // This runs every second: restyle a row only when its text or place changes.
++  const bool one = M_SETTINGS.radar_count == 1;
++  for (size_t r = 0; r < RADARS; r++) {
++    const bool used = r < M_SETTINGS.radar_count && m_pi->m_radar[r];
++    if (used) {
++      wxString status = m_pi->m_radar[r]->GetInfoStatus().BeforeFirst('\n');
++      // The heading already names the radar: "Navico Halo A: Initializing" -> "Initializing".
++      status.StartsWith(m_pi->m_radar[r]->m_name + wxT(": "), &status);
++      const wxString key = m_pi->m_radar[r]->m_name + wxT("|") + status + (one ? wxT("|1") : wxT("|0"));
++      if (m_status_key[r] != key) {
++        m_status_key[r] = key;
++        m_radar_head[r]->SetLabel(m_pi->m_radar[r]->m_name);
++        ocpnios_ListRow(m_status_row[r], 1, one ? 1 : 0, status);
++      }
++    }
++    m_radar_head[r]->Show(used);
++    m_status_row[r]->Show(used);
++  }
++  if (m_choose_pos != (one ? 3 : 0)) {
++    m_choose_pos = one ? 3 : 0;
++    ocpnios_ListRow(m_choose_button, 0, m_choose_pos, wxString());
++    if (m_choose_gap) m_choose_gap->Show(!one);
++  }
++#else
+   for (size_t r = 0; r < M_SETTINGS.radar_count; r++) {
+     if (m_pi->m_radar[r]) {
+       wxString info = m_pi->m_radar[r]->GetInfoStatus();
+       m_radar_text[r]->SetLabel(info);
+-#ifdef __OCPN__IOS__
+-      // iOS: wrap long messages; on the iPhone they ran off the right edge.
+-      {
+-        // Width of the sheet itself (wxGetDisplaySize did not return the screen width in
+-        // points here); 400 before the first size is known.
+-        const int cw = GetClientSize().x;
+-        m_radar_text[r]->Wrap(cw > 200 ? cw - 40 : 400);
+-      }
+-#endif
+       m_radar_text[r]->Show();
+       m_radar_box[r]->SetLabel(m_pi->m_radar[r]->m_name);
+       m_radar_box[r]->Show();
+@@ -401,6 +459,7 @@ bool MessageBox::UpdateMessage(bool force) {
+     m_radar_box[r]->Hide();
+     m_radar_box[r]->Layout();
+   }
++#endif
+ 
+   wxString label;
+ 

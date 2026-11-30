@@ -1,0 +1,66 @@
+From 5585cb8d7bace7d5b0f57aba4782922dce275416 Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 08:48:47 +0100
+Subject: [PATCH] chcanv: on iOS, let the app choose the scale bar colour
+
+The simplified scale bar is drawn in UBLCK, which is black in the day,
+dusk and night colour tables. On the dark dusk and night charts the bar
+and its label could not be seen.
+
+On iOS the colour now goes through a hook of the app layer,
+ocpnios_ScaleBarColour() (declared in ios_hooks.h), which returns UBLCK
+unchanged in day and a readable colour at dusk and night. The colour is
+held in one variable for the line and the text.
+
+Other platforms: no change in behaviour; the pen and the text use the
+same UBLCK colour as before.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/src/chcanv.cpp              | 8 ++++++--
+ model/include/model/ios_hooks.h | 3 +++
+ 2 files changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/gui/src/chcanv.cpp b/gui/src/chcanv.cpp
+index 760596a49..cbcb7f455 100644
+--- a/gui/src/chcanv.cpp
++++ b/gui/src/chcanv.cpp
+@@ -6876,7 +6876,11 @@ void ChartCanvas::ScaleBarDraw(ocpnDC &dc) {
+       dist /= 2;
+ 
+     wxString s = wxString::Format("%g ", dist) + getUsrDistanceUnit(unit);
+-    wxPen pen1 = wxPen(GetGlobalColor("UBLCK"), 3, wxPENSTYLE_SOLID);
++    wxColour sbc = GetGlobalColor("UBLCK");
++#ifdef __OCPN__IOS__
++    sbc = ocpnios_ScaleBarColour(sbc);  // UBLCK is black in every scheme
++#endif
++    wxPen pen1 = wxPen(sbc, 3, wxPENSTYLE_SOLID);
+     double rotation = -VPoint.rotation;
+ 
+     ll_gc_ll(blat, blon, rotation * 180 / PI + 90, fromUsrDistance(dist, unit),
+@@ -6896,7 +6900,7 @@ void ChartCanvas::ScaleBarDraw(ocpnDC &dc) {
+ 
+     if (!m_pgridFont) SetupGridFont();
+     dc.SetFont(*m_pgridFont);
+-    dc.SetTextForeground(GetGlobalColor("UBLCK"));
++    dc.SetTextForeground(sbc);
+     int w, h;
+     dc.GetTextExtent(s, &w, &h);
+     double dpi_factor = 1. / g_BasePlatform->GetDisplayDIPMult(this);
+diff --git a/model/include/model/ios_hooks.h b/model/include/model/ios_hooks.h
+index 324a6d513..d7b12dff1 100644
+--- a/model/include/model/ios_hooks.h
++++ b/model/include/model/ios_hooks.h
+@@ -89,6 +89,9 @@ wxString ocpnios_PluginWrap(wxWindow* win, const wxString& text, int width);
+ void ocpnios_RmdFitButtons(wxWindow* dlg, int margin, wxScrolledWindow* winr,
+                            wxScrolledWindow* wint, wxScrolledWindow* winw,
+                            wxScrolledWindow* winl);
++/** Colour of the scale bar: UBLCK, which is black in every colour scheme, is
++ * changed for dusk and night; otherwise it is returned as it is. */
++wxColour ocpnios_ScaleBarColour(const wxColour& colour);
+ void ocpnios_ShowBusyHud();
+ void ocpnios_ShowStartupBusy();
+ wxString ocpnios_TcFull(const wxString& shown);
+-- 
+2.54.0 (Apple Git-157)
+

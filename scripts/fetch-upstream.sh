@@ -53,6 +53,7 @@ COMPONENTS=(
   "vdr_pi|vdr_pi|https://github.com/rgleason/vdr_pi.git|v1.4.00.0|313a1df7a0415806b1df9df67fd0f83671df5c71|ja|"
   "polar_pi|polar_pi|https://github.com/rgleason/polar_pi.git|v1.2.38.0|10e82348848c6fc91e9b46fa1c22f86cfd9cf174|ja|"
   "tactics_pi|tactics_pi|https://github.com/rgleason/tactics_pi.git|v1.0.99.0|21bf683469f197c0e5d5185e120bd3c49cf9336d|ja|"
+  "climatology_pi|climatology_pi|https://github.com/rgleason/climatology_pi.git|2.0.1.0 (catalogus)|ac017914f892a0d0580bf07e09fa1f6b85f77081|ja|"
   "weather_routing_pi|weather_routing_pi|https://github.com/quinton-hoole/weather_routing_pi.git|1.15.45.9 (catalogus)|64ca7af0655c32ed4005973cee9ae7993c220efd|ja|"
   "raymarine_autopilot_pi|raymarine_autopilot_pi|https://github.com/rgleason/raymarine_autopilot_pi.git|v2.3.5.0|477a6c6ebbd0242c72aeeb8e4e34a8bf472aec00|ja|"
   "pypilot_pi|pypilot_pi|https://github.com/rgleason/pypilot_pi.git|v0.53.4.0|8dcc83f26d8e090f09614b5463c0fdb28ac1f3e1|ja|"

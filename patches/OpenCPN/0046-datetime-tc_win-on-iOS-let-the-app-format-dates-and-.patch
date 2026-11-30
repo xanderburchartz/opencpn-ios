@@ -1,0 +1,115 @@
+From 92eb6acd1e520c09396f1a9dd0cf365666c8024d Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 08:00:56 +0100
+Subject: [PATCH] datetime, tc_win: on iOS, let the app format dates and times
+
+ocpn::toUsrDateTimeFormat() writes dates in the order and form of wxWidgets' locale
+info, which on iOS does not follow the region set in the device (American order for
+most users). Like the existing Android hook, iOS gets a hook that formats the
+standard formats in the device's region and returns an empty string for anything
+else, so that the core's own formatting is used. The tide window's date line, which
+chooses its format by g_locale, uses an iOS hook for the calendar day as well.
+
+Only iOS builds are affected: the new code is inside __OCPN__IOS__.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/src/tc_win.cpp              |  8 ++++++++
+ model/include/model/ios_hooks.h | 10 ++++++++++
+ model/src/datetime.cpp          |  7 +++++++
+ 3 files changed, 25 insertions(+)
+
+diff --git a/gui/src/tc_win.cpp b/gui/src/tc_win.cpp
+index 7955a5615..861b5ca69 100644
+--- a/gui/src/tc_win.cpp
++++ b/gui/src/tc_win.cpp
+@@ -38,6 +38,9 @@
+ #include "model/cutil.h"
+ #include "model/config_vars.h"
+ #include "model/gui_vars.h"
++#ifdef __OCPN__IOS__
++#include "model/ios_hooks.h"
++#endif
+ 
+ #include "abstract_chart_canv.h"
+ #include "chcanv.h"
+@@ -813,10 +816,15 @@ void TCWin::PaintChart(wxDC &dc, const wxRect &chartRect) {
+               m_graph_rect.y + m_graph_rect.height + (2 * h));
+ 
+   wxString sdate;
++#ifdef __OCPN__IOS__
++  sdate = ocpnios_FormatDate(m_graphday.GetYear(), m_graphday.GetMonth() + 1,
++                             m_graphday.GetDay(), 2);
++#else
+   if (g_locale == "en_US")
+     sdate = m_graphday.Format("%A %b %d, %Y");
+   else
+     sdate = m_graphday.Format("%A %d %b %Y");
++#endif
+ 
+   dc.SetFont(*pMFont);
+   dc.GetTextExtent(sdate, &w, &h);
+diff --git a/model/include/model/ios_hooks.h b/model/include/model/ios_hooks.h
+index cefaaa6e6..324a6d513 100644
+--- a/model/include/model/ios_hooks.h
++++ b/model/include/model/ios_hooks.h
+@@ -30,10 +30,12 @@
+ #include <wx/string.h>
+ 
+ class EventVar;
++struct DateTimeFormatOptions;
+ class MyConfig;
+ class wxAuiManager;
+ class wxCheckBox;
+ class wxColour;
++class wxDateTime;
+ class wxDC;
+ class wxDialog;
+ class wxFrame;
+@@ -56,10 +58,18 @@ void ocpnios_ApplySchemeColors(wxFrame* frame);
+ void ocpnios_ConfigLocaleResetOnce(MyConfig* cfg);
+ void ocpnios_ConfigTextScaleDefault(MyConfig* cfg);
+ wxString ocpnios_DisplayPath(const wxString& path);
++/** A calendar day as the iOS region writes it (order, month and day names),
++ * without a time zone conversion. \a month is 1-12; \a weekday 0 none, 1 short,
++ * 2 long name of the day. */
++wxString ocpnios_FormatDate(int year, int month, int day, int weekday);
+ void ocpnios_DrawTtyMessage(wxWindow* win, wxDC& dc, const wxString& ws,
+                             int& data_pos, int y, int line_height);
+ void ocpnios_FloatPluginPanes(wxAuiManager* mgr);
+ void ocpnios_HideBusyHud();
++/** A date and time in the form the iOS region uses, in the time zone of the
++ * options (or the user setting). An empty string: use the core's own format. */
++wxString ocpnios_LocalizedDateTime(const DateTimeFormatOptions& options,
++                                   const wxDateTime& date_time);
+ void ocpnios_MapBundleDataPath(wxString& val);
+ void ocpnios_MapContainerChartDir(wxString& dirname, int& nAdjustChartDirs);
+ void ocpnios_NetmaskRowLayout(wxPanel* row, wxStaticText* text,
+diff --git a/model/src/datetime.cpp b/model/src/datetime.cpp
+index 39e2afc68..6fd741d07 100644
+--- a/model/src/datetime.cpp
++++ b/model/src/datetime.cpp
+@@ -32,6 +32,9 @@
+ #ifdef __ANDROID__
+ #include "androidUTIL.h"
+ #endif
++#ifdef __OCPN__IOS__
++#include "model/ios_hooks.h"
++#endif
+ 
+ #include "model/datetime.h"
+ #include "ocpn_plugin.h"
+@@ -60,6 +63,10 @@ wxString toUsrDateTimeFormat(const wxDateTime date_time,
+   wxString aform = androidGetLocalizedDateTime(options, date_time);
+   if (!aform.IsEmpty()) return aform;
+ #endif
++#ifdef __OCPN__IOS__
++  wxString iform = ocpnios_LocalizedDateTime(options, date_time);
++  if (!iform.IsEmpty()) return iform;
++#endif
+ 
+   // Define a map for custom format specifiers.
+   std::vector<std::pair<wxString, wxString>> formatMap = {
+-- 
+2.54.0 (Apple Git-157)
+

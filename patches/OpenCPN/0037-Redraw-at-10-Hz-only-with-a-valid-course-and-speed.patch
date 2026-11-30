@@ -1,0 +1,39 @@
+From bf929e4deb66651c97ce0d6a2362a41bf0fbc519 Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 12:57:50 +0100
+Subject: [PATCH] Redraw at 10 Hz only with a valid course and speed
+
+OnFrameTenHzTimer set b_update whenever ten-hertz updates were on, also
+without a fix (gCog and gSog NaN). With north-up and Follow off, the
+canvas was then fully refreshed every 100 ms while nothing moved; on iOS,
+where 10 Hz is always on, this kept the CPU busy after a new install.
+Now the 10 Hz refresh runs only when there is own ship motion to show.
+Affects all platforms, only when ten-hertz updates are enabled.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/src/ocpn_frame.cpp | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/gui/src/ocpn_frame.cpp b/gui/src/ocpn_frame.cpp
+index ae2a2fb40..b90d619de 100644
+--- a/gui/src/ocpn_frame.cpp
++++ b/gui/src/ocpn_frame.cpp
+@@ -5490,9 +5490,12 @@ void MyFrame::OnFrameTenHzTimer(wxTimerEvent &event) {
+         gLon = gLon_gt + asin(sa * sD / cy) * 180 / M_PI;
+         gLat = asin(sy * cD + cy * sD * ca) * 180 / M_PI;
+       }
+-    }
+ 
+-    b_update = true;
++      // Only with a valid course and speed is there own ship motion to show.
++      // Without, a full canvas refresh every 100 ms changed nothing on screen
++      // and kept the CPU busy.
++      b_update = true;
++    }
+   }
+ 
+   // In a valid rotation mode ?
+-- 
+2.54.0 (Apple Git-157)
+

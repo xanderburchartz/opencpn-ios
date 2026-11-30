@@ -1,0 +1,86 @@
+iOS: save the preferences on the way to the background as well. iOS never runs
+DeInit(), the only place they were saved, so all autopilot_route settings were lost
+after a restart (app/ios/suspend_save.cpp).
+
+diff --git a/src/autopilot_route_pi.cpp b/src/autopilot_route_pi.cpp
+--- a/src/autopilot_route_pi.cpp
++++ b/src/autopilot_route_pi.cpp
+@@ -122,6 +122,14 @@
+ {
+     AddLocaleCatalog( PLUGIN_CATALOG_NAME );
+ 
++#ifdef __OCPN__IOS__
++    {
++      void ocpnios_AddSuspendSave(void (*)(void*), void*);
++      ocpnios_AddSuspendSave(
++          [](void* pi) { static_cast<autopilot_route_pi*>(pi)->SaveConfig(false); },
++          this);
++    }
++#endif
+     // Read Config
+     wxFileConfig *pConf = GetOCPNConfigObject();
+     pConf->SetPath ( _T( "/Settings/AutopilotRoute" ) );
+@@ -187,7 +195,19 @@
+     m_Timer.Disconnect(wxEVT_TIMER, wxTimerEventHandler( autopilot_route_pi::OnTimer ), NULL, this);
+     
+     RemovePlugInTool(m_leftclick_tool_id);
++
++#ifdef __OCPN__IOS__
++    {
++      void ocpnios_RemoveSuspendSave(void*);
++      ocpnios_RemoveSuspendSave(this);
++    }
++    SaveConfig(true);
++    return true;
++}
+ 
++void autopilot_route_pi::SaveConfig(bool closing)
++{
++#endif
+     // save config
+     wxFileConfig *pConf = GetOCPNConfigObject();
+     pConf->SetPath ( _T( "/Settings/AutopilotRoute" ) );
+@@ -197,9 +217,19 @@
+         pConf->Write("PosX", p.x);
+         pConf->Write("PosY", p.y);
+ 
++#ifdef __OCPN__IOS__
++        if (closing)
++#endif
+         GetFrameAuiManager()->DetachPane(m_ConsoleCanvas);
+     }
++#ifdef __OCPN__IOS__
++    if (closing) {
++      delete m_ConsoleCanvas;
++      m_ConsoleCanvas = nullptr;
++    }
++#else
+     delete m_ConsoleCanvas;
++#endif
+    
+     preferences &p = prefs;
+ 
+@@ -238,7 +268,9 @@
+             sentences += it->first + ";";
+     pConf->Write("NMEASentences", sentences);
+ 
++#ifndef __OCPN__IOS__
+     return true;
++#endif
+ }
+ 
+ int autopilot_route_pi::GetAPIVersionMajor()
+diff --git a/src/autopilot_route_pi.h b/src/autopilot_route_pi.h
+--- a/src/autopilot_route_pi.h
++++ b/src/autopilot_route_pi.h
+@@ -92,6 +92,10 @@
+     
+     int Init(void);
+     bool DeInit(void);
++#ifdef __OCPN__IOS__
++    // iOS never runs DeInit(): also saved on the way to the background.
++    void SaveConfig(bool closing);
++#endif
+ 
+     int GetAPIVersionMajor();
+     int GetAPIVersionMinor();

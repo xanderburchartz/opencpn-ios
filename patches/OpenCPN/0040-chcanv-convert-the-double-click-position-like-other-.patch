@@ -1,0 +1,41 @@
+From 1e86eb04d5040e5885fb749ecfe83d98e2e76d87 Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 00:07:00 +0100
+Subject: [PATCH 40/45] chcanv: convert the double-click position like other
+ mouse events
+
+MouseEventSetup() scales the event position by m_displayScale before
+converting it to a chart position, but the double-click handler in
+MouseEventProcessObjects() used g_current_monitor_dip_px_ratio. That ratio
+is only set on macOS, where it equals m_displayScale. Where the content
+scale is set and the ratio stays 1.0 (iOS with OpenGL, and GTK3 on HiDPI
+displays), a double click looked for tide and current stations, AIS
+targets and route points at the wrong spot, so e.g. the tide window did
+not open. Use m_displayScale here too. No change on macOS, Windows or
+standard-DPI displays.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+(cherry picked from commit d1ef0a2e6af192a479b1e494cd34433b964c0ef7)
+---
+ gui/src/chcanv.cpp | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/gui/src/chcanv.cpp b/gui/src/chcanv.cpp
+index 859b601e7..9e0a6206f 100644
+--- a/gui/src/chcanv.cpp
++++ b/gui/src/chcanv.cpp
+@@ -8524,8 +8524,9 @@ bool ChartCanvas::MouseEventProcessObjects(wxMouseEvent &event) {
+     singleClickEventIsValid = false;
+ 
+     double zlat, zlon;
+-    GetCanvasPixPoint(x * g_current_monitor_dip_px_ratio,
+-                      y * g_current_monitor_dip_px_ratio, zlat, zlon);
++    // Same conversion as MouseEventSetup(): event positions are in logical
++    // pixels, the viewport in physical pixels on scaled displays.
++    GetCanvasPixPoint(x * m_displayScale, y * m_displayScale, zlat, zlon);
+ 
+     SelectCtx ctx(m_bShowNavobjects, GetCanvasTrueScale(), GetScaleValue());
+     if (m_bShowAIS) {
+-- 
+2.54.0 (Apple Git-157)
+

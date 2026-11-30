@@ -10,6 +10,10 @@
 #import <QuartzCore/QuartzCore.h>
 #import <UIKit/UIKit.h>
 
+#include <QApplication>
+#include <QList>
+#include <QWidget>
+
 #if __has_feature(objc_arc)
 #error "startup_busy.mm gaat uit van handmatig geheugenbeheer (geen ARC)"
 #endif
@@ -151,7 +155,20 @@ void ocpnios_ShowBusyHud() {
   // Opmaak nu doen: de hoofdthread rekent hierna door en komt niet aan de normale
   // layoutronde toe; zonder dit had het vak nog geen maat en bleef het onzichtbaar.
   [s_hudWindow layoutIfNeeded];
-  [CATransaction flush];  // nu doorgeven
+  // The flush also displays Qt's own layers, and Qt then paints its windows right here,
+  // in the middle of the caller's work. OpenCPN calls the busy spinner halfway through
+  // changes: WayPointmanGui::ProcessIcons shows it after deleting the mark icons and
+  // before the marks are told to reload them, so a route on the chart was drawn with
+  // deleted icons (crash in RoutePointGui::DrawGL after Options > Done, 27 Nov 2026).
+  // Only the indicator goes on screen now; Qt paints again once the work is done.
+  QList<QWidget*> paused;
+  for (QWidget* w : QApplication::topLevelWidgets())
+    if (w->isVisible() && w->updatesEnabled()) {
+      w->setUpdatesEnabled(false);
+      paused.append(w);
+    }
+  [CATransaction flush];
+  for (QWidget* w : paused) w->setUpdatesEnabled(true);
 }
 
 void ocpnios_HideBusyHud() {

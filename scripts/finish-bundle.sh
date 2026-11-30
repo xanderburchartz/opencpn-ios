@@ -45,9 +45,11 @@ setkey MinimumOSVersion string 18.0
 # Exportregels (besluit Xander 24 nov 2026): OpenSSL voor HTTPS, standaardalgoritmen die niet
 # van iOS komen, geen eigen versleuteling. ITSAppUsesNonExemptEncryption = YES vraagt bij de
 # upload ook ITSEncryptionExportComplianceCode uit goedgekeurde documentatie in App Store
-# Connect (upload geweigerd zonder, 24 nov). Daarom de sleutel weglaten: App Store Connect
-# vraagt het dan per build en daar wordt het beantwoord.
-"$PB" -c "Delete :ITSAppUsesNonExemptEncryption" "$PLIST" 2>/dev/null || true
+# Connect (upload geweigerd zonder, 24 nov). Tot build 11 bleef de sleutel weg en werd de vraag
+# per build in App Store Connect beantwoord (standaardalgoritmen naast die van iOS, Frankrijk
+# nee); App Store Connect zette dat om in "App Uses Non-Exempt Encryption: No" (build 11,
+# 28 nov). Vanaf build 12 hetzelfde antwoord als sleutel, zodat de vraag wegvalt (regie).
+setkey ITSAppUsesNonExemptEncryption bool false
 # Alleen 64-bit (arm64); App Store Connect weigert de upload zonder deze sleutel.
 "$PB" -c "Delete :UIRequiredDeviceCapabilities" "$PLIST" 2>/dev/null || true
 "$PB" -c "Add :UIRequiredDeviceCapabilities array" "$PLIST"

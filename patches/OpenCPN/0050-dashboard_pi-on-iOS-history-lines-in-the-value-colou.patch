@@ -1,0 +1,221 @@
+From feed0f07bc75e26f9018f0f3fffed82eb82d9d9c Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 12:34:22 +0100
+Subject: [PATCH] dashboard_pi: on iOS, history lines in the value colour at
+ dusk and night
+
+Wind History and Baro History draw their lines and the TWD, TWS and
+pressure texts in fixed colours: red (204,41,41) and blue (61,61,204).
+At dusk and night they were nearly invisible on the dark graph.
+
+The fixed colours now go through GetHistoryLineColour(). On iOS at dusk
+and night it returns the colour of the values, and for the second line of
+Wind History (wind speed, blue) a clear step lower, as for the second
+needle; the alpha of the fixed colour is kept. On other platforms and in
+daylight it returns the fixed colour as before.
+
+The night colour of the needles and the lines is shared in
+IosNightLineColour() in instrument.cpp.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ plugins/dashboard_pi/src/baro_history.cpp |  5 ++-
+ plugins/dashboard_pi/src/instrument.cpp   | 52 ++++++++++++++++-------
+ plugins/dashboard_pi/src/instrument.h     |  4 ++
+ plugins/dashboard_pi/src/wind_history.cpp | 23 ++++++----
+ 4 files changed, 58 insertions(+), 26 deletions(-)
+
+diff --git a/plugins/dashboard_pi/src/baro_history.cpp b/plugins/dashboard_pi/src/baro_history.cpp
+index add107691..856e52d4d 100644
+--- a/plugins/dashboard_pi/src/baro_history.cpp
++++ b/plugins/dashboard_pi/src/baro_history.cpp
+@@ -171,7 +171,7 @@ void DashboardInstrument_BaroHistory::DrawWindSpeedScale(wxGCDC* dc) {
+   wxString label1, label2, label3, label4, label5;
+   wxColour cl;
+   int width, height;
+-  cl = wxColour(61, 61, 204, 255);
++  cl = GetHistoryLineColour(m_Properties, wxColour(61, 61, 204, 255), false);
+   if (m_Properties) {
+     dc->SetTextForeground(
+         GetColourSchemeFont(m_Properties->m_SmallFont.GetColour()));
+@@ -375,7 +375,8 @@ void DashboardInstrument_BaroHistory::DrawForeground(wxGCDC* dc) {
+                    m_MaxPress, hour, min, m_TotalMaxPress, m_TotalMinPress),
+                m_LeftLegend + 2 + degw, m_TopLineHeight - 2 - labelh);
+   pen.SetStyle(wxPENSTYLE_SOLID);
+-  pen.SetColour(wxColour(61, 61, 204, 255));  // blue, opaque
++  pen.SetColour(GetHistoryLineColour(m_Properties, wxColour(61, 61, 204, 255),
++                                     false));  // blue, opaque
+   pen.SetWidth(3);
+   dc->SetPen(pen);
+   ratioH = (double)m_DrawAreaRect.height / (double)m_MaxPressScale;
+diff --git a/plugins/dashboard_pi/src/instrument.cpp b/plugins/dashboard_pi/src/instrument.cpp
+index ebf412ccc..09a6f5ab8 100644
+--- a/plugins/dashboard_pi/src/instrument.cpp
++++ b/plugins/dashboard_pi/src/instrument.cpp
+@@ -158,6 +158,28 @@ wxColour GetColourSchemeFont(wxColour co) {
+   return ret_val;
+ }
+ 
++#ifdef __OCPN__IOS__
++// Dusk and night: the colour of the values, or for a second line a clear step
++// below: a grey 39 luminance levels from the background (DASHB) on the side of
++// the values. The night filter of the iOS layer stretches luminance between
++// DASHL and the values to the full red; 39 comes out at about two thirds.
++static wxColour IosNightLineColour(InstrumentProperties* properties,
++                                   bool second) {
++  const wxColour value =
++      GetColourSchemeFont(properties ? properties->m_DataFont.GetColour()
++                                     : g_pFontData->GetColour());
++  if (!second) return value;
++  auto lum = [](const wxColour& c) {
++    return (c.Red() * 77 + c.Green() * 150 + c.Blue() * 29) >> 8;
++  };
++  wxColour bg;
++  GetGlobalColor("DASHB", &bg);
++  const int b = lum(bg);
++  const int g = std::clamp(lum(value) < b ? b - 39 : b + 39, 0, 255);
++  return wxColour(g, g, g);
++}
++#endif
++
+ wxColour GetNeedleColour(InstrumentProperties* properties, bool second) {
+   const wxColour chosen = properties
+                               ? (second ? properties->m_Arrow_Second_Colour
+@@ -175,22 +197,7 @@ wxColour GetNeedleColour(InstrumentProperties* properties, bool second) {
+   const bool night = aktuellColorScheme == PI_GLOBAL_COLOR_SCHEME_DUSK ||
+                      aktuellColorScheme == PI_GLOBAL_COLOR_SCHEME_NIGHT;
+   if (night && isStandard) {
+-    const wxColour value =
+-        GetColourSchemeFont(properties ? properties->m_DataFont.GetColour()
+-                                       : g_pFontData->GetColour());
+-    if (!second) return value;
+-    // The second needle a clear step below: a grey 39 luminance levels from the
+-    // background (DASHB) on the side of the values. The night filter of the iOS
+-    // layer stretches luminance between DASHL and the values to the full red;
+-    // 39 comes out at about two thirds.
+-    auto lum = [](const wxColour& c) {
+-      return (c.Red() * 77 + c.Green() * 150 + c.Blue() * 29) >> 8;
+-    };
+-    wxColour bg;
+-    GetGlobalColor("DASHB", &bg);
+-    const int b = lum(bg);
+-    const int g = std::clamp(lum(value) < b ? b - 39 : b + 39, 0, 255);
+-    return wxColour(g, g, g);
++    return IosNightLineColour(properties, second);
+   }
+   if (properties && isStandard) return standard;
+ #endif
+@@ -200,6 +207,19 @@ wxColour GetNeedleColour(InstrumentProperties* properties, bool second) {
+   return cl;
+ }
+ 
++wxColour GetHistoryLineColour(InstrumentProperties* properties,
++                              const wxColour& fixed, bool second) {
++#ifdef __OCPN__IOS__
++  // The history graphs draw fixed red and blue lines, nearly gone at dusk.
++  if (aktuellColorScheme == PI_GLOBAL_COLOR_SCHEME_DUSK ||
++      aktuellColorScheme == PI_GLOBAL_COLOR_SCHEME_NIGHT) {
++    const wxColour c = IosNightLineColour(properties, second);
++    return wxColour(c.Red(), c.Green(), c.Blue(), fixed.Alpha());
++  }
++#endif
++  return fixed;
++}
++
+ #ifdef __OCPN__IOS__
+ // iOS style for the instrument title: instead of a grey bar with italic text, a
+ // header like above an iOS list: upright semibold grey text with some padding
+diff --git a/plugins/dashboard_pi/src/instrument.h b/plugins/dashboard_pi/src/instrument.h
+index 69dbb80cc..7747d6a46 100644
+--- a/plugins/dashboard_pi/src/instrument.h
++++ b/plugins/dashboard_pi/src/instrument.h
+@@ -128,6 +128,10 @@ wxColour GetColourSchemeFont(wxColour co);
+ class InstrumentProperties;
+ /** Colour of the first (DASHN) or second (BLUE3) needle of a dial. */
+ wxColour GetNeedleColour(InstrumentProperties *properties, bool second);
++/** Colour of a line of a history graph: `fixed`, except at dusk and night on
++ * iOS (the values' colour; a step lower for the `second` line). */
++wxColour GetHistoryLineColour(InstrumentProperties *properties,
++                              const wxColour &fixed, bool second);
+ 
+ class InstrumentProperties {
+ public:
+diff --git a/plugins/dashboard_pi/src/wind_history.cpp b/plugins/dashboard_pi/src/wind_history.cpp
+index 6061597b8..0e08be665 100644
+--- a/plugins/dashboard_pi/src/wind_history.cpp
++++ b/plugins/dashboard_pi/src/wind_history.cpp
+@@ -291,7 +291,8 @@ void DashboardInstrument_WindDirHistory::DrawWindDirScale(wxGCDC* dc) {
+   wxColour cl;
+   wxPen pen;
+   int width, height;
+-  cl = wxColour(204, 41, 41, 255);  // red, opague
++  cl = GetHistoryLineColour(m_Properties, wxColour(204, 41, 41, 255),
++                            false);  // red, opague
+   if (m_Properties) {
+     dc->SetTextForeground(
+         GetColourSchemeFont(m_Properties->m_SmallFont.GetColour()));
+@@ -589,8 +590,9 @@ void DashboardInstrument_WindDirHistory::DrawForeground(wxGCDC* dc) {
+   // wind direction
+   //---------------------------------------------------------------------------------
+   dc->SetFont((g_pFontSmall->GetChosenFont()));
+-  col = wxColour(204, 41, 41, 255);  // red, opaque Set TWD to DataFonf + Color,
+-                                     // TWS to LabelFOnt + Color
++  col = GetHistoryLineColour(m_Properties, wxColour(204, 41, 41, 255),
++                             false);  // red, opaque Set TWD to DataFonf +
++                                      // Color, TWS to LabelFOnt + Color
+   if (m_Properties) {
+     dc->SetFont(m_Properties->m_SmallFont.GetChosenFont());
+     dc->SetTextForeground(
+@@ -644,7 +646,8 @@ void DashboardInstrument_WindDirHistory::DrawForeground(wxGCDC* dc) {
+   } else {
+     if (GetColourSchemeFont(g_pFontData->GetColour()) ==
+         GetColourSchemeFont(g_pFontLabel->GetColour()))
+-      pen.SetColour(wxColour(204, 41, 41, 96));
++      pen.SetColour(
++          GetHistoryLineColour(m_Properties, wxColour(204, 41, 41, 96), false));
+     else {
+ #if wxCHECK_VERSION(3, 1, 6)
+       unsigned int r = GetColourSchemeFont(g_pFontData->GetColour()).GetRed();
+@@ -699,7 +702,8 @@ void DashboardInstrument_WindDirHistory::DrawForeground(wxGCDC* dc) {
+   else {
+     if (GetColourSchemeFont(g_pFontData->GetColour()) ==
+         GetColourSchemeFont(g_pFontLabel->GetColour()))
+-      pen.SetColour(wxColour(204, 41, 41, 255));
++      pen.SetColour(GetHistoryLineColour(m_Properties,
++                                         wxColour(204, 41, 41, 255), false));
+     else
+       pen.SetColour(GetColourSchemeFont(g_pFontData->GetColour()));
+   }
+@@ -727,7 +731,8 @@ void DashboardInstrument_WindDirHistory::DrawForeground(wxGCDC* dc) {
+   //---------------------------------------------------------------------------------
+   // wind speed
+   //---------------------------------------------------------------------------------
+-  col = wxColour(61, 61, 204, 255);  // blue, opaque
++  col = GetHistoryLineColour(m_Properties, wxColour(61, 61, 204, 255),
++                             true);  // blue, opaque
+   if (m_Properties) {
+     dc->SetFont(m_Properties->m_SmallFont.GetChosenFont());
+     dc->SetTextForeground(
+@@ -817,7 +822,8 @@ void DashboardInstrument_WindDirHistory::DrawForeground(wxGCDC* dc) {
+   } else {
+     if (GetColourSchemeFont(g_pFontData->GetColour()) ==
+         GetColourSchemeFont(g_pFontLabel->GetColour()))
+-      pen.SetColour(wxColour(61, 61, 204, 96));  // blue, transparent
++      pen.SetColour(GetHistoryLineColour(
++          m_Properties, wxColour(61, 61, 204, 96), true));  // blue, transparent
+     else {
+ #if wxCHECK_VERSION(3, 1, 6)
+       unsigned int r = GetColourSchemeFont(g_pFontLabel->GetColour()).GetRed();
+@@ -870,7 +876,8 @@ void DashboardInstrument_WindDirHistory::DrawForeground(wxGCDC* dc) {
+   else {
+     if (GetColourSchemeFont(g_pFontData->GetColour()) ==
+         GetColourSchemeFont(g_pFontLabel->GetColour()))
+-      pen.SetColour(wxColour(61, 61, 204, 255));  // blue, opaque
++      pen.SetColour(GetHistoryLineColour(
++          m_Properties, wxColour(61, 61, 204, 255), true));  // blue, opaque
+     else
+       pen.SetColour(GetColourSchemeFont(g_pFontLabel->GetColour()));
+   }
+-- 
+2.54.0 (Apple Git-157)
+

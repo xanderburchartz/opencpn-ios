@@ -203,26 +203,56 @@ qt_add_executable(opencpn MACOSX_BUNDLE ${GUI_SRC}
   "${OCPNIOS_ROOT}/app/ios/nav_list.cpp"
   "${OCPNIOS_ROOT}/app/ios/pinch_zoom.cpp"
   "${OCPNIOS_ROOT}/app/ios/trackpad_pinch.mm"
+  "${OCPNIOS_ROOT}/app/ios/data_safety.mm"
   "${OCPNIOS_ROOT}/app/ios/share_sheet.mm"
   "${OCPNIOS_ROOT}/app/ios/color_scheme.mm"
+  "${OCPNIOS_ROOT}/app/ios/display_mm.mm"
+  "${OCPNIOS_ROOT}/app/ios/swipe_rows.cpp"
+  "${OCPNIOS_ROOT}/app/ios/list_rows_ios.cpp"
   "${OCPNIOS_ROOT}/app/ios/internal_gps.mm"
   "${OCPNIOS_ROOT}/app/ios/ios_sound.mm"
   "${OCPNIOS_ROOT}/app/ios/startup_busy.mm"
   "${OCPNIOS_ROOT}/app/ios/app_window.mm"
   "${OCPNIOS_ROOT}/app/ios/ios_look.mm"
+  "${OCPNIOS_ROOT}/app/ios/app_version.mm"
   "${OCPNIOS_ROOT}/app/ios/touch_ui.cpp"
+  "${OCPNIOS_ROOT}/app/ios/glass_nav.cpp"
+  "${OCPNIOS_ROOT}/app/ios/overlay_slide.cpp"
   "${OCPNIOS_ROOT}/app/ios/startup_diag.cpp"
   "${OCPNIOS_ROOT}/app/ios/gl_share.cpp"
   "${OCPNIOS_ROOT}/app/ios/gl_background.cpp"
+  "${OCPNIOS_ROOT}/app/ios/night_filter.cpp"
+  "${OCPNIOS_ROOT}/app/ios/glass_layer.mm"
+  "${OCPNIOS_ROOT}/app/ios/canvas_focus.cpp"
   "${OCPNIOS_ROOT}/app/ios/gl_es_missing.cpp"
   "${OCPNIOS_ROOT}/app/ios/app_active.cpp"
   "${OCPNIOS_ROOT}/app/ios/screen_capture.mm"
   "${OCPNIOS_ROOT}/app/ios/source_scan.cpp"
   "${OCPNIOS_ROOT}/app/ios/action_sheet.mm"
+  "${OCPNIOS_ROOT}/app/ios/popover_ios.mm"
+  "${OCPNIOS_ROOT}/app/ios/context_menu_ios.mm"
+  "${OCPNIOS_ROOT}/app/ios/context_menu_items.cpp"
+  "${OCPNIOS_ROOT}/app/ios/alert_ios.mm"
   "${OCPNIOS_ROOT}/app/ios/file_picker.mm"
   "${OCPNIOS_ROOT}/app/ios/display_path.cpp"
   "${OCPNIOS_ROOT}/app/ios/plugins_ios.cpp"
+  "${OCPNIOS_ROOT}/app/ios/plugin_list_ios.cpp"
+  "${OCPNIOS_ROOT}/app/ios/plugin_rows_ios.cpp"
+  "${OCPNIOS_ROOT}/app/ios/chartdldr_ios.cpp"
+  "${OCPNIOS_ROOT}/app/ios/watchdog_ios.cpp"
+  "${OCPNIOS_ROOT}/app/ios/dashboard_prefs_ios.cpp"
+  "${OCPNIOS_ROOT}/app/ios/vdr_ios.cpp"
+  "${OCPNIOS_ROOT}/app/ios/polar_ios.cpp"
+  "${OCPNIOS_ROOT}/app/ios/wr_ios.cpp"
+  "${OCPNIOS_ROOT}/app/ios/ios_tr.cpp"
+  "${OCPNIOS_ROOT}/app/ios/test_screen_ios.cpp"
+  "${OCPNIOS_ROOT}/app/ios/test_actions_ios.cpp"
+  "${OCPNIOS_ROOT}/app/ios/ais_list_ios.cpp"
+  "${OCPNIOS_ROOT}/app/ios/tc_win_ios.cpp"
+  "${OCPNIOS_ROOT}/app/ios/suspend_save.cpp"
+  "${OCPNIOS_ROOT}/app/ios/route_manager_ios.cpp"
   "${OCPNIOS_ROOT}/app/ios/aui_panes_ios.cpp"
+  "${OCPNIOS_ROOT}/app/ios/datetime_hook_ios.cpp"
   "${OCPNIOS_ROOT}/app/ios/icon_combo_ios.cpp"
   "${OCPNIOS_ROOT}/app/ios/status_panel.cpp"
   "${OCPNIOS_ROOT}/app/ios/chart_bar_ios.cpp"
@@ -318,6 +348,30 @@ target_link_libraries(opencpn PRIVATE
 
 include("${OCPNIOS_ROOT}/app/cmake/ios-bundle-data.cmake")
 ocpnios_bundle_data(opencpn)
+
+# The iOS layer's own catalogue (app/ios/ios_tr.cpp): app/i18n/<language>.po becomes
+# opencpn-ios.mo next to opencpn.mo in SharedSupport/locale/<language>/LC_MESSAGES.
+# The folder names are those of ios-bundle-data.cmake.
+find_program(OCPNIOS_MSGFMT_IOS msgfmt HINTS /opt/homebrew/bin /usr/local/bin)
+if(OCPNIOS_MSGFMT_IOS)
+  foreach(_lang nl es fr de sv it)
+    set(_src "${OCPNIOS_ROOT}/app/i18n/${_lang}.po")
+    if(NOT EXISTS "${_src}")
+      continue()
+    endif()
+    set(_out "${CMAKE_BINARY_DIR}/ocpnios-locale/${_lang}/opencpn-ios.mo")
+    add_custom_command(
+      OUTPUT "${_out}"
+      COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/ocpnios-locale/${_lang}"
+      COMMAND "${OCPNIOS_MSGFMT_IOS}" --check -o "${_out}" "${_src}"
+      DEPENDS "${_src}"
+      COMMENT "i18n: opencpn-ios.mo ${_lang}")
+    set_source_files_properties("${_out}" PROPERTIES
+      GENERATED TRUE
+      MACOSX_PACKAGE_LOCATION "SharedSupport/locale/${_lang}/LC_MESSAGES")
+    target_sources(opencpn PRIVATE "${_out}")
+  endforeach()
+endif()
 ocpnios_bundle_translations(opencpn)
 
 set(OCPNIOS_BUNDLE_PREFIX "local.opencpnios" CACHE STRING "Voorvoegsel voor bundel-ID's")
@@ -399,4 +453,7 @@ add_custom_command(TARGET opencpn POST_BUILD
   COMMAND "${OCPNIOS_ROOT}/scripts/finish-bundle.sh"
           "$<TARGET_BUNDLE_CONTENT_DIR:opencpn>" "${OCPNIOS_ICON_PLATFORM}"
           "${PACKAGE_VERSION}" "${OCPNIOS_BUILD_NUMBER}"
+  # Commit van deze repo in Info.plist (OCPNiOSCommit), voor Over en herstel.
+  COMMAND sh -c "/usr/libexec/PlistBuddy -c 'Delete :OCPNiOSCommit' \"$1\" 2>/dev/null; /usr/libexec/PlistBuddy -c \"Add :OCPNiOSCommit string $(git -C \"$2\" rev-parse --short HEAD 2>/dev/null)\" \"$1\"" sh
+          "$<TARGET_BUNDLE_CONTENT_DIR:opencpn>/Info.plist" "${OCPNIOS_ROOT}"
   VERBATIM)

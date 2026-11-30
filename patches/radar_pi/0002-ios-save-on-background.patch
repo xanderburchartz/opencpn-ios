@@ -1,0 +1,42 @@
+iOS: save the settings on the way to the background as well. iOS never runs DeInit(),
+where radar_pi saves range, rotation, guard zones and window state (app/ios/suspend_save.cpp).
+
+diff --git a/src/radar_pi.cpp b/src/radar_pi.cpp
+--- a/src/radar_pi.cpp
++++ b/src/radar_pi.cpp
+@@ -49,6 +49,11 @@
+ #include "nmea0183.hpp"
+ #include "raymarine/RaymarineLocate.h"
+ 
++#ifdef __OCPN__IOS__
++void ocpnios_AddSuspendSave(void (*)(void*), void*);  // app/ios/suspend_save.cpp
++void ocpnios_RemoveSuspendSave(void*);
++#endif
++
+ namespace RadarPlugin {
+ using ::NMEA0183;
+ int g_verbose;
+@@ -307,6 +312,13 @@
+ 
+   m_GPS_filter = new GPSKalmanFilter();
+ 
++#ifdef __OCPN__IOS__
++  // iOS never runs DeInit(), where the settings are saved: also save them on the way to
++  // the background (app/ios/suspend_save.cpp).
++  {
++    ::ocpnios_AddSuspendSave([](void* pi) { static_cast<radar_pi*>(pi)->SaveConfig(); }, this);
++  }
++#endif
+   //    And load the configuration items
+   if (LoadConfig()) {
+     LOG_INFO(wxT("Configuration file values initialised"));
+@@ -453,6 +465,9 @@
+   if (!m_initialized) {
+     return false;
+   }
++#ifdef __OCPN__IOS__
++  ::ocpnios_RemoveSuspendSave(this);
++#endif
+   if (m_arpa) {
+     delete m_arpa;
+     m_arpa = 0;

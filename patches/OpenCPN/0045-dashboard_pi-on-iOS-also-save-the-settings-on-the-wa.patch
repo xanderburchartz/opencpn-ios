@@ -1,0 +1,52 @@
+From db2bd702f98b939384bd2779b5c97e4e4e87145d Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 20:49:28 +0100
+Subject: [PATCH 45/45] dashboard_pi: on iOS, also save the settings on the way
+ to the background
+
+dashboard_pi saves its windows and instruments in DeInit(), which iOS
+never runs. On iOS it registers SaveConfig() with the app's background
+hook as well. Other platforms: no change.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+(cherry picked from commit dda323274e9fa93206fd5e800897841cd0f0e7f8)
+---
+ plugins/dashboard_pi/src/dashboard_pi.cpp | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/plugins/dashboard_pi/src/dashboard_pi.cpp b/plugins/dashboard_pi/src/dashboard_pi.cpp
+index 34b717ae8..ef998b13c 100644
+--- a/plugins/dashboard_pi/src/dashboard_pi.cpp
++++ b/plugins/dashboard_pi/src/dashboard_pi.cpp
+@@ -505,8 +505,18 @@ dashboard_pi::~dashboard_pi(void) {
+   delete _img_plus;
+ }
+ 
++#ifdef __OCPN__IOS__
++void ocpnios_AddSuspendSave(void (*)(void *), void *);  // app/ios/suspend_save.cpp
++void ocpnios_RemoveSuspendSave(void *);
++#endif
++
+ int dashboard_pi::Init(void) {
+   AddLocaleCatalog(_T("opencpn-dashboard_pi"));
++#ifdef __OCPN__IOS__
++  // iOS never runs DeInit(): also save on the way to the background.
++  ocpnios_AddSuspendSave(
++      [](void *pi) { static_cast<dashboard_pi *>(pi)->SaveConfig(); }, this);
++#endif
+ 
+   mVar = NAN;
+   mPriPosition = 99;
+@@ -705,6 +715,9 @@ int dashboard_pi::Init(void) {
+ }
+ 
+ bool dashboard_pi::DeInit(void) {
++#ifdef __OCPN__IOS__
++  ocpnios_RemoveSuspendSave(this);
++#endif
+   SaveConfig();
+   if (IsRunning())  // Timer started?
+     Stop();         // Stop timer
+-- 
+2.54.0 (Apple Git-157)
+

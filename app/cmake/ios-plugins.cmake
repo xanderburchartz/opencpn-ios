@@ -406,24 +406,71 @@ function(ocpnios_ext_plugin name)
 endfunction()
 
 # Volgorde van Xander (9 nov 2026): Watchdog, VDR, Polar, Tactics, WeatherRouting, autopilots.
+# Plugin settings on the way to the background (app/ios/suspend_save.cpp): iOS never runs
+# DeInit(), where watchdog saves its alarms, so every alarm was lost after a restart.
+set(_ocpnios_suspend_decl "void ocpnios_AddSuspendSave(void (*)(void*), void*)%SEMI% void ocpnios_RemoveSuspendSave(void*)%SEMI%")
 ocpnios_ext_plugin(watchdog_pi GLCOMPAT
   LIBS tinyxml odapi jsonlib wxJSON plugin_dc nmea0183
+  FIXUPS
+    "src/watchdog_pi.cpp@@    Alarm::LoadConfigAll()%SEMI%@@    Alarm::LoadConfigAll()%SEMI%\n    { ${_ocpnios_suspend_decl} ocpnios_AddSuspendSave([](void*) { Alarm::SaveConfigAll()%SEMI% }, this)%SEMI% }"
+    "src/watchdog_pi.cpp@@    Alarm::SaveConfigAll()%SEMI%\n    Alarm::DeleteAll()%SEMI%@@    { ${_ocpnios_suspend_decl} ocpnios_RemoveSuspendSave(this)%SEMI% }\n    Alarm::SaveConfigAll()%SEMI%\n    Alarm::DeleteAll()%SEMI%"
   DEFINES TIXML_USE_STL PLUGIN_USE_SVG USE_S57)
 ocpnios_ext_plugin(vdr_pi COMMON vdr
   EXCLUDE "/src/plugingl/"
   INCLUDES "${OCPNIOS_ROOT}/upstream/vdr_pi/libs/std_filesystem/include"
-           "${OCPNIOS_ROOT}/upstream/vdr_pi/libs/fast-cpp-csv-parser/fast-cpp-csv-parser")
+           "${OCPNIOS_ROOT}/upstream/vdr_pi/libs/fast-cpp-csv-parser/fast-cpp-csv-parser"
+  FIXUPS
+    # Opnames in OpenCPN > VDR, zichtbaar in de Bestanden-app (Documents/VDR); de oude standaard
+    # (de afgeschermde map van de app) en een map die niet meer bestaat (pad uit een vorige
+    # container) gaan ook daarheen. Een zelfgekozen map die bestaat blijft (Xander, 28 nov 2026).
+    "src/vdr_pi.cpp@@#include \"wx/display.h\"@@#include \"wx/display.h\"\n#include \"wx/stdpaths.h\""
+    "src/vdr_pi.cpp@@  wxString defaultDir = *GetpPrivateApplicationDataLocation()%SEMI%\n#endif@@  wxString defaultDir = *GetpPrivateApplicationDataLocation()%SEMI%\n#endif\n#ifdef __OCPN__IOS__\n  const wxString oldDefaultDir = defaultDir%SEMI%\n  defaultDir = wxStandardPaths::Get().GetDocumentsDir() + \"/VDR\"%SEMI%\n#endif"
+    "src/vdr_pi.cpp@@  pConf->Read(_T(\"RecordingDirectory\"), &m_recording_dir, defaultDir)%SEMI%@@  pConf->Read(_T(\"RecordingDirectory\"), &m_recording_dir, defaultDir)%SEMI%\n#ifdef __OCPN__IOS__\n  if (m_recording_dir == oldDefaultDir || !wxDirExists(m_recording_dir)) m_recording_dir = defaultDir%SEMI%\n#endif")
 ocpnios_ext_plugin(polar_pi GLCOMPAT
   LIBS wxJSON plugin_dc nmea0183
   EXCLUDE "/src/Options\\.cpp$"
   FIXUPS
     "src/Polar.cpp@@#ifdef __OCPN__ANDROID__\n    wxString stdPath  = std_path.GetUserDataDir()%SEMI%@@#if defined(__OCPN__ANDROID__) || defined(__OCPN__IOS__)\n    wxString stdPath  = std_path.GetUserDataDir()%SEMI%"
     "src/Polar.cpp@@wind_dir = wxRound( ( wind_dir-5 )/5 )%SEMI%@@wind_dir = ( wind_dir-5 )/5%SEMI%"
+    # wxQt zet geen tekst in een keuze-event (wxControlWithItemsBase::SendSelectionChangedEvent):
+    # event.GetString() was leeg, het aantal vaartcirkels werd 0 en het diagram bleef leeg bij elke
+    # andere keuze dan de beginwaarde. De waarde uit de keuzelijst zelf (28 nov 2026).
+    "src/PolarDialog.cpp@@polar->knots = wxAtof(event.GetString())%SEMI%@@polar->knots = wxAtof(m_choiceRingsPolar->GetStringSelection())%SEMI%"
+    "src/PolarDialog.cpp@@polar->degrees = wxAtof(event.GetString())%SEMI%@@polar->degrees = wxAtof(m_choiceDegreesPolar->GetStringSelection())%SEMI%"
+    # Middelpunt en straal zonder bSizerPolar: de rij met instellingen staat op iOS in het
+    # ⋯-menu (polar_ios.cpp) en zijn maat was onzin (center.y 137666759, diagram leeg). En niet
+    # breder dan wat rechts van het middelpunt overblijft: in een smal, hoog blad liepen de
+    # cirkels en gradenlabels rechts buiten het venster (28 nov 2026). Het paneel is breder dan
+    # het scherm (de breedte van de desktopindeling): ook de vensterbreedte en het scherm tellen,
+    # en ruimte voor een label als "100°" (review build 13, I8).
+    "src/Polar.cpp@@    center.y = ( center.y / 2 ) + ( dlg->bSizerPolar->GetSize().GetHeight() / 2 )%SEMI%@@    center.y = center.y / 2%SEMI%"
+    "src/Polar.cpp@@    rSpeed[0] = center.y - dlg->bSizerPolar->GetSize().GetHeight()-40%SEMI%@@    rSpeed[0] = center.y - 40%SEMI%\n    { const int room = wxMin(wxMin(dlg->m_panelPolar->GetSize().x, dlg->GetClientSize().x), wxGetDisplaySize().x) - center.x - 65%SEMI% if (room > 40 && rSpeed[0] > room) rSpeed[0] = room%SEMI% }"
   DEFINES TIXML_USE_STL PLUGIN_USE_SVG USE_S57)
 ocpnios_ext_plugin(tactics_pi GLCOMPAT
   LIBS tinyxml wxJSON plugin_dc nmea0183
   EXCLUDE "/src/OLD/"
   FIXUPS
+    # The mark "TacticsWP" was looked up with GetSingleWaypoint(.., m_pMark), but m_pMark
+    # starts as NULL and is set to NULL after every miss: a found mark was then copied
+    # into NULL (crash), and before the waypoint manager existed the call crashed too
+    # (OpenCPN 0052). The mark now has storage of its own.
+    "src/tactics_pi.cpp@@PlugIn_Waypoint *m_pMark = NULL%SEMI%@@PlugIn_Waypoint *m_pMark = NULL%SEMI%\nPlugIn_Waypoint *OcpniosTacticsMark() {\n  static PlugIn_Waypoint mark%SEMI%\n  return GetSingleWaypoint(_T(\"TacticsWP\"), &mark) ? &mark : NULL%SEMI%\n}"
+    "src/tactics_pi.cpp@@GetSingleWaypoint(_T(\"TacticsWP\"), m_pMark)@@(m_pMark = OcpniosTacticsMark())"
+    # "Set mark" made a new waypoint on the heap each time and never freed it: the previous one
+    # is deleted (only this callback holds it; AddSingleWaypoint copies it).
+    "src/tactics_pi.cpp@@    m_pMark = new PlugIn_Waypoint(@@    static PlugIn_Waypoint *ocpnios_set_mark = NULL%SEMI%\n    delete ocpnios_set_mark%SEMI%\n    m_pMark = ocpnios_set_mark = new PlugIn_Waypoint("
+    "src/bearingcompass.cpp@@extern PlugIn_Waypoint *m_pMark%SEMI%@@extern PlugIn_Waypoint *m_pMark%SEMI%\nPlugIn_Waypoint *OcpniosTacticsMark()%SEMI%"
+    "src/bearingcompass.cpp@@GetSingleWaypoint(_T(\"TacticsWP\"), m_pMark)@@(m_pMark = OcpniosTacticsMark())"
+    "src/polarcompass.cpp@@extern PlugIn_Waypoint *m_pMark%SEMI%@@extern PlugIn_Waypoint *m_pMark%SEMI%\nPlugIn_Waypoint *OcpniosTacticsMark()%SEMI%"
+    "src/polarcompass.cpp@@GetSingleWaypoint(_T(\"TacticsWP\"), m_pMark)@@(m_pMark = OcpniosTacticsMark())"
+    # Laylines, wind barb and current on the chart: the overlay projection and OpenCPN's
+    # vertex buffers unbound, as for Weather Routing; without it nothing was drawn.
+    "src/tactics_pi.cpp@@        glPushAttrib(GL_COLOR_BUFFER_BIT | GL_LINE_BIT | GL_ENABLE_BIT | GL_POLYGON_BIT | GL_HINT_BIT)%SEMI%@@        ocpnios_glcompat_begin_overlay()%SEMI%\n        glBindBuffer(GL_ARRAY_BUFFER, 0)%SEMI%\n        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0)%SEMI%\n        glPushAttrib(GL_COLOR_BUFFER_BIT | GL_LINE_BIT | GL_ENABLE_BIT | GL_POLYGON_BIT | GL_HINT_BIT)%SEMI%"
+    # The current arrow is 100 canvas pixels: on a Retina screen half as large, hidden under
+    # the ship symbol. In points as on the desktop.
+    "src/tactics_pi.cpp@@        double m_radius = 100%SEMI%@@        double m_radius = 100 * GetOCPNCanvasWindow()->GetContentScaleFactor()%SEMI%"
+    "src/performance.cpp@@extern PlugIn_Waypoint *m_pMark%SEMI%@@extern PlugIn_Waypoint *m_pMark%SEMI%\nPlugIn_Waypoint *OcpniosTacticsMark()%SEMI%"
+    "src/performance.cpp@@GetSingleWaypoint(_T(\"TacticsWP\"), m_pMark)@@(m_pMark = OcpniosTacticsMark())"
     # Bestandsnamen in de bron in kleine letters, in data/ met hoofdletter; iOS is
     # hoofdlettergevoelig.
     # Modaal venster vanuit het tekenen van de kaart crasht op iOS (Qt-assert in de
@@ -432,12 +479,64 @@ ocpnios_ext_plugin(tactics_pi GLCOMPAT
     "src/tactics_pi.cpp@@_T(\"tactics.svg\")@@_T(\"Tactics.svg\")"
     "src/tactics_pi.cpp@@_T(\"tactics_toggled.svg\")@@_T(\"Tactics_toggled.svg\")"
     "src/tactics_pi.cpp@@_T(\"tactics_rollover.svg\")@@_T(\"Tactics_rollover.svg\")"
+    # Titels van de instrumenten minstens 11 pt, rechtop (zoals Dashboard, patch 0035): 10 pt
+    # cursief was op een telefoon te klein om te lezen (28 nov 2026).
+    "src/tactics_pi.cpp@@        if (!config.IsEmpty()) g_pFontTitle->SetNativeFontInfo(config)%SEMI%@@        if (!config.IsEmpty()) g_pFontTitle->SetNativeFontInfo(config)%SEMI%\n        if (g_pFontTitle->GetPointSize() < 11) g_pFontTitle->SetPointSize(11)%SEMI%\n        g_pFontTitle->SetStyle(wxFONTSTYLE_NORMAL)%SEMI%"
+    # Laylinesectoren van Peilkompas en Polair kompas bij schemer en nacht (review 13.1,
+    # besluit regie): rood en groen op halve dekking werden door het rode nachtfilter
+    # (night_filter.cpp, op afstand tot DASHB) 's nachts felle wiggen en bij schemer bijna
+    # onzichtbaar. Daar een grijs met een vaste afstand tot DASHB (30 en 36 na mengen), dat
+    # na het filter gedempt rood geeft, de twee boeg verschillend. Overdag ongewijzigd.
+    "src/bearingcompass.cpp@@wxColour(204, 41, 41, 128)@@OcpniosSector(true)"
+    "src/bearingcompass.cpp@@wxColour(0, 200, 0, 128)@@OcpniosSector(false)"
+    "src/bearingcompass.cpp@@void TacticsInstrument_BearingCompass::DrawLaylines(wxGCDC* dc)@@static wxColour OcpniosSector(bool red) {\n  wxColour b%SEMI%\n  if (!GetGlobalColor(_T(\"DASHB\"), &b) || b.Red() > 200)\n    return red ? wxColour(204, 41, 41, 128) : wxColour(0, 200, 0, 128)%SEMI%\n  const int lb = (b.Red() * 77 + b.Green() * 150 + b.Blue() * 29) >> 8%SEMI%\n  const int t = red ? 30 : 36%SEMI%\n  const int c = lb > 2 * t ? lb - 2 * t : lb + 2 * t%SEMI%\n  return wxColour(c, c, c, 128)%SEMI%\n}\nvoid TacticsInstrument_BearingCompass::DrawLaylines(wxGCDC* dc)"
+    "src/polarcompass.cpp@@wxColour(204, 41, 41, 128)@@OcpniosSector(true)"
+    "src/polarcompass.cpp@@wxColour(0, 200, 0, 128)@@OcpniosSector(false)"
+    "src/polarcompass.cpp@@void TacticsInstrument_PolarCompass::DrawLaylines(wxGCDC* dc)@@static wxColour OcpniosSector(bool red) {\n  wxColour b%SEMI%\n  if (!GetGlobalColor(_T(\"DASHB\"), &b) || b.Red() > 200)\n    return red ? wxColour(204, 41, 41, 128) : wxColour(0, 200, 0, 128)%SEMI%\n  const int lb = (b.Red() * 77 + b.Green() * 150 + b.Blue() * 29) >> 8%SEMI%\n  const int t = red ? 30 : 36%SEMI%\n  const int c = lb > 2 * t ? lb - 2 * t : lb + 2 * t%SEMI%\n  return wxColour(c, c, c, 128)%SEMI%\n}\nvoid TacticsInstrument_PolarCompass::DrawLaylines(wxGCDC* dc)"
+    # Vaste kleuren van de geschiedenisgrafieken (Performance, Average Wind, Baro History) bij
+    # schemer en nacht (besluit regie 30 nov, optie a): rood en blauw lagen bij schemer vlak
+    # bij DASHB en waren door het nachtfilter onzichtbaar. Daar de waardekleur (DASHF), een
+    # tweede lijn op afstand 39 van DASHB (een stap lager, zoals de tweede naald in 0049).
+    # Overdag ongewijzigd.
+    "src/performance.cpp@@wxColour(204, 41, 41, 255)@@OcpniosHist(204, 41, 41, 255, 0)"
+    "src/performance.cpp@@wxColour(204, 41, 41, 96)@@OcpniosHist(204, 41, 41, 96, 0)"
+    "src/performance.cpp@@wxColour(61, 61, 204, 255)@@OcpniosHist(61, 61, 204, 255, 1)"
+    "src/performance.cpp@@wxColour(61, 61, 204, 96)@@OcpniosHist(61, 61, 204, 96, 1)"
+    "src/performance.cpp@@#include \"performance.h\"@@#include \"performance.h\"\nstatic wxColour OcpniosHist(int r, int g, int b, int a, int step) {\n  wxColour bg, fg%SEMI%\n  if (!GetGlobalColor(_T(\"DASHB\"), &bg) || !GetGlobalColor(_T(\"DASHF\"), &fg) || bg.Red() > 200)\n    return wxColour(r, g, b, a)%SEMI%\n  const int lb = (bg.Red() * 77 + bg.Green() * 150 + bg.Blue() * 29) >> 8%SEMI%\n  const int lf = (fg.Red() * 77 + fg.Green() * 150 + fg.Blue() * 29) >> 8%SEMI%\n  if (step == 0) return wxColour(fg.Red(), fg.Green(), fg.Blue(), a)%SEMI%\n  const int c = lf >= lb ? lb + 39 : lb - 39%SEMI%\n  return wxColour(c, c, c, a)%SEMI%\n}\n"
+    "src/baro_history.cpp@@wxColour(61,61,204,255)@@OcpniosHist(61, 61, 204, 255, 0)"
+    "src/baro_history.cpp@@#include \"baro_history.h\"@@#include \"baro_history.h\"\nstatic wxColour OcpniosHist(int r, int g, int b, int a, int step) {\n  wxColour bg, fg%SEMI%\n  if (!GetGlobalColor(_T(\"DASHB\"), &bg) || !GetGlobalColor(_T(\"DASHF\"), &fg) || bg.Red() > 200)\n    return wxColour(r, g, b, a)%SEMI%\n  const int lb = (bg.Red() * 77 + bg.Green() * 150 + bg.Blue() * 29) >> 8%SEMI%\n  const int lf = (fg.Red() * 77 + fg.Green() * 150 + fg.Blue() * 29) >> 8%SEMI%\n  if (step == 0) return wxColour(fg.Red(), fg.Green(), fg.Blue(), a)%SEMI%\n  const int c = lf >= lb ? lb + 39 : lb - 39%SEMI%\n  return wxColour(c, c, c, a)%SEMI%\n}\n"
+    "src/avg_wind.cpp@@col = wxColour(wxColour(204, 41, 41, 128))@@col = OcpniosHist(204, 41, 41, 255, 0)"
+    "src/avg_wind.cpp@@col = wxColour(wxColour(0, 200, 0, 192))@@col = OcpniosHist(0, 200, 0, 255, 0)"
+    "src/avg_wind.cpp@@wxColour(0, 0, 255,60)@@OcpniosHist(0, 0, 255, 60, 0)"
+    "src/avg_wind.cpp@@wxColour(0, 0, 255, 128)@@OcpniosHist(0, 0, 255, 128, 0)"
+    "src/avg_wind.cpp@@wxColour(0, 200, 0, 128)@@OcpniosHist(0, 200, 0, 128, 1)"
+    "src/avg_wind.cpp@@wxColour(204, 41, 41, 128)@@OcpniosHist(204, 41, 41, 128, 1)"
+    "src/avg_wind.cpp@@wxColour(255, 0, 0, 255)@@OcpniosHist(255, 0, 0, 255, 0)"
+    "src/avg_wind.cpp@@#include \"avg_wind.h\"@@#include \"avg_wind.h\"\nstatic wxColour OcpniosHist(int r, int g, int b, int a, int step) {\n  wxColour bg, fg%SEMI%\n  if (!GetGlobalColor(_T(\"DASHB\"), &bg) || !GetGlobalColor(_T(\"DASHF\"), &fg) || bg.Red() > 200)\n    return wxColour(r, g, b, a)%SEMI%\n  const int lb = (bg.Red() * 77 + bg.Green() * 150 + bg.Blue() * 29) >> 8%SEMI%\n  const int lf = (fg.Red() * 77 + fg.Green() * 150 + fg.Blue() * 29) >> 8%SEMI%\n  if (step == 0) return wxColour(fg.Red(), fg.Green(), fg.Blue(), a)%SEMI%\n  const int c = lf >= lb ? lb + 39 : lb - 39%SEMI%\n  return wxColour(c, c, c, a)%SEMI%\n}\n"
     "src/performance.cpp@@#ifdef __OCPN__ANDROID__\n    wxString stdPath = std_path.GetUserDataDir()%SEMI%@@#if defined(__OCPN__ANDROID__) || defined(__OCPN__IOS__)\n    wxString stdPath = std_path.GetUserDataDir()%SEMI%"
     # Voorkeuren: wxQt verliest de selectie in de lijst met panelen vóór het tonen, alle
     # velden bleven leeg en grijs (zoals bij Dashboard, iPad 10 nov 2026). Na het tonen
     # de eerste regel kiezen.
     "src/tactics_pi.cpp@@    UpdateTacticsButtonsState()%SEMI%\n    UpdateButtonsState()%SEMI%\n    SetMinSize(wxSize(450, -1))%SEMI%@@    UpdateTacticsButtonsState()%SEMI%\n    UpdateButtonsState()%SEMI%\n    CallAfter([this]() { if (m_pListCtrlTacticss->GetItemCount() > 0 && m_pListCtrlTacticss->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED) == -1) { m_pListCtrlTacticss->SetItemState(0, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED)%SEMI% UpdateTacticsButtonsState()%SEMI% UpdateButtonsState()%SEMI% } })%SEMI%\n    SetMinSize(wxSize(450, -1))%SEMI%"
   DEFINES TIXML_USE_STL PLUGIN_USE_SVG USE_S57)
+# climatology_pi (github.com/rgleason/climatology_pi, GPL-3.0-or-later): monthly climate
+# data and cyclone tracks; WeatherRouting uses it beyond the end of a GRIB (TestFlight #4).
+# Version 2.0.1.0 (commit ac01791, as in the catalogue). Its data/ (about 11 MB, gzipped)
+# goes into the app like the other plugins' data (ios-bundle-data.cmake), so nothing is
+# downloaded.
+ocpnios_ext_plugin(climatology_pi GLCOMPAT COMMON climatology
+  LIBS tinyxml jsonlib wxJSON plugin_dc bzip2
+  FIXUPS
+    # As WeatherRouting: the overlay was drawn only while the dialog was open, and on iOS
+    # the dialog covers the chart. After the first open the overlay stays; the switches in
+    # the dialog choose what is drawn.
+    "src/climatology_pi.cpp@@void climatology_pi::OnToolbarToolCallback(int id)@@bool g_ocpnios_clim_overlay = false%SEMI%\nvoid climatology_pi::OnToolbarToolCallback(int id)"
+    "src/climatology_pi.cpp@@    m_pClimatologyDialog->Show(!m_pClimatologyDialog->IsShown())%SEMI%@@#ifdef __OCPN__IOS__\n    g_ocpnios_clim_overlay = true%SEMI%\n#endif\n    m_pClimatologyDialog->Show(!m_pClimatologyDialog->IsShown())%SEMI%"
+    "src/climatology_pi.cpp@@!m_pClimatologyDialog->IsShown() ||@@!(m_pClimatologyDialog->IsShown() || g_ocpnios_clim_overlay) ||"
+    # GL overlay as WeatherRouting: overlay projection and OpenCPN's vertex buffers unbound.
+    "src/climatology_pi.cpp@@    piDC pidc%SEMI%\n    glEnable( GL_BLEND )%SEMI%@@    ocpnios_glcompat_begin_overlay()%SEMI%\n    glBindBuffer(GL_ARRAY_BUFFER, 0)%SEMI%\n    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0)%SEMI%\n    piDC pidc%SEMI%\n    glEnable( GL_BLEND )%SEMI%"
+  DEFINES TIXML_USE_STL PLUGIN_USE_SVG USE_S57)
+
 ocpnios_ext_plugin(weather_routing_pi GLCOMPAT COMMON weatherrouting
   LIBS tinyxml odapi jsonlib plugin_dc pugixml bzip2 libtess2
   # Alleen de bronnen uit de eigen CMakeLists (oude kopieën, Windows-geheugenmonitor eruit).
@@ -469,6 +568,16 @@ ocpnios_ext_plugin(weather_routing_pi GLCOMPAT COMMON weatherrouting
     # Importvraag kwam terug als de app werd beëindigd voor de config bewaard was: direct
     # wegschrijven na OK.
     "src/WeatherRouting.cpp@@                   PLUGIN_VERSION_MAJOR * 100 + PLUGIN_VERSION_MINOR)%SEMI%@@                   PLUGIN_VERSION_MAJOR * 100 + PLUGIN_VERSION_MINOR)%SEMI%\n      pConf->Flush()%SEMI%"
+    # A new installation started with the plugin's example routes from 2017 (Provincetown,
+    # Lizard, St Lucia), shown as "N/A", "N/B" and "nan" (build 13 review B7). iOS: start with
+    # an empty list. The sample is not copied by itself and not ticked in the first-start
+    # question; "Import example configurations" still copies it when chosen. An existing
+    # WeatherRoutingConfiguration.xml is left as it is.
+    "src/WeatherRouting.cpp@@  if (!wxFileName::FileExists(m_default_configuration_path) &&\n      wxFileName::FileExists(cfg)) {\n    wxCopyFile(cfg, m_default_configuration_path)%SEMI%\n  }@@#ifndef __OCPN__IOS__\n  if (!wxFileName::FileExists(m_default_configuration_path) &&\n      wxFileName::FileExists(cfg)) {\n    wxCopyFile(cfg, m_default_configuration_path)%SEMI%\n  }\n#endif"
+    # Values of a routing that is not computed showed as "N/A" ("N/B" in Dutch) and "nan"
+    # ("nan/26.0"). Xander, 30 Nov 2026: dashes, as a B&G instrument shows them. iOS only.
+    "src/WeatherRouting.cpp@@    Comfort = RouteMapOverlay::sailingConditionText(comfort_level)%SEMI%\n  }@@    Comfort = RouteMapOverlay::sailingConditionText(comfort_level)%SEMI%\n#ifdef __OCPN__IOS__\n    // As on a B&G instrument: a value that does not exist shows as \"---\".\n    for (wxString* v : {&EndTime, &Time, &Distance, &AvgSpeed, &MaxSpeed, &AvgSpeedGround,\n                        &MaxSpeedGround, &AvgWind, &MaxWind, &MaxWindGust, &AvgCurrent,\n                        &MaxCurrent, &AvgSwell, &MaxSwell, &UpwindPercentage, &PortStarboard,\n                        &Tacks, &Jibes, &SailPlanChanges, &Comfort}) {\n      if (*v == \"N/A\" || *v == _(\"N/A\")) {\n        *v = \"---\"%SEMI%\n        continue%SEMI%\n      }\n      v->Replace(\"-nan\", \"---\")%SEMI%\n      v->Replace(\"nan\", \"---\")%SEMI%\n      if (v->StartsWith(\"---\") && v->Last() == '%') *v = \"---\"%SEMI%\n    }\n#endif\n  }"
+    "src/WeatherRouting.cpp@@      sel.Add(0)%SEMI%\n      sel.Add(1)%SEMI%@@      sel.Add(0)%SEMI%\n#ifndef __OCPN__IOS__\n      sel.Add(1)%SEMI%\n#endif"
     # Boot-XML: contourbestanden kregen het hele absolute polarpad als naam; in de iOS-
     # container is dat langer dan 255 tekens ("File name too long"), dus contouren werden
     # nooit bewaard en elke keer opnieuw berekend. Ook polarpaden van een vorige container
@@ -479,6 +588,19 @@ ocpnios_ext_plugin(weather_routing_pi GLCOMPAT COMMON weatherrouting
     "src/Boat.cpp@@        wxFile standaloneContours(standaloneStr)%SEMI%@@        wxFile standaloneContours%SEMI%\n        if (wxFileName::FileExists(wxString::FromUTF8(standaloneStr)))\n          standaloneContours.Open(wxString::FromUTF8(standaloneStr))%SEMI%\n        else\n          generateContours = true%SEMI%"
     "src/Boat.cpp@@      wxString ContoursFileName = polar.FileName%SEMI%@@      wxString ContoursFileName = ocpnios_contour_name(polar.FileName)%SEMI%"
     "src/Boat.cpp@@      wxString StandaloneFileName = polar.FileName%SEMI%@@      wxString StandaloneFileName = ocpnios_contour_name(polar.FileName)%SEMI%"
+    # Climatology 2.x keeps the three function pointers Weather Routing uses (its README and
+    # ABI test); 1.15.45.9 only accepted 0.10 - 1.6 and then used no climatology at all
+    # ("No climatology data will be available"). Accept 2.x.
+    "src/weather_routing_pi.cpp@@#define CLIMATOLOGY_MAX_MAJOR 1@@#define CLIMATOLOGY_MAX_MAJOR 2"
+    # Settings on the way to the background (app/ios/suspend_save.cpp): the display settings
+    # and the dialog's own state were saved only in ~WeatherRouting, which iOS never runs.
+    "src/WeatherRouting.cpp@@                       this)%SEMI%\n#endif\n}\n\nWeatherRouting::~WeatherRouting() {@@                       this)%SEMI%\n#endif\n  { ${_ocpnios_suspend_decl} ocpnios_AddSuspendSave([](void* p) { auto* wr = static_cast<WeatherRouting*>(p)%SEMI% wr->m_SettingsDialog.SaveSettings()%SEMI% wr->SaveXML(wr->m_FileName.GetFullPath())%SEMI% }, this)%SEMI% }\n}\n\nWeatherRouting::~WeatherRouting() {\n  { ${_ocpnios_suspend_decl} ocpnios_RemoveSuspendSave(this)%SEMI% }"
+    # "Weather Route Position" in the chart and waypoint menu (TestFlight #3): upstream shows
+    # it only while the Weather Routing window is open. On the iPhone that window covers the
+    # chart, so a waypoint could never be used as a position. iOS: always in the menu.
+    "src/weather_routing_pi.cpp@@  SetCanvasMenuItemViz(m_position_menu_id, false)%SEMI%@@  SetCanvasMenuItemViz(m_position_menu_id, true)%SEMI%"
+    "src/weather_routing_pi.cpp@@  SetCanvasMenuItemViz(m_waypoint_menu_id, false, \"Waypoint\")%SEMI%@@  SetCanvasMenuItemViz(m_waypoint_menu_id, true, \"Waypoint\")%SEMI%"
+    "src/weather_routing_pi.cpp@@  SetCanvasMenuItemViz(m_position_menu_id, show)%SEMI%\n  SetCanvasMenuItemViz(m_waypoint_menu_id, show, \"Waypoint\")%SEMI%@@  SetCanvasMenuItemViz(m_position_menu_id, true)%SEMI%\n  SetCanvasMenuItemViz(m_waypoint_menu_id, true, \"Waypoint\")%SEMI%"
     # Upstream-telfout: 7 rijen x 2 kolommen, maar 16 items; wx 3.3 gaf bij elke start
     # "too many items (15 > 2*7)". Rijen automatisch (12 nov 2026).
     "src/WeatherRoutingUI.cpp@@new wxFlexGridSizer(7, 2, 3, 10)@@new wxFlexGridSizer(0, 2, 3, 10)"
@@ -500,6 +622,10 @@ ocpnios_ext_plugin(raymarine_autopilot_pi GLCOMPAT
     "src/autopilotgui.cpp@@buttonSet->SetMinSize(Skalefaktor * FromDIP(wxSize(38, 18)))%SEMI%@@/* iOS: no fixed minimum size */"
     # Waardekeuze naast "Set" toonde alleen "5" half.
     "src/autopilotgui.cpp@@Skalefaktor * FromDIP(wxSize(28, 18))@@wxDefaultSize"
+    # Letters 6 tot 13 pt (6 pt voor de parameterkeuze en "Set"): op een telefoon in een
+    # varende boot onleesbaar, en de stuurknoppen bleven ~28 pt hoog. Alles x1,85: de kleinste
+    # 11 pt (Apple's ondergrens), de knoppen worden mee hoger (28 nov 2026).
+    "src/autopilotgui.cpp@@wxFont(Skalefaktor * @@wxFont(1.85 * Skalefaktor * "
     "src/autopilotgui.cpp@@ParameterValue->SetMinSize(FromDIP(wxSize(Skalefaktor * 28, -1)))%SEMI%@@/* iOS: no fixed minimum size */"
     # Letters van 8 pt en knoppen van ~28 pt hoog waren op de iPad te klein om te lezen en
     # te raken (iOS: minstens 44 pt). Alles in dit venster 1,8 keer zo groot (10 nov 2026).

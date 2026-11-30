@@ -1,0 +1,92 @@
+From 169db69d6d2c9eb5b5dfa73638163cbef19230e2 Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 20:08:49 +0100
+Subject: [PATCH] piano: on iOS, keep the chart bar above the home indicator
+
+The chart runs to the bottom edge of the screen on iOS, so the chart bar
+drew its keys under the home indicator strip. GetHeight() now includes
+the strip as reported by ocpnios_ChartBarInsetBottom() (iOS layer), and
+the keys are drawn in the part above it, so the scale and overlays that
+use GetHeight() stay above it as well. Other platforms: the inset is 0,
+no change.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/src/piano.cpp               | 18 +++++++++++++++---
+ model/include/model/ios_hooks.h |  3 +++
+ 2 files changed, 18 insertions(+), 3 deletions(-)
+
+diff --git a/gui/src/piano.cpp b/gui/src/piano.cpp
+index c29f2c98e..69a9f00f3 100644
+--- a/gui/src/piano.cpp
++++ b/gui/src/piano.cpp
+@@ -69,6 +69,17 @@ BEGIN_EVENT_TABLE(Piano, wxEvtHandler)
+ EVT_TIMER(PIANO_EVENT_TIMER, Piano::onTimerEvent)
+ END_EVENT_TABLE()
+ 
++// Room below the bar that it keeps free (iOS: the home indicator strip; the
++// chart runs under it). Part of GetHeight(), so the scale and the overlays stay
++// above it.
++static int BarInsetBottom(ChartCanvas *canvas) {
++#ifdef __OCPN__IOS__
++  return ocpnios_ChartBarInsetBottom(canvas);
++#else
++  return 0;
++#endif
++}
++
+ Piano::Piano(ChartCanvas *parent) {
+   m_parentCanvas = parent;
+ 
+@@ -238,7 +249,7 @@ void Piano::BuildGLTexture() {
+       !m_pPolyIconBmp)
+     return;
+ 
+-  int h = GetHeight();
++  int h = GetHeight() - BarInsetBottom(m_parentCanvas);
+ 
+   wxBrush tbackBrush;  // transparent back brush
+   ocpnStyle::Style *style = g_StyleManager->GetCurrentStyle();
+@@ -357,7 +368,7 @@ void Piano::DrawGLSL(int off) {
+ #ifdef ocpnUSE_GL
+   unsigned int w = m_parentCanvas->GetClientSize().x *
+                    m_parentCanvas->GetContentScaleFactor();
+-  int h = GetHeight();
++  int h = GetHeight() - BarInsetBottom(m_parentCanvas);
+   unsigned int endx = 0;
+ 
+   if (static_cast<int>(m_tex_piano_height) != h) BuildGLTexture();
+@@ -799,7 +810,7 @@ void Piano::FormatKeys() {
+   // Max width available
+   m_width_avail = width;
+ 
+-  int height = GetHeight();
++  int height = GetHeight() - BarInsetBottom(m_parentCanvas);
+ 
+   int nKeys = m_composite_array.size();
+   int kw = style->chartStatusIconWidth;
+@@ -971,6 +982,7 @@ int Piano::GetHeight() {
+     height = wxMax(height, 10);
+   }
+   height *= g_Platform->GetDisplayDensityFactor();
++  height += BarInsetBottom(m_parentCanvas);
+ 
+ #ifdef __ANDROID__
+   height = wxMax(height, 4 * g_Platform->GetDisplayDPmm());
+diff --git a/model/include/model/ios_hooks.h b/model/include/model/ios_hooks.h
+index 7311e9c91..cefaaa6e6 100644
+--- a/model/include/model/ios_hooks.h
++++ b/model/include/model/ios_hooks.h
+@@ -68,6 +68,9 @@ wxGridCellRenderer* ocpnios_NewSwitchCellRenderer();
+ void ocpnios_NmeaFilterRowLayout(wxPanel* row, wxCheckBox*& checkbox,
+                                  wxTextCtrl*& filter_period);
+ void ocpnios_OnStartupDone();
++/** Height of the home indicator strip under the chart bar, in canvas pixels
++ * (the chart itself runs under it to the screen edge). */
++int ocpnios_ChartBarInsetBottom(wxWindow* canvas);
+ int ocpnios_OverlayInsetLeft(wxWindow* canvas, int top, int bottom);
+ int ocpnios_OverlayInsetRight(wxWindow* canvas, int top, int bottom);
+ wxColour ocpnios_PluginCardBg();
+-- 
+2.54.0 (Apple Git-157)
+

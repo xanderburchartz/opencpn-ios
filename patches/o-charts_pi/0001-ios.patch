@@ -207,7 +207,7 @@ index 8bd7156..2741faf 100755
      wxString msg = _("To obtain a chart set, you must generate a Unique System Identifier File.\n");
      msg += _("This file is also known as a\"fingerprint\" file.\n");
 diff --git a/src/ochartShop.cpp b/src/ochartShop.cpp
-index 0dcf9d8..71cc24d 100644
+index 0dcf9d8..6375f04 100644
 --- a/src/ochartShop.cpp
 +++ b/src/ochartShop.cpp
 @@ -58,6 +58,13 @@
@@ -224,7 +224,23 @@ index 0dcf9d8..71cc24d 100644
  
  #include <wx/arrimpl.cpp>
  WX_DEFINE_OBJARRAY(ArrayOfCharts);
-@@ -4831,6 +4838,16 @@ void shopPanel::OnButtonUpdate( wxCommandEvent& event )
+@@ -4491,6 +4498,15 @@ shopPanel::shopPanel(wxWindow* parent, wxWindowID id, const wxPoint& pos, const
+         size_scrollerLines = 10;
+ 
+     m_scrollWinChartList->SetMinSize(wxSize(-1,size_scrollerLines * GetCharHeight()));
++#ifdef __OCPN__IOS__
++    // iOS: paint the list's own background colour (the iOS layer gives it the colour of
++    // the card it is in). Without this the empty list was drawn black at dusk and night.
++    m_scrollWinChartList->Bind(wxEVT_PAINT, [this](wxPaintEvent&) {
++        wxPaintDC dc(m_scrollWinChartList);
++        dc.SetBackground(wxBrush(m_scrollWinChartList->GetBackgroundColour()));
++        dc.Clear();
++    });
++#endif
+     staticBoxSizerChartList->SetMinSize(wxSize(-1,(size_scrollerLines + 1) * GetCharHeight()));
+ 
+     // Version indicator
+@@ -4831,6 +4847,16 @@ void shopPanel::OnButtonUpdate( wxCommandEvent& event )
  
      m_shopLog->ClearLog();
  
@@ -241,7 +257,7 @@ index 0dcf9d8..71cc24d 100644
      // Deselect any selected chart
      DeselectAllCharts();
  
-@@ -5403,7 +5420,7 @@ bool shopPanel::verifyInstallationDirectory(itemSlot *slot, itemChart *chart)
+@@ -5403,7 +5429,7 @@ bool shopPanel::verifyInstallationDirectory(itemSlot *slot, itemChart *chart)
  
    //Operate on installed chartset only
    if ((status == STAT_CURRENT) || (status == STAT_STALE)){

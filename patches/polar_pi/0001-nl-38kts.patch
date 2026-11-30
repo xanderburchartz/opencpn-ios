@@ -1,0 +1,13 @@
+diff --git a/po/nl_NL.po b/po/nl_NL.po
+index ad13da7..dfccbc2 100644
+--- a/po/nl_NL.po
++++ b/po/nl_NL.po
+@@ -334,7 +334,7 @@ msgstr "36 kn"
+ 
+ #: src/Polar.cpp:455
+ msgid "38kts"
+-msgstr "38 knp"
++msgstr "38 kn"
+ 
+ #: src/Polar.cpp:458
+ msgid "40kts"

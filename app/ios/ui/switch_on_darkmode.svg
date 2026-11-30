@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="46" height="28" viewBox="0 0 46 28">
+  <!-- iOS dark mode (Day scheme, system dark): green track, white knob. -->
+  <rect x="1" y="1" width="44" height="26" rx="13" fill="#30D158"/>
+  <circle cx="32" cy="14" r="11" fill="#FFFFFF"/>
+</svg>

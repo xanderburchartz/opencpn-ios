@@ -28,12 +28,15 @@
 #include <QLineF>
 #include <QMouseEvent>
 #include <QPointer>
+#include <QTimer>
 #include <QTouchEvent>
 #include <QWidget>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <string>
+#include <typeinfo>
 
 namespace {
 
@@ -46,7 +49,7 @@ constexpr double kMaxFactor = 20.0;
 constexpr double kTapSlop = 12.0;         // max. verschuiving binnen één tik
 constexpr double kDoubleTapDist = 30.0;   // max. afstand tussen twee tikken
 constexpr qint64 kDoubleTapMs = 450;      // max. tijd tussen loslaten en volgende tik
-constexpr qint64 kLongPressMs = 600;      // min. duur van lang indrukken
+constexpr qint64 kLongPressMs = 500;      // long press: the menu opens while still held
 
 // Een wx-muisevent op de plek van een aanraking, via de wachtrij zodat het na de
 // gewone (door Qt gesynthetiseerde) muis-events van dezelfde aanraking komt.
@@ -61,8 +64,9 @@ void PostMouse(QWidget* target, const QPointF& global, wxEventType type) {
     win = wxWindow::QtRetrieveWindowPointer(w);
   if (!win || !win->GetHandle()) return;
   const QPoint local = win->GetHandle()->mapFromGlobal(global.toPoint());
-  wxLogMessage("OCPNIOS tikgebaar %s op %d,%d",
-               type == wxEVT_LEFT_DCLICK ? "dubbel" : "lang", local.x(), local.y());
+  if (type != wxEVT_LEFT_UP)
+    wxLogMessage("OCPNIOS tikgebaar %s op %d,%d",
+                 type == wxEVT_LEFT_DCLICK ? "dubbel" : "lang", local.x(), local.y());
   wxMouseEvent* ev = new wxMouseEvent(type);
   ev->SetEventObject(win);
   ev->SetId(win->GetId());
@@ -71,12 +75,72 @@ void PostMouse(QWidget* target, const QPointF& global, wxEventType type) {
   win->GetEventHandler()->QueueEvent(ev);
 }
 
+// The chart (ChartCanvas or a window inside it). A long press opens the chart's menu
+// only there: on a button, slider, list or text field it would end their touch.
+bool OnChart(QWidget* w) {
+  for (; w; w = w->parentWidget())
+    if (wxWindow* win = wxWindow::QtRetrieveWindowPointer(w))
+      for (wxWindow* x = win; x && !x->IsTopLevel(); x = x->GetParent())
+        if (std::string(typeid(*x).name()).find("ChartCanvas") != std::string::npos)
+          return true;
+  return false;
+}
+
+}  // namespace
+
+void ocpnios_HapticTap();  // ios_sound.mm
+
+// Secondary click (right mouse button, two-finger click on a trackpad): the same right
+// down as a long press, at a point in global Qt coordinates (context_menu_ios.mm). Qt on
+// iOS does not pass the secondary button on, so this never reached OpenCPN before.
+void ocpnios_SecondaryClick(const QPointF& global) {
+  QWidget* at = QApplication::widgetAt(global.toPoint());
+  if (!at) return;
+  PostMouse(at, global, wxEVT_RIGHT_DOWN);
+}
+
+namespace {
+
 class PinchFilter : public QObject {
  public:
   using QObject::QObject;
 
  protected:
   bool eventFilter(QObject* obj, QEvent* ev) override {
+    // After a long press has opened the menu, the rest of that touch (moving, lifting)
+    // goes nowhere on the app's own windows: the chart did not pan under the menu, and
+    // lifting the finger chose nothing. The menu's own windows still get it.
+    // A new touch ends the swallowing of the one that opened the menu (its end may never
+    // come, see TapTouch).
+    if (m_longFired) {
+      bool fresh = ev->type() == QEvent::TouchBegin;
+      if (ev->type() == QEvent::TouchUpdate)
+        for (const QEventPoint& p : static_cast<QTouchEvent*>(ev)->points())
+          if (p.id() != m_staleId && p.state() == QEventPoint::State::Pressed) fresh = true;
+      if (fresh) m_longFired = false;
+    }
+    if (ev->type() == QEvent::TouchBegin) m_staleId = -1;  // Qt starts afresh
+    if (m_longFired) {
+      switch (ev->type()) {
+        case QEvent::MouseButtonRelease:
+          // The end of the touch reaches the QWindow first, the release then the QWindow
+          // and after it the widget: swallowing lasts until the widget's copy, else the
+          // chart still got a left button up after the right button down.
+          if (obj->isWidgetType()) m_longFired = false;
+          [[fallthrough]];
+        case QEvent::TouchEnd:
+        case QEvent::TouchCancel:
+          m_tapDown = false;
+          [[fallthrough]];
+        case QEvent::TouchUpdate:
+        case QEvent::MouseMove:
+          if (obj->isWidgetType() && !static_cast<QWidget*>(obj)->window()->inherits("QMenu"))
+            return true;
+          break;
+        default:
+          break;
+      }
+    }
     switch (ev->type()) {
       case QEvent::TouchBegin:
       case QEvent::TouchUpdate:
@@ -112,10 +176,25 @@ class PinchFilter : public QObject {
   }
 
  private:
+  // The touch points without the one that opened the iOS menu: UIKit took that touch
+  // over and Qt may keep it as a finger that is still down, so that the next finger came
+  // as a second one (no long press, a pinch). Forgotten once Qt ends it.
+  QList<QEventPoint> Live(QTouchEvent* touch) {
+    QList<QEventPoint> out;
+    for (const QEventPoint& p : touch->points()) {
+      if (m_staleId >= 0 && p.id() == m_staleId) {
+        if (p.state() == QEventPoint::State::Released) m_staleId = -1;
+        continue;
+      }
+      out.push_back(p);
+    }
+    return out;
+  }
+
   // --- dubbele tik en lang indrukken -------------------------------------------------
   void TapTouch(QWidget* widget, QTouchEvent* touch) {
     if (!m_tapsEnabled) return;
-    const auto& pts = touch->points();
+    const QList<QEventPoint> pts = Live(touch);
     if (pts.size() >= 2) {  // tweede vinger: geen tikgebaar
       m_tapDown = false;
       m_tapMulti = true;
@@ -124,29 +203,75 @@ class PinchFilter : public QObject {
     }
     if (pts.isEmpty()) return;
     const QPointF g = pts[0].globalPosition();
-    if (touch->type() == QEvent::TouchBegin) {
+    // A new finger: a touch begin, or a pressed point in an update. When the iOS menu opens
+    // while the finger is down, UIKit takes that touch over and Qt never ends it; the next
+    // finger then came as an update of it and no long press was seen any more.
+    const bool pressed = touch->type() == QEvent::TouchBegin ||
+                         pts[0].state() == QEventPoint::State::Pressed;
+    if (pressed) {
       m_tapDown = true;
       m_tapMoved = false;
       m_tapMulti = false;
       m_tapStart = g;
+      m_tapId = pts[0].id();
       m_tapTarget = widget;
       m_tapTimer.start();
+      m_longPending = false;
+      // The menu as on iOS: after the threshold, while the finger is still down (it came
+      // only on lifting the finger). Only on the chart.
+      if (!OnChart(widget)) {
+        if (m_longTimer) m_longTimer->stop();
+        return;
+      }
+      if (!m_longTimer) {
+        m_longTimer = new QTimer(this);
+        m_longTimer->setSingleShot(true);
+        QObject::connect(m_longTimer, &QTimer::timeout, this, [this]() { LongPressNow(); });
+      }
+      m_longTimer->start(kLongPressMs);
     } else if (m_tapDown && QLineF(g, m_tapStart).length() > kTapSlop) {
       m_tapMoved = true;
     }
   }
 
+  void LongPressNow() {
+    if (!m_tapDown || m_tapMoved || m_tapMulti || !m_tapTarget || m_active) return;
+    m_lastTapValid = false;
+    m_longPending = true;
+    // As ChartCanvas::OnLongPress on the desktop: the left button up first, so that the
+    // chart does not stay in a drag (m_leftdown), then the right button down.
+    PostMouse(m_tapTarget, m_tapStart, wxEVT_LEFT_UP);
+    PostMouse(m_tapTarget, m_tapStart, wxEVT_RIGHT_DOWN);
+  }
+
+ public:
+  // The iOS menu opens (context_menu_ios.mm). After a long press: the haptic tap, and
+  // the rest of the touch is swallowed, since UIKit now has it. Without a menu (no menu
+  // for that place) nothing of the touch is taken away.
+  void MenuOpened() {
+    if (!m_longPending) return;
+    m_longPending = false;
+    ocpnios_HapticTap();
+    if (!m_tapDown) return;
+    m_longFired = true;
+    m_staleId = m_tapId;
+  }
+
+ private:
+
   void TapEnd(bool cancelled) {
+    if (m_longTimer) m_longTimer->stop();
+    m_longPending = false;  // a menu opened later is not this long press's any more
     if (!m_tapDown) return;
     m_tapDown = false;
     if (cancelled || m_tapMoved || m_tapMulti || !m_tapTarget) {
       m_lastTapValid = false;
       return;
     }
-    const qint64 held = m_tapTimer.elapsed();
-    if (held >= kLongPressMs) {
+    // Held long without the timer having fired (the event loop was busy): no menu on
+    // lifting the finger any more; nor a tap.
+    if (m_tapTimer.elapsed() >= kLongPressMs) {
       m_lastTapValid = false;
-      PostMouse(m_tapTarget, m_tapStart, wxEVT_RIGHT_DOWN);
       return;
     }
     // Testhaak: env OCPNIOS_DOUBLETAP_MS verlengt de tijd tussen twee tikken (de
@@ -167,7 +292,7 @@ class PinchFilter : public QObject {
   }
 
   void HandleTouch(QWidget* widget, QTouchEvent* touch) {
-    const auto& pts = touch->points();
+    const QList<QEventPoint> pts = Live(touch);
     const bool ending = touch->type() == QEvent::TouchEnd ||
                         touch->type() == QEvent::TouchCancel;
 
@@ -234,6 +359,11 @@ class PinchFilter : public QObject {
   QPointF m_tapStart;
   QPointer<QWidget> m_tapTarget;
   QElapsedTimer m_tapTimer;
+  QTimer* m_longTimer = nullptr;
+  bool m_longPending = false;  // a long press asked for the menu; not open yet
+  bool m_longFired = false;  // the menu is open; the rest of this touch is swallowed
+  int m_tapId = -1;          // touch point of the present tap
+  int m_staleId = -1;        // the point UIKit took over for the menu (see Live)
   bool m_lastTapValid = false;
   QPointF m_lastTapPos;
   QElapsedTimer m_sinceLastTap;
@@ -245,13 +375,20 @@ class PinchFilter : public QObject {
   double m_lastFactor = 1.0;
 };
 
+PinchFilter* g_pinch = nullptr;
+
 void InstallPinch() {
   if (std::getenv("OCPNIOS_NO_PINCH")) return;
   QCoreApplication* app = QCoreApplication::instance();
   if (!app) return;
-  app->installEventFilter(new PinchFilter(app));
+  g_pinch = new PinchFilter(app);
+  app->installEventFilter(g_pinch);
 }
 
 }  // namespace
+
+void ocpnios_LongPressMenuOpened() {
+  if (g_pinch) g_pinch->MenuOpened();
+}
 
 Q_COREAPP_STARTUP_FUNCTION(InstallPinch)

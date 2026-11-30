@@ -1,0 +1,52 @@
+wxHtmlWindow took the text colour from the system colours only when a page was set.
+After a switch between light and dark mode the text kept the old colour: black on a
+dark background, or white on white, until the page was set again. Lay the page out
+again from the parser's source on wxEVT_SYS_COLOUR_CHANGED, as is done on a DPI change,
+keeping the scroll position. Applies to all ports. Only the wxHtmlWindow files.
+
+diff --git a/include/wx/html/htmlwin.h b/include/wx/html/htmlwin.h
+--- a/include/wx/html/htmlwin.h
++++ b/include/wx/html/htmlwin.h
+@@ -407,6 +407,7 @@
+     void OnEraseBackground(wxEraseEvent& event);
+     void OnSize(wxSizeEvent& event);
+     void OnDPIChanged(wxDPIChangedEvent& event);
++    void OnSysColourChanged(wxSysColourChangedEvent& event);
+     void OnMouseMove(wxMouseEvent& event);
+     void OnMouseDown(wxMouseEvent& event);
+     void OnMouseUp(wxMouseEvent& event);
+diff --git a/src/html/htmlwin.cpp b/src/html/htmlwin.cpp
+--- a/src/html/htmlwin.cpp
++++ b/src/html/htmlwin.cpp
+@@ -1385,6 +1385,23 @@
+     SetBackgroundImage(bmpBg);
+ }
+ 
++void wxHtmlWindow::OnSysColourChanged(wxSysColourChangedEvent& event)
++{
++    event.Skip();
++
++    // The parser takes the text colour from the system colours when the page is
++    // set, so lay the page out again to follow e.g. a switch to dark mode.
++    if ( !m_Parser->GetSource() )
++        return;
++
++    int x, y;
++    GetViewStart(&x, &y);
++    wxBitmapBundle bmpBg = m_bmpBg;
++    DoSetPage(*(m_Parser->GetSource()));
++    SetBackgroundImage(bmpBg);
++    Scroll(x, y);
++}
++
+ void wxHtmlWindow::OnMouseMove(wxMouseEvent& WXUNUSED(event))
+ {
+     wxHtmlWindowMouseHelper::HandleMouseMoved();
+@@ -1821,6 +1838,7 @@
+ wxBEGIN_EVENT_TABLE(wxHtmlWindow, wxScrolledWindow)
+     EVT_SIZE(wxHtmlWindow::OnSize)
+     EVT_DPI_CHANGED(wxHtmlWindow::OnDPIChanged)
++    EVT_SYS_COLOUR_CHANGED(wxHtmlWindow::OnSysColourChanged)
+     EVT_LEFT_DOWN(wxHtmlWindow::OnMouseDown)
+     EVT_LEFT_UP(wxHtmlWindow::OnMouseUp)
+     EVT_RIGHT_UP(wxHtmlWindow::OnMouseUp)

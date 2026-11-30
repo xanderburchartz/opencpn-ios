@@ -21,11 +21,12 @@
 #include <vector>
 
 QImage ocpnios_SymbolImage(const char* name, int pointSize);  // ios_look.mm
+QImage ocpnios_ToolDrawing(int id, const QColor& colour, int px);  // toolbar_ios.cpp
 
 namespace {
 
 constexpr int kSide = 16;      // kaart: ruimte links en rechts
-constexpr int kRadius = 10;    // afgeronde hoeken
+constexpr int kRadius = 24;    // afgeronde hoeken (iOS 26)
 constexpr int kChevronW = 28;  // ruimte voor ›
 constexpr int kIcon = 29;      // gekleurd vierkantje (iOS: 29 pt)
 
@@ -47,6 +48,13 @@ class NavDelegate : public QStyledItemDelegate {
 
   QSize sizeHint(const QStyleOptionViewItem& opt, const QModelIndex& ix) const override {
     QSize s = QStyledItemDelegate::sizeHint(opt, ix);
+    // A row with a subtitle (text after a tab, the search results of Settings): two
+    // lines, the second smaller and grey.
+    if (ix.data(Qt::DisplayRole).toString().contains('\t')) {
+      const QFontMetrics fm(opt.font);
+      s.setHeight(std::max(50, fm.height() * 2 + 18));
+      return s;
+    }
     s.setHeight(std::max(s.height(), 50));
     return s;
   }
@@ -104,11 +112,30 @@ class NavDelegate : public QStyledItemDelegate {
     // Tekst (één regel; categorienamen hebben een harde regelovergang).
     QString text = ix.data(Qt::DisplayRole).toString();
     text.replace('\n', ' ');
+    QString sub;
+    if (text.contains('\t')) {
+      sub = text.section('\t', 1);
+      text = text.section('\t', 0, 0);
+    }
     p->setPen(dark ? QColor(Qt::white) : QColor(Qt::black));
     p->setFont(opt.font);
     const QRect tr(textLeft, card.top(), card.right() - kChevronW - textLeft, card.height());
-    p->drawText(tr, Qt::AlignVCenter | Qt::AlignLeft,
-                QFontMetrics(opt.font).elidedText(text, Qt::ElideRight, tr.width()));
+    if (sub.isEmpty()) {
+      p->drawText(tr, Qt::AlignVCenter | Qt::AlignLeft,
+                  QFontMetrics(opt.font).elidedText(text, Qt::ElideRight, tr.width()));
+    } else {
+      const QFontMetrics fm(opt.font);
+      QFont small = opt.font;
+      small.setPointSizeF(opt.font.pointSizeF() * 0.82);
+      const QFontMetrics fs(small);
+      const int top = card.top() + (card.height() - fm.height() - fs.height() - 2) / 2;
+      p->drawText(QRect(tr.left(), top, tr.width(), fm.height()), Qt::AlignVCenter | Qt::AlignLeft,
+                  fm.elidedText(text, Qt::ElideRight, tr.width()));
+      p->setFont(small);
+      p->setPen(dark ? QColor(0x8d, 0x8d, 0x93) : QColor(0x6d, 0x6d, 0x72));
+      p->drawText(QRect(tr.left(), top + fm.height() + 2, tr.width(), fs.height()),
+                  Qt::AlignVCenter | Qt::AlignLeft, fs.elidedText(sub, Qt::ElideMiddle, tr.width()));
+    }
 
     // Pijltje ›
     QPen pen(QColor(0xc4, 0xc4, 0xc7), 2.2);
@@ -132,6 +159,17 @@ class NavDelegate : public QStyledItemDelegate {
   QImage Image(const QString& name) const {
     auto it = m_cache.find(name);
     if (it != m_cache.end()) return it.value();
+    // "tool:<id>": the drawing of that toolbar button, so the list matches the toolbar
+    // (Routes and Marks = Route Manager, Xander 28 Nov 2026). Not kept while the
+    // toolbar does not have it yet.
+    if (name.startsWith("tool:")) {
+      const qreal dpr = qApp ? qApp->devicePixelRatio() : 1.0;
+      QImage img = ocpnios_ToolDrawing(name.mid(5).toInt(), Qt::white, int(22 * dpr));
+      if (img.isNull()) return ocpnios_SymbolImage("point.topleft.down.to.point.bottomright.curvepath", 17);
+      img.setDevicePixelRatio(dpr);
+      m_cache.insert(name, img);
+      return img;
+    }
     QImage img = ocpnios_SymbolImage(name.toUtf8().constData(), 17);
     m_cache.insert(name, img);
     return img;

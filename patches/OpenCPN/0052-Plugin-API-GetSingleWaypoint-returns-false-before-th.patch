@@ -1,0 +1,41 @@
+From b30bfbf2e99bdc5a1bb7c7edc53fd287f4f3586f Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 18:54:21 +0100
+Subject: [PATCH] Plugin API: GetSingleWaypoint() returns false before the
+ waypoint manager exists
+
+GetSingleWaypoint() used pWayPointMan without a check. A plugin that asks
+for a waypoint while drawing on the chart (tactics_pi looks up "TacticsWP"
+in RenderGLOverlay when laylines or current are shown on the chart) can be
+called before the start-up timer has created the waypoint manager; on iOS
+the app then crashed at every start (SIGSEGV in
+WayPointman::FindRoutePointByGUID with this == NULL). A NULL waypoint
+from the caller was dereferenced as well.
+
+Return false in both cases, as AddCustomWaypointIcon() already does for the
+waypoint manager. All platforms; no change once the manager exists and a
+waypoint is passed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/src/ocpn_plugin_gui.cpp | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/gui/src/ocpn_plugin_gui.cpp b/gui/src/ocpn_plugin_gui.cpp
+index e34e3fff1..28362ee5f 100644
+--- a/gui/src/ocpn_plugin_gui.cpp
++++ b/gui/src/ocpn_plugin_gui.cpp
+@@ -1005,6 +1005,10 @@ static void PlugInFromRoutePoint(PlugIn_Waypoint* dst,
+ }
+ 
+ bool GetSingleWaypoint(wxString GUID, PlugIn_Waypoint* pwaypoint) {
++  // A plugin may ask while the first frames are drawn, before the start-up
++  // timer has made the waypoint manager.
++  if (pWayPointMan == NULL || pwaypoint == NULL) return false;
++
+   //  Find the RoutePoint
+   RoutePoint* prp = pWayPointMan->FindRoutePointByGUID(GUID);
+ 
+-- 
+2.54.0 (Apple Git-157)
+

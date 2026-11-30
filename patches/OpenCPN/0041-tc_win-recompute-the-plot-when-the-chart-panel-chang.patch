@@ -1,0 +1,60 @@
+From efc5e5f1dc4a3441a3d8199ab844dd16ae954050 Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 00:10:34 +0100
+Subject: [PATCH 41/45] tc_win: recompute the plot when the chart panel changes
+ size
+
+TCWin caches the tide/current curve in graph coordinates (btc_valid) and
+only invalidates it in its own OnSize. The graph rectangle comes from the
+chart panel in PaintChart(), which can get its final size after the first
+paint without a size event on TCWin (seen on iOS, where the window is laid
+out as a sheet). The curve then kept the scale of the first, smaller
+rectangle and ran far outside the graph. Remember the rectangle the cache
+was computed for and recompute when it differs. All platforms; no change
+when the size is stable.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+(cherry picked from commit ec729830cdf0ee11faa498669115f67533dddc84)
+---
+ gui/include/gui/tc_win.h | 1 +
+ gui/src/tc_win.cpp       | 5 +++++
+ 2 files changed, 6 insertions(+)
+
+diff --git a/gui/include/gui/tc_win.h b/gui/include/gui/tc_win.h
+index 1838868dc..e215dac34 100644
+--- a/gui/include/gui/tc_win.h
++++ b/gui/include/gui/tc_win.h
+@@ -122,6 +122,7 @@ private:
+ 
+   wxListCtrl *m_tList;
+   bool btc_valid;
++  wxRect m_tc_valid_rect;  ///< Graph rectangle the cached plot was computed for
+   ChartCanvas *pParent;
+   int m_stationOffset_mins;
+   int m_diff_mins;
+diff --git a/gui/src/tc_win.cpp b/gui/src/tc_win.cpp
+index d71f1ddd9..2f76046bc 100644
+--- a/gui/src/tc_win.cpp
++++ b/gui/src/tc_win.cpp
+@@ -436,6 +436,10 @@ void TCWin::PaintChart(wxDC &dc, const wxRect &chartRect) {
+     return;
+   }
+ 
++  // The plot is cached in graph coordinates; compute it again when the chart
++  // panel got another size without a size event on this window.
++  if (m_graph_rect != m_tc_valid_rect) btc_valid = false;
++
+   // Get client size for positioning date/timezone text below chart
+   int x, y;
+   GetClientSize(&x, &y);
+@@ -720,6 +724,7 @@ void TCWin::PaintChart(wxDC &dc, const wxRect &chartRect) {
+     }
+ 
+     btc_valid = true;
++    m_tc_valid_rect = m_graph_rect;
+   }
+ 
+   // Graph legend
+-- 
+2.54.0 (Apple Git-157)
+

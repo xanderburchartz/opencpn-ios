@@ -197,3 +197,131 @@ bool androidStopGPS() {
   s_consumer = nullptr;
   return true;
 }
+
+// ---------------------------------------------------------------------------
+// Default connection: the device GPS without setup (TestFlight feedback build 9:
+// "the app does not show up under Privacy > Location Services, so no GPS fix").
+// Only when the user has no connection at all, and only once: a connection the user
+// deletes stays deleted. A source the user adds later (NMEA, Signal K, N2K gateway)
+// goes before the device GPS: OpenCPN gives the first source it saw the highest
+// priority, which would be the device GPS. Moved back once per new source, so a
+// priority the user sets afterwards stays.
+// ---------------------------------------------------------------------------
+
+#include <set>
+
+#include <QTimer>
+
+#include "model/comm_bridge.h"
+#include "model/comm_drv_factory.h"
+#include "model/config_vars.h"  // TheBaseConfig
+#include "model/conn_params.h"
+
+namespace {
+
+const char* const kDefaultGpsKey = "/Settings/IOSDefaultInternalGPS";
+
+bool IsDeviceGps(const std::string& key) {
+  return key.find("Internal GPS") != std::string::npos;
+}
+
+// "a|b|c|" with the device GPS entries moved after the other sources.
+std::string DeviceGpsLast(const std::string& map, bool& changed) {
+  std::vector<std::string> own, other;
+  size_t start = 0;
+  while (start < map.size()) {
+    size_t bar = map.find('|', start);
+    if (bar == std::string::npos) bar = map.size();
+    std::string e = map.substr(start, bar - start);
+    if (!e.empty()) (IsDeviceGps(e) ? own : other).push_back(e);
+    start = bar + 1;
+  }
+  changed = !own.empty() && !other.empty() && IsDeviceGps(map.substr(0, map.find('|')));
+  std::string out;
+  for (const auto& e : other) out += e + "|";
+  for (const auto& e : own) out += e + "|";
+  return out;
+}
+
+void WatchPriorities() {
+  static std::set<std::string> handled;
+  auto maps = CommBridge::GetInstance().GetPriorityMaps();
+  if (maps.size() < 5) return;
+  // A source we have not moved the device GPS behind yet?
+  bool fresh = false;
+  for (int i : {0, 1, 4}) {  // position, velocity, satellites
+    size_t start = 0;
+    const std::string& m = maps[i];
+    while (start < m.size()) {
+      size_t bar = m.find('|', start);
+      if (bar == std::string::npos) bar = m.size();
+      std::string e = m.substr(start, bar - start);
+      if (!e.empty() && !IsDeviceGps(e) && handled.insert(e).second) fresh = true;
+      start = bar + 1;
+    }
+  }
+  if (!fresh) return;
+  bool any = false;
+  for (int i : {0, 1, 4}) {
+    bool changed = false;
+    std::string m = DeviceGpsLast(maps[i], changed);
+    if (changed) maps[i] = m, any = true;
+  }
+  if (any) {
+    wxLogMessage("OCPNIOS device GPS moved after the boat's position source");
+    CommBridge::GetInstance().UpdateAndApplyMaps(maps);
+  }
+}
+
+}  // namespace
+
+void ocpnios_ConnectionsChanged();  // connections_ios.cpp
+
+// Called from ocpnios_OnStartupDone (frame_ios.cpp), after OpenCPN started its own
+// connections.
+void ocpnios_DefaultInternalGps() {
+  wxConfigBase* conf = TheBaseConfig();  // opencpn.conf
+  bool created = false;
+  if (conf) conf->Read(kDefaultGpsKey, &created, false);
+  if (!created && TheConnectionParams().empty()) {
+    auto* cp = new ConnectionParams();
+#ifdef OCPNIOS_OCPN_MASTER  // master renamed the ConnectionParams fields
+    cp->type = INTERNAL_GPS;
+    cp->serial_port = "Internal GPS";  // as connection_edit.cpp sets it
+    cp->data_protocol = PROTO_NMEA0183;
+    cp->direction = PortDirection::kInput;
+    cp->is_enabled = true;
+    cp->is_valid = true;
+#else
+    cp->Type = INTERNAL_GPS;
+    cp->Port = "Internal GPS";  // as connection_edit.cpp sets it
+    cp->Protocol = PROTO_NMEA0183;
+    cp->IOSelect = DS_TYPE_INPUT;
+    cp->bEnabled = true;
+    cp->Valid = true;
+#endif
+    TheConnectionParams().push_back(cp);
+    MakeCommDriver(cp);  // asks iOS for location access (internal_gps.mm)
+#ifdef OCPNIOS_OCPN_MASTER
+    cp->is_setup = true;
+#else
+    cp->b_IsSetup = true;
+#endif
+    created = true;
+    if (conf) {
+      conf->Write(kDefaultGpsKey, true);
+      conf->Flush();
+    }
+    wxLogMessage("OCPNIOS device GPS added as the default connection");
+    ocpnios_ConnectionsChanged();  // the Settings list was built before this
+  }
+  if (!created) return;
+  // Only for the connection we created ourselves.
+  static QTimer* timer = nullptr;
+  if (!timer) {
+    timer = new QTimer();
+    timer->setInterval(5000);
+    QObject::connect(timer, &QTimer::timeout, [] { WatchPriorities(); });
+    timer->start();
+  }
+}

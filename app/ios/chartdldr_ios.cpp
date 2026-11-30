@@ -1,0 +1,977 @@
+// Settings > Charts and Tides > Download Charts as in the mockup Xander approved
+// (28 Nov 2026): the catalogues as a list; a tap opens the catalogue's charts, each with
+// its name, under it its status and date, and on the right a cloud (download it), a
+// ring while it downloads (tap to stop) or a check mark (on the device). No tabs and no
+// buttons to select charts first.
+// The plugin (chartdldr_pi) keeps doing the work: its two tabs, its list of catalogues
+// and its "Download selected charts" stay, hidden; a cloud checks only that chart and
+// presses the plugin's button. Its catalogue list is styled in plugin_list_ios.cpp.
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include <algorithm>
+#include <cmath>
+#include <functional>
+
+#include <wx/wx.h>
+#include <wx/listctrl.h>
+#include <wx/notebook.h>
+#include <wx/scrolwin.h>
+#include <wx/weakref.h>
+
+#include <QAbstractItemView>
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QEvent>
+#include <QFontMetrics>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPointer>
+#include <QRegularExpression>
+#include <QTabBar>
+#include <QTabWidget>
+#include <QAbstractScrollArea>
+#include <QTimer>
+#include <QScroller>
+#include <QTreeView>
+#include <wx/config.h>
+#include <QHeaderView>
+#include <QLineEdit>
+#include <QWidget>
+
+#ifdef __OCPN__IOS__
+
+#include "color_scheme.h"  // ocpnios_Accent
+
+wxString ocpnios_Tr(const char* en, const char* nl);  // ios_tr.cpp
+
+int ocpnios_TextPx(int px);                           // ios_look.mm
+QImage ocpnios_SymbolImage(const char* name, int pt);  // ios_look.mm
+void ocpnios_SetSettingsTitle(const wxString& t);     // options_ios.cpp
+void ocpnios_RefitSettingsPage(wxWindow* page);       // options_ios.cpp
+void ocpnios_ListRow(wxButton* b, int kind, int pos, const wxString& value);  // connections_ios.cpp
+void ocpnios_SettingsSheetRefit();                     // options_ios.cpp
+void ocpnios_RoundCorners(QWidget* w, int radius);    // glass_nav.cpp
+
+namespace {
+
+QString Tr(const char* msgid) {
+  return QString::fromUtf8(
+      wxGetTranslation(wxString::FromUTF8(msgid), "opencpn-chartdldr_pi").utf8_str().data());
+}
+QString Q(const wxString& s) { return QString::fromUtf8(s.utf8_str().data()); }
+QString Bare(QString t) {
+  t = t.trimmed();
+  if (t.startsWith("+")) t = t.mid(1).trimmed();
+  while (t.endsWith('.') || t.endsWith(QChar(0x2026))) t.chop(1);
+  return t.trimmed();
+}
+bool Dark() {
+  return QCoreApplication::instance() &&
+         QCoreApplication::instance()->property("ocpnios_dark").toBool();
+}
+
+// The plugin's controls on its page.
+struct Parts {
+  wxNotebook* nb = nullptr;
+  wxListCtrl* catalogues = nullptr;
+  wxScrolledWindow* charts = nullptr;
+  wxButton *add = nullptr, *update = nullptr, *updateAll = nullptr, *download = nullptr, *download2 = nullptr,
+           *selNew = nullptr, *selUpd = nullptr, *selAll = nullptr;
+  wxCheckBox* all = nullptr;
+  wxStaticText *info = nullptr, *chartsLabel = nullptr, *summary = nullptr;
+};
+
+bool Find(wxWindow* page, Parts& p) {
+  const QString cat = Tr("Catalog");
+  std::function<void(wxWindow*)> walk = [&](wxWindow* w) {
+    for (wxWindow* c : w->GetChildren()) {
+      if (!p.nb)
+        if (auto* nb = dynamic_cast<wxNotebook*>(c))
+          if (nb->GetPageCount() == 2 && Bare(Q(nb->GetPageText(0))) == Bare(Tr("Select Catalog...")))
+            p.nb = nb;
+      if (auto* lc = dynamic_cast<wxListCtrl*>(c)) {
+        wxListItem col;
+        col.SetMask(wxLIST_MASK_TEXT);
+        if (lc->GetColumnCount() >= 3 && lc->GetColumn(0, col) && Q(col.GetText()) == cat)
+          p.catalogues = lc;
+      }
+      if (auto* b = dynamic_cast<wxButton*>(c)) {
+        const QString l = Bare(Q(b->GetLabel()));
+        if (l == Bare(Tr("Update"))) p.update = b;
+        else if (l == Bare(Tr("Add Catalog"))) p.add = b;
+        else if (l == Bare(Tr("Update All"))) p.updateAll = b;
+        else if (l == Bare(Tr("Download selected charts")) || l == Bare(Tr("Abort download")))
+          (p.download ? p.download2 : p.download) = b;
+        else if (l == Bare(Tr("Select New"))) p.selNew = b;
+        else if (l == Bare(Tr("Select Updated"))) p.selUpd = b;
+        else if (l == Bare(Tr("Select All")) || l == Bare(Tr("Select None"))) p.selAll = b;
+      }
+      if (auto* cb = dynamic_cast<wxCheckBox*>(c)) {
+        // The page code may have wrapped the label and kept the original in the name.
+        const QString l = Q(cb->GetName().StartsWith("ocpnios:") ? cb->GetName().Mid(8) : cb->GetLabel());
+        if (Bare(l) == Bare(Tr("Select all"))) p.all = cb;
+      }
+      if (auto* st = dynamic_cast<wxStaticText*>(c)) {
+        const QString l = Q(st->GetName().StartsWith("ocpnios:") ? st->GetName().Mid(8) : st->GetLabel());
+        // "Charts: %s" with the catalogue's name (the heading of the charts tab).
+        const QString head = Tr("Charts: %s").section("%s", 0, 0).trimmed();
+        if ((!head.isEmpty() && l.startsWith(head)) || l == Tr("Charts")) p.chartsLabel = st;
+      }
+      if (auto* sw = dynamic_cast<wxScrolledWindow*>(c))
+        if (p.nb && p.nb->GetPageCount() == 2 && sw->GetParent() == p.nb->GetPage(1)) p.charts = sw;
+      walk(c);
+    }
+  };
+  walk(page);
+  // The info line ("Downloading chart 1 of 1 ...") and the summary are the texts of the
+  // charts tab without a fixed label: the last two static texts there that are not the
+  // heading.
+  if (p.nb && p.nb->GetPageCount() == 2)
+    for (wxWindow* c : p.nb->GetPage(1)->GetChildren())
+      if (auto* st = dynamic_cast<wxStaticText*>(c))
+        if (st != p.chartsLabel) {
+          if (Q(st->GetLabel()).contains("%u")) p.summary = st;
+          else p.info = st;
+        }
+  return p.nb && p.catalogues && p.charts && p.download;
+}
+
+wxWindow* s_page = nullptr;
+wxString s_catalogue;  // name of the catalogue shown, empty: the list of catalogues
+wxString s_busy;       // the chart that downloads, by its name
+bool s_fresh = true;   // the page was opened anew: the catalogues
+
+// What a chart row shows: its name, its status and date, and what a tap does.
+struct RowText {
+  QString name, status, date;
+};
+RowText Split(wxCheckBox* cb) {
+  wxString all = cb->GetName().StartsWith("ocpnios:") ? cb->GetName().Mid(8) : cb->GetLabel();
+  RowText r;
+  // The plugin writes "name\nstatus   date", but the text kept for wrapping has its line
+  // breaks as spaces (ocpnios_OrigLabel): find the status by its words at the end, or the
+  // row never showed "Up to date" and kept its cloud after a download (GSHHG, 29 Nov).
+  {
+    const QString flat = Q(all).replace('\n', ' ');
+    for (const char* id : {"Up to date", "Out of date", "New"}) {
+      const QRegularExpression re("^(.*\\S)\\s+(" + QRegularExpression::escape(Tr(id)) +
+                                  ")(?:\\s{2,}(.+?))?\\s*$");
+      const QRegularExpressionMatch m = re.match(flat);
+      if (!m.hasMatch()) continue;
+      r.name = m.captured(1).simplified();
+      r.status = m.captured(2);
+      r.date = m.captured(3);
+      return r;
+    }
+  }
+  QStringList lines = Q(all).split('\n');
+  if (lines.size() >= 2) {
+    const QString last = lines.takeLast().trimmed();
+    r.name = lines.join(' ').simplified();
+    const QStringList parts = last.split(QRegularExpression("\\s{2,}"), Qt::SkipEmptyParts);
+    r.status = parts.value(0).trimmed();
+    r.date = parts.value(1).trimmed();
+  } else {
+    r.name = Q(all).simplified();
+  }
+  return r;
+}
+
+// Progress of the download from the plugin's info line "(1.2 MB / 3.4 MB)"; -1 unknown.
+double Progress(const Parts& p) {
+  if (!p.nb || p.nb->GetPageCount() < 2) return -1;
+  static const QRegularExpression re("\\(([\\d.,]+)\\s*([KMG]?B)\\s*/\\s*([\\d.,]+)\\s*([KMG]?B)");
+  QRegularExpressionMatch m;
+  for (wxWindow* c : p.nb->GetPage(1)->GetChildren())
+    if (auto* st = dynamic_cast<wxStaticText*>(c)) {
+      m = re.match(Q(st->GetLabel()));
+      if (m.hasMatch()) break;
+    }
+  if (!m.hasMatch()) return -1;
+  auto bytes = [](QString n, const QString& u) {
+    double v = n.replace(',', '.').toDouble();
+    if (u == "KB") v *= 1024;
+    if (u == "MB") v *= 1024 * 1024;
+    if (u == "GB") v *= 1024.0 * 1024 * 1024;
+    return v;
+  };
+  const double done = bytes(m.captured(1), m.captured(2)), total = bytes(m.captured(3), m.captured(4));
+  return total > 0 ? std::clamp(done / total, 0.0, 1.0) : -1;
+}
+
+void PressButton(wxButton* b) {
+  if (!b) return;
+  wxCommandEvent ev(wxEVT_BUTTON, b->GetId());
+  ev.SetEventObject(b);
+  b->GetEventHandler()->ProcessEvent(ev);
+}
+
+void HideTabTexts(const Parts& p);  // below
+
+// A chart row: painted as an iOS cell; a tap on the symbol on the right acts.
+class ChartRow : public QObject {
+ public:
+  explicit ChartRow(QWidget* q) : QObject(q), m_q(q) { q->installEventFilter(this); }
+
+  bool eventFilter(QObject*, QEvent* ev) override {
+    auto* cb = dynamic_cast<wxCheckBox*>(wxWindow::QtRetrieveWindowPointer(m_q));
+    if (!cb) return false;
+    switch (ev->type()) {
+      case QEvent::Paint:
+        Paint(cb);
+        return true;
+      case QEvent::MouseButtonPress:
+        m_down = static_cast<QMouseEvent*>(ev)->position().toPoint();
+        return true;  // never toggles the switch
+      case QEvent::MouseButtonRelease: {
+        const QPoint up = static_cast<QMouseEvent*>(ev)->position().toPoint();
+        if ((up - m_down).manhattanLength() < 12 && Symbol().contains(up)) Act(cb);
+        return true;
+      }
+      case QEvent::MouseButtonDblClick:
+        return true;
+      default:
+        return false;
+    }
+  }
+
+ private:
+  QRect Symbol() const {
+    const int s = 30;
+    return QRect(m_q->width() - s - 14, (m_q->height() - s) / 2, s, s).adjusted(-10, -10, 10, 10);
+  }
+
+  void Paint(wxCheckBox* cb) {
+    QPainter p(m_q);
+    p.setRenderHint(QPainter::Antialiasing);
+    const bool dark = Dark();
+    const RowText t = Split(cb);
+    const QColor text = dark ? QColor(0xf2, 0xf2, 0xf7) : QColor(0x1c, 0x1c, 0x1e);
+    const QColor accent(ocpnios_Accent());  // blue by day, dimmed red at dusk and night
+    const int s = 30, sx = m_q->width() - s - 14, sy = (m_q->height() - s) / 2;
+    const int room = sx - 12 - 8;
+    QFont f = m_q->font();
+    f.setPixelSize(ocpnios_TextPx(17));
+    QFont sf = f;
+    sf.setPixelSize(std::max(11, ocpnios_TextPx(13)));
+    const QFontMetrics fm(f), sm(sf);
+    const int h = fm.height() + 2 + sm.height();
+    const int y = (m_q->height() - h) / 2;
+    p.setFont(f);
+    p.setPen(text);
+    p.drawText(QRect(12, y, room, fm.height()), Qt::AlignLeft | Qt::AlignVCenter,
+               fm.elidedText(t.name, Qt::ElideRight, room));
+    p.setFont(sf);
+    p.setPen(QColor(0x8e, 0x8e, 0x93));
+    QString sub = t.status;
+    if (!t.date.isEmpty()) sub += QString::fromUtf8(" · ") + t.date;
+    p.drawText(QRect(12, y + fm.height() + 2, room, sm.height()), Qt::AlignLeft | Qt::AlignVCenter,
+               sm.elidedText(sub, Qt::ElideRight, room));
+    const QRectF r(sx + 4, sy + 4, s - 8, s - 8);
+    if (s_busy == wxString::FromUTF8(t.name.toUtf8().constData()) && !s_busy.empty()) {
+      // Downloading: a ring that fills, a square in it to stop.
+      Parts parts;
+      const double frac = s_page && Find(s_page, parts) ? Progress(parts) : -1;
+      p.setPen(QPen(dark ? QColor(0x3a, 0x3a, 0x3c) : QColor(0xe5, 0xe5, 0xea), 3));
+      p.drawEllipse(r);
+      p.setPen(QPen(accent, 3, Qt::SolidLine, Qt::RoundCap));
+      if (frac >= 0) {
+        p.drawArc(r, 90 * 16, -int(360 * 16 * frac));
+      } else {
+        const int start = int(QDateTime::currentMSecsSinceEpoch() / 3) % 360;
+        p.drawArc(r, -start * 16, 90 * 16);
+      }
+      p.fillRect(QRectF(r.center().x() - 3, r.center().y() - 3, 6, 6), accent);
+    } else if (t.status == Tr("Up to date")) {
+      QPainterPath c;
+      c.addEllipse(r);
+      p.fillPath(c, dark ? QColor(0x3a, 0x3a, 0x3c) : QColor(0xe5, 0xe5, 0xea));
+      p.setPen(QPen(text, 2.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.drawPolyline(QPolygonF({QPointF(r.left() + 6, r.center().y()),
+                                QPointF(r.center().x() - 1, r.bottom() - 6),
+                                QPointF(r.right() - 5, r.top() + 6)}));
+    } else {
+      const QImage cloud = ocpnios_SymbolImage("icloud.and.arrow.down", 20);
+      if (!cloud.isNull()) {
+        QImage tinted = cloud;
+        QPainter tp(&tinted);
+        tp.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        tp.fillRect(tinted.rect(), accent);
+        tp.end();
+        const QSizeF ss = QSizeF(tinted.size()) / tinted.devicePixelRatio();
+        p.drawImage(QRectF(sx + (s - ss.width()) / 2, sy + (s - ss.height()) / 2, ss.width(), ss.height()),
+                    tinted);
+      }
+    }
+    // The line under the row starts at the text; none under the last row shown (it ran
+    // along the card's rounded bottom).
+    bool last = true;
+    if (QWidget* par = m_q->parentWidget())
+      for (QObject* o : par->children())
+        if (auto* w = qobject_cast<QWidget*>(o); w && w != m_q && w->isVisible() &&
+                                               w->metaObject() == m_q->metaObject() && w->y() > m_q->y())
+          last = false;
+    if (!last) {
+      QPen pen(dark ? QColor(0x38, 0x38, 0x3a) : QColor(0xc6, 0xc6, 0xc8));
+      pen.setWidthF(0.6);
+      p.setPen(pen);
+      p.drawLine(QPointF(12, m_q->height() - 0.5), QPointF(m_q->width(), m_q->height() - 0.5));
+    }
+  }
+
+ public:
+  void Act(wxCheckBox* cb) {
+    Parts p;
+    if (!s_page || !Find(s_page, p)) return;
+    const RowText t = Split(cb);
+    if (!s_busy.empty()) {
+      // A download runs: a tap on its ring stops it (the plugin's button is "Abort").
+      if (s_busy == wxString::FromUTF8(t.name.toUtf8().constData())) PressButton(p.download);
+      return;
+    }
+    if (t.status == Tr("Up to date")) return;
+    // Only this chart, then the plugin's own download.
+    for (wxWindow* c : p.charts->GetChildren())
+      for (wxWindow* k : c->GetChildren())
+        if (auto* other = dynamic_cast<wxCheckBox*>(k)) other->SetValue(other == cb);
+    if (auto* own = dynamic_cast<wxCheckBox*>(cb)) own->SetValue(true);
+    s_busy = wxString::FromUTF8(t.name.toUtf8().constData());
+    QPointer<QWidget> self(m_q);
+    // Repaint the ring while the plugin downloads (it yields to the event loop).
+    auto* timer = new QTimer(qApp);
+    QObject::connect(timer, &QTimer::timeout, timer, [self, timer]() {
+      if (s_busy.empty()) {
+        timer->deleteLater();
+        return;
+      }
+      if (self) self->update();
+      // The plugin shows its own progress line under the list: hidden again.
+      Parts pp;
+      if (s_page && Find(s_page, pp)) HideTabTexts(pp);
+    });
+    timer->start(100);
+    wxWeakRef<wxButton> b(p.download);  // Settings may be closed before this runs
+    wxTheApp->CallAfter([b]() {
+      if (b) PressButton(b.get());  // returns when the download is over (the plugin's own loop)
+      s_busy.clear();
+      if (s_page) { ocpnios_RefitSettingsPage(s_page); ocpnios_SettingsSheetRefit(); }
+    });
+  }
+
+ private:
+  QWidget* m_q;
+  QPoint m_down;
+};
+
+// The plugin's own texts on the charts tab (its heading, "Downloading chart 1 of 1 ...",
+// the totals): not on this page; it shows them again while it works.
+void HideTabTexts(const Parts& p) {
+  if (!p.nb || p.nb->GetPageCount() < 2) return;
+  bool hid = false;
+  for (wxWindow* c : p.nb->GetPage(1)->GetChildren())
+    if (auto* st = dynamic_cast<wxStaticText*>(c)) {
+      // It shows the progress line again many times a second while it downloads: on
+      // the Qt side without height and colour, so showing it changes nothing.
+      if (QWidget* q = st->GetHandle(); q && !q->property("ocpnios_dlgone").toBool()) {
+        q->setProperty("ocpnios_dlgone", true);
+        q->setMaximumHeight(0);
+        q->setStyleSheet("QLabel { color: transparent; background: transparent; }");
+      }
+      if (st->IsShown()) {
+        st->Hide();
+        hid = true;
+      }
+    }
+  if (hid) p.nb->GetPage(1)->Layout();
+}
+
+// The charts as high as their rows, "Update Catalogue" right under them (the plugin
+// gives the list 160 pt and lets it fill the tab).
+// True while the plugin's panel handles a resize (the sheet was resized): the heights are
+// put right in that event, and asking the sheet to fit again from there never ended.
+static bool s_inResize = false;
+
+// The notebook not higher than the tab on screen: it kept the height of a taller state
+// (measured 438 pt while its panel was 239 pt). On iPad, where the sheet follows the page,
+// 75 pt stayed empty under the catalogues, and the charts could be scrolled over 48 pt of
+// empty space. Only a maximum: a minimum here made the sheet and the page resize each
+// other without end (100 % cpu).
+void NotebookFit(const Parts& p) {
+  wxWindow* cur = p.nb->GetCurrentPage();
+  if (!cur || !cur->GetSizer() || cur->GetSize().y <= 0) return;
+  // The catalogues as high as their rows first: the plugin sets the list back to 160 pt on
+  // every resize (ChartDldrPanel::OnSize), and fitted at that moment the page came out
+  // 20 pt too low and squeezed "Add new catalogue" under three catalogues.
+  if (p.catalogues && p.catalogues->GetParent() == cur) {
+    const int want = std::max(1, p.catalogues->GetItemCount()) * std::max(44, ocpnios_TextPx(60));
+    if (p.catalogues->GetMinSize().y != want) {
+      p.catalogues->SetMinSize(wxSize(-1, want));
+      if (wxSizer* cs = p.catalogues->GetContainingSizer())
+        if (wxSizerItem* it = cs->GetItem(p.catalogues)) it->SetMinSize(wxSize(-1, want));
+    }
+    // Laid out at that height also when the notebook keeps its height (back from a
+    // catalogue's charts the list stood at 160 pt and cut the last row).
+    if (p.catalogues->GetSize().y != want) cur->Layout();
+  }
+  // The page's content plus what the notebook needs around it: with only the content the
+  // page came out lower than its rows and squeezed the last one ("Add new catalogue" at
+  // 24 pt with three catalogues, its text cut off).
+  const int chrome = std::max(0, p.nb->GetSize().y - cur->GetSize().y);
+  const int h = cur->GetSizer()->GetMinSize().y + chrome;
+  if (h <= chrome || p.nb->GetMaxSize().y == h) return;
+  p.nb->SetMaxSize(wxSize(-1, h));
+  if (p.nb->GetSize().y > h) p.nb->SetSize(p.nb->GetSize().x, h);
+  if (s_page) {
+    s_page->Layout();
+    if (auto* sw = dynamic_cast<wxScrolledWindow*>(s_page)) sw->FitInside();
+  }
+}
+
+void FitChartsHeight(const Parts& p) {
+  int h = 0;
+  for (wxWindow* c : p.charts->GetChildren())
+    if (c->IsShown())
+      // A styled row has a fixed height (StyleRows); its best size varied with the width
+      // it was last laid out at, and the sheet on iPad went up and down with it.
+      h += c->GetMaxSize().y > 0 ? c->GetMinSize().y
+                                 : std::max(c->GetMinSize().y, c->GetBestSize().y);
+  h = std::max(h, 44);
+  // Not on screen (the catalogues are): small, or the sheet on iPad, which follows the
+  // page and so the larger of the two tabs, stood as high as the hidden charts.
+  if (p.nb->GetSelection() != 1) h = 44;
+  // The search field and "Update Catalogue" only with the charts, so that the hidden tab
+  // does not count in the notebook's height while the catalogues are on screen.
+  bool shown = false;
+  if (wxWindow* tab = p.nb->GetPage(1)) {
+    const bool want = p.nb->GetSelection() == 1;
+    for (const char* name : {"ocpnios_dlsearch", "ocpnios_dlupdate"})
+      if (wxWindow* w = tab->FindWindowByName(name); w && w->IsShown() != want) {
+        w->Show(want);
+        shown = true;
+      }
+    if (shown) {
+      tab->Layout();
+      for (wxWindow* w = tab; w && w != s_page; w = w->GetParent()) w->InvalidateBestSize();
+    }
+  }
+  if (shown || p.charts->GetMinSize().y != h || p.charts->GetMaxSize().y != h) {
+    p.charts->SetMinSize(wxSize(-1, h));
+    p.charts->SetMaxSize(wxSize(-1, h));
+    if (wxSizer* cs = p.charts->GetContainingSizer()) {
+      if (wxSizerItem* it = cs->GetItem(p.charts)) {
+        it->SetProportion(0);
+        it->SetMinSize(wxSize(-1, h));
+      }
+      if (wxWindow* tab = p.charts->GetParent(); tab && tab->GetSizer())
+        if (wxSizerItem* it = tab->GetSizer()->GetItem(cs, true)) it->SetProportion(0);
+    }
+    p.charts->GetParent()->Layout();
+    NotebookFit(p);
+    // The notebook keeps its best size (the larger tab) until told: the sheet stayed as
+    // high as the charts after going back to the catalogues.
+    for (wxWindow* w = p.charts; w && w != s_page; w = w->GetParent()) w->InvalidateBestSize();
+    // On iPad the sheet follows the page's height.
+    if (s_page && s_page->IsShownOnScreen() && !s_inResize) ocpnios_SettingsSheetRefit();
+  }
+}
+
+bool StyleRows(const Parts& p) {
+  const int h = std::max(56, ocpnios_TextPx(17) + ocpnios_TextPx(13) + 22);
+  bool changed = false;
+  for (wxWindow* c : p.charts->GetChildren())
+    for (wxWindow* k : c->GetChildren())
+      if (auto* cb = dynamic_cast<wxCheckBox*>(k)) {
+        QWidget* q = cb->GetHandle();
+        if (!q) continue;
+        if (!q->property("ocpnios_dlrow").toBool()) {
+          q->setProperty("ocpnios_dlrow", true);
+          new ChartRow(q);
+          // Every row as wide as the list (each was as wide as its own label, and the
+          // symbols on the right stood at different places).
+          if (wxSizer* cs = cb->GetContainingSizer())
+            if (wxSizerItem* it = cs->GetItem(cb)) {
+              it->SetFlag(it->GetFlag() | wxEXPAND);
+              it->SetProportion(1);
+            }
+          if (wxSizer* ps = c->GetContainingSizer())
+            if (wxSizerItem* it = ps->GetItem(c)) it->SetFlag(it->GetFlag() | wxEXPAND);
+          q->update();
+          changed = true;
+        }
+        // One height for every row, also after the plugin sized a row for a label of
+        // two lines again (it does so when it lays the list out).
+        for (wxWindow* w : std::initializer_list<wxWindow*>{cb, c})
+          if (w->GetMinSize().y != h || w->GetMaxSize().y != h) {
+            w->SetMinSize(wxSize(w == cb ? 80 : -1, h));
+            w->SetMaxSize(wxSize(-1, h));
+            changed = true;
+          }
+      }
+  if (changed) p.charts->Layout();
+  return changed;
+}
+
+// The search field above the charts: only the charts whose name holds what is typed.
+void ApplyFilter(const Parts& p) {
+  if (!p.nb || p.nb->GetPageCount() < 2) return;
+  auto* field = dynamic_cast<wxTextCtrl*>(p.nb->GetPage(1)->FindWindowByName("ocpnios_dlsearch"));
+  const QString q = field ? Q(field->GetValue()).trimmed() : QString();
+  bool changed = false;
+  for (wxWindow* c : p.charts->GetChildren())
+    for (wxWindow* k : c->GetChildren())
+      if (auto* cb = dynamic_cast<wxCheckBox*>(k)) {
+        const bool show = q.isEmpty() || Split(cb).name.contains(q, Qt::CaseInsensitive);
+        if (c->IsShown() != show) {
+          c->Show(show);
+          changed = true;
+        }
+      }
+  if (changed) {
+    p.charts->Layout();
+    FitChartsHeight(p);
+  }
+}
+
+// A tap on a catalogue: its charts (after fetching the catalogue the first time).
+class CatalogueTap : public QObject {
+ public:
+  CatalogueTap(QTreeView* tv) : QObject(tv->viewport()), m_tv(tv) {
+    tv->viewport()->installEventFilter(this);
+  }
+  bool eventFilter(QObject*, QEvent* ev) override {
+    if (ev->type() == QEvent::MouseButtonPress) m_down = static_cast<QMouseEvent*>(ev)->position().toPoint();
+    if (ev->type() == QEvent::MouseButtonRelease) {
+      const QPoint up = static_cast<QMouseEvent*>(ev)->position().toPoint();
+      if ((up - m_down).manhattanLength() >= 12) return false;
+      const int row = m_tv->indexAt(QPoint(5, up.y())).row();  // the column is narrower
+      if (row < 0) return false;
+      wxTheApp->CallAfter([row]() { Open(row); });
+    }
+    return false;
+  }
+  static void Open(int row) {
+    Parts p;
+    if (!s_page || !Find(s_page, p)) return;
+    wxListCtrl* lc = p.catalogues;
+    if (row >= lc->GetItemCount()) return;
+    for (long i = 0; i < lc->GetItemCount(); i++)
+      lc->SetItemState(i, i == row ? wxLIST_STATE_SELECTED : 0, wxLIST_STATE_SELECTED);
+    // The plugin loads the catalogue on its selection event.
+    wxListEvent sel(wxEVT_LIST_ITEM_SELECTED, lc->GetId());
+    sel.SetEventObject(lc);
+    sel.m_itemIndex = row;
+    lc->GetEventHandler()->ProcessEvent(sel);
+    s_catalogue = lc->GetItemText(row, 0);
+    if (auto* field = dynamic_cast<wxTextCtrl*>(p.nb->GetPage(1)->FindWindowByName("ocpnios_dlsearch")))
+      field->ChangeValue("");
+    // Not fetched yet ("(Please update first)"): fetch it; the plugin then shows its
+    // charts tab itself.
+    const wxString released = lc->GetItemText(row, 1);
+    if (released.StartsWith("(") && p.update) PressButton(p.update);
+    else p.nb->SetSelection(1);
+    if (Find(s_page, p) && p.nb->GetSelection() == 1) {
+      ocpnios_SetSettingsTitle(lc->GetItemText(row, 0));
+      { ocpnios_RefitSettingsPage(s_page); ocpnios_SettingsSheetRefit(); }
+    } else {
+      s_catalogue.clear();
+    }
+  }
+
+ private:
+  QTreeView* m_tv;
+  QPoint m_down;
+};
+
+}  // namespace
+
+// Called after Options laid out a page (options_ios.cpp, IosFitPage).
+// Whether a Settings page is the Chart Downloader's, by its parts (its catalogue list and
+// tabs, in the plugin's own catalogue), not by the page's translated name: in Spanish the
+// page is "Descargador de cartografía" and it was put among the other plugins' pages
+// (options_ios.cpp, IosPageName; review of the manual, 29 Nov 2026).
+bool ocpnios_IsChartDldrPage(wxWindow* page) {
+  Parts p;
+  return page && Find(page, p) && p.nb;
+}
+
+void ocpnios_ChartDldrLook(wxWindow* page) {
+  Parts p;
+  if (!page || !Find(page, p)) return;
+  s_page = page;
+  // The tabs are the two pages of this flow, not tabs to pick.
+  // Hidden and without height: wxQt adds the tab bar's height to the notebook's size even
+  // when it is hidden (wxNotebook::CalcSizeFromPage).
+  if (auto* tw = qobject_cast<QTabWidget*>(p.nb->GetHandle())) {
+    QTabBar* tb = tw->tabBar();
+    tb->hide();
+    if (tb->maximumHeight() != 0) {
+      tb->setMaximumHeight(0);
+      tb->resize(tb->width(), 0);
+      p.nb->InvalidateBestSize();
+    }
+  }
+  if (QWidget* q = page->GetHandle(); q && !q->property("ocpnios_dlpage").toBool()) {
+    q->setProperty("ocpnios_dlpage", true);
+    page->Bind(wxEVT_DESTROY, [page](wxWindowDestroyEvent& e) {
+      e.Skip();
+      if (e.GetEventObject() == page) s_page = nullptr;
+    });
+  }
+  // The plugin shows the charts itself after adding a catalogue (it fetches it): its
+  // name in the bar and the page laid out for it.
+  if (QWidget* q = p.nb->GetHandle(); q && !q->property("ocpnios_dlnb").toBool()) {
+    q->setProperty("ocpnios_dlnb", true);
+    p.nb->Bind(wxEVT_NOTEBOOK_PAGE_CHANGED, [](wxBookCtrlEvent& e) {
+      e.Skip();
+      if (e.GetSelection() != 1 || !s_page) return;
+      wxTheApp->CallAfter([]() {
+        Parts q;
+        if (!s_page || !Find(s_page, q) || q.nb->GetSelection() != 1) return;
+        const long sel = q.catalogues->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
+        if (sel >= 0) {
+          s_catalogue = q.catalogues->GetItemText(sel, 0);
+          ocpnios_SetSettingsTitle(s_catalogue);
+        }
+        { ocpnios_RefitSettingsPage(s_page); ocpnios_SettingsSheetRefit(); }
+      });
+    });
+  }
+  // The catalogue list: a tap opens it.
+  if (auto* tv = qobject_cast<QTreeView*>(p.catalogues->GetHandle()))
+    if (!tv->property("ocpnios_dltap").toBool()) {
+      tv->setProperty("ocpnios_dltap", true);
+      new CatalogueTap(tv);
+    }
+  // What the flow does itself: fetching (when a catalogue opens), selecting, downloading.
+  for (wxWindow* w : std::initializer_list<wxWindow*>{p.update, p.updateAll, p.download, p.download2,
+                                                      p.selNew, p.selUpd, p.selAll, p.all,
+                                                      p.chartsLabel, p.summary, p.info})
+    if (w) w->Hide();
+  // A search field above the charts, as in the mockup (a catalogue can hold hundreds).
+  if (wxWindow* tab = p.nb->GetPage(1); tab && tab->GetSizer() && !tab->FindWindowByName("ocpnios_dlsearch")) {
+    auto* field = new wxTextCtrl(tab, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, 0,
+                                 wxDefaultValidator, "ocpnios_dlsearch");
+    tab->GetSizer()->Insert(0, field, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP | wxBOTTOM, 8);
+    if (auto* le = qobject_cast<QLineEdit*>(field->GetHandle())) {
+      le->setStyleSheet("QLineEdit { border: none; border-radius: 18px; padding: 7px 10px;"
+                        " background: rgba(118,118,128,0.12); }");
+      le->setClearButtonEnabled(true);
+      le->setPlaceholderText(QString::fromUtf8(ocpnios_Tr("Search", "Zoeken").utf8_str().data()));
+    }
+    field->Bind(wxEVT_TEXT, [](wxCommandEvent& e) {
+      e.Skip();
+      Parts q;
+      if (s_page && Find(s_page, q)) ApplyFilter(q);
+    });
+  }
+  StyleRows(p);
+  HideTabTexts(p);
+  FitChartsHeight(p);
+  ApplyFilter(p);
+  if (QWidget* q = p.charts->GetHandle(); q && !q->property("ocpnios_dlround").toBool()) {
+    q->setProperty("ocpnios_dlround", true);
+    ocpnios_RoundCorners(q, 24);  // a card, as the other lists
+  }
+  // The plugin builds the rows again after a download, a fetch or adding a catalogue
+  // (also while the page is not laid out again): while its charts are on screen, look
+  // for new rows a few times a second and style them at once.
+  if (QWidget* q = page->GetHandle(); q && !q->property("ocpnios_dlpoll").toBool()) {
+    q->setProperty("ocpnios_dlpoll", true);
+    auto* t = new QTimer(q);
+    QObject::connect(t, &QTimer::timeout, q, []() {
+      Parts r;
+      if (!s_page || !s_page->IsShownOnScreen() || !Find(s_page, r) || r.nb->GetSelection() != 1)
+        return;
+      if (StyleRows(r)) {
+        HideTabTexts(r);
+        ApplyFilter(r);
+        FitChartsHeight(r);
+      }
+    });
+    t->start(400);
+  }
+  // Under the charts: fetch the catalogue again (the plugin's "Update").
+  if (wxWindow* tab = p.nb->GetPage(1); tab && tab->GetSizer() && p.update &&
+                                        !tab->FindWindowByName("ocpnios_dlupdate")) {
+    auto* again = new wxButton(tab, wxID_ANY,
+                               ocpnios_Tr("Update Catalog", "Catalogus bijwerken"),
+                               wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, "ocpnios_dlupdate");
+    tab->GetSizer()->AddSpacer(20);
+    tab->GetSizer()->Add(again, 0, wxEXPAND);
+    // A row of its own card, as "Add new catalogue" (not loose text under the charts).
+    ocpnios_ListRow(again, 2, 0, wxString());
+    // As high as a catalogue row, also with large text (as "Add new catalogue").
+    again->SetMinSize(wxSize(-1, std::max(44, ocpnios_TextPx(60))));
+    wxButton* upd = p.update;
+    again->Bind(wxEVT_BUTTON, [upd](wxCommandEvent&) {
+      PressButton(upd);
+      if (s_page) { ocpnios_RefitSettingsPage(s_page); ocpnios_SettingsSheetRefit(); }
+    });
+  }
+  // The catalogues as high as their rows (the list filled the page), the one column
+  // over the full width.
+  if (auto* tv = qobject_cast<QTreeView*>(p.catalogues->GetHandle())) {
+    // No scroll bars: the list is as high as its rows and as wide as the card. With three
+    // catalogues the one column became wider than the card, a horizontal scroll bar took
+    // room from the last row and the list covered half of "Add new catalogue" under it
+    // (build 13 work version).
+    tv->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    tv->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    // A swipe on the list scrolls the page around it (touch_ui.cpp, "ocpnios_flat"): with
+    // large text the list is taller than the screen and a swipe on it did nothing.
+    if (!tv->viewport()->property("ocpnios_flat").toBool()) {
+      tv->viewport()->setProperty("ocpnios_flat", true);
+      if (tv->viewport()->property("ocpnios_kinetic").toBool()) {
+        QScroller::ungrabGesture(tv->viewport());
+        tv->viewport()->setProperty("ocpnios_kinetic", false);
+      }
+    }
+    const int rows = std::max(1, p.catalogues->GetItemCount());
+    const int rowH = std::max(44, ocpnios_TextPx(60));  // CatalogDelegate's row
+    p.catalogues->SetMinSize(wxSize(-1, rows * rowH));
+    p.catalogues->SetMaxSize(wxSize(-1, rows * rowH));
+    tv->setMaximumHeight(rows * rowH);
+    // The list and the sizer around it (both stretched to fill the page on iOS).
+    if (wxSizer* cs = p.catalogues->GetContainingSizer()) {
+      if (wxSizerItem* it = cs->GetItem(p.catalogues)) it->SetProportion(0);
+      if (wxWindow* tab = p.catalogues->GetParent(); tab && tab->GetSizer())
+        if (wxSizerItem* it = tab->GetSizer()->GetItem(cs, true)) it->SetProportion(0);
+    }
+    wxWeakRef<wxListCtrl> lr(p.catalogues);
+    QPointer<QTreeView> tr(tv);
+    (void)rows;
+    // Again after the rest of the page code, which gives lists a larger minimum height
+    // (and after the sheet has fitted the page).
+    auto again = [lr, tr, rowH]() {
+      if (!lr || !tr) return;
+      // As many rows as there are catalogues now (one was added or removed meanwhile).
+      const int h = std::max(1, lr->GetItemCount()) * rowH;
+      lr->SetMaxSize(wxSize(-1, h));
+      tr->setMaximumHeight(h);
+      {
+        Parts q;
+        if (s_page && Find(s_page, q)) FitChartsHeight(q);
+      }
+      if (!lr || !tr) return;
+      if (tr->viewport()->width() > 100 && lr->GetColumnWidth(0) != tr->viewport()->width())
+        lr->SetColumnWidth(0, tr->viewport()->width());
+      // SetColumnWidth switches the column to a fixed width: back to the card's width.
+      if (QHeaderView* hv = tr->header())
+        if (hv->sectionResizeMode(0) != QHeaderView::Stretch)
+          hv->setSectionResizeMode(0, QHeaderView::Stretch);
+      ocpnios_RoundCorners(tr.data(), 24);  // the card's corners at its new height
+      if (lr->GetMinSize().y != h) {
+        lr->SetMinSize(wxSize(-1, h));
+        if (wxSizer* cs = lr->GetContainingSizer())
+          if (wxSizerItem* it = cs->GetItem(lr.get())) it->SetMinSize(wxSize(-1, h));
+        lr->GetParent()->Layout();
+        {
+          // The notebook as high as the taller list (it was fitted before the rows came).
+          Parts q;
+          if (s_page && Find(s_page, q)) NotebookFit(q);
+        }
+        if (s_page && s_page->IsShownOnScreen() && !s_inResize) ocpnios_SettingsSheetRefit();
+      }
+    };
+    QTimer::singleShot(0, tv, again);
+    // A catalogue added or removed (swiped away): the height again.
+    if (tv->model() && !tv->property("ocpnios_dlrows").toBool()) {
+      tv->setProperty("ocpnios_dlrows", true);
+      QObject::connect(tv->model(), &QAbstractItemModel::rowsRemoved, tv, [again]() {
+        QTimer::singleShot(0, again);
+      });
+      QObject::connect(tv->model(), &QAbstractItemModel::rowsInserted, tv, [again]() {
+        QTimer::singleShot(0, again);
+      });
+    }
+    // The plugin's panel sets 160 pt again on every resize (ChartDldrPanel::OnSize): right
+    // after it, in the same event, the height of the rows again. Done later (a timer),
+    // the sheet on iPad measured the page with 160 pt in between, resized itself, and
+    // the two heights alternated without end.
+    // A handler in front of the panel's own (wx calls the first handler of the chain first):
+    // it runs the plugin's OnSize and puts the heights right straight after it. Bound
+    // with Bind instead, it ran before OnSize (wx calls the last bound handler first);
+    // a Qt event filter missed the size events wx sends itself.
+    if (wxWindow* panel = p.nb->GetParent())
+      if (QWidget* pq = panel->GetHandle(); pq && !pq->property("ocpnios_dlresize").toBool()) {
+        pq->setProperty("ocpnios_dlresize", true);
+        struct AfterSize : wxEvtHandler {
+          std::function<void()> fn;
+          wxWindow* win = nullptr;
+          bool inside = false;
+          bool ProcessEvent(wxEvent& e) override {
+            if (e.GetEventType() == wxEVT_DESTROY && e.GetEventObject() == win) {
+              win->RemoveEventHandler(this);  // the window checks its chain when it goes
+              bool done = GetNextHandler() ? GetNextHandler()->ProcessEvent(e) : false;
+              wxTheApp->CallAfter([h = this]() { delete h; });
+              return done;
+            }
+            if (e.GetEventType() != wxEVT_SIZE || inside || !GetNextHandler())
+              return wxEvtHandler::ProcessEvent(e);
+            inside = true;
+            s_inResize = true;  // the sheet's own resize: no new fit from here
+            GetNextHandler()->ProcessEvent(e);  // the plugin's OnSize first
+            fn();
+            s_inResize = false;
+            inside = false;
+            return true;
+          }
+        };
+        auto* h = new AfterSize;
+        h->fn = again;
+        h->win = panel;
+        panel->PushEventHandler(h);
+      }
+  }
+  // The plugin opened a catalogue's charts itself (after adding one it fetches it and
+  // shows them): its name in the bar, and Back to the catalogues.
+  if (s_fresh) {
+    s_fresh = false;
+    s_catalogue.clear();
+  } else if (s_catalogue.empty() && p.nb->GetSelection() == 1) {
+    const long sel = p.catalogues->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
+    if (sel >= 0) {
+      s_catalogue = p.catalogues->GetItemText(sel, 0);
+      ocpnios_SetSettingsTitle(s_catalogue);
+    }
+  }
+  // Back on the list when Settings opens it again; no catalogue marked there (the
+  // selected row was drawn grey).
+  if (s_catalogue.empty()) {
+    if (p.nb->GetSelection() != 0) p.nb->SetSelection(0);
+    for (long i = 0; i < p.catalogues->GetItemCount(); i++)
+      p.catalogues->SetItemState(i, 0, wxLIST_STATE_SELECTED);
+  }
+  // "Add Catalog" right under the catalogues (in the plugin's row of buttons the hidden
+  // ones left a gap above it).
+  if (p.add)
+    if (wxSizer* listSizer = p.catalogues->GetContainingSizer(); listSizer && p.add->GetContainingSizer() != listSizer) {
+      if (wxSizer* old = p.add->GetContainingSizer()) old->Detach(p.add);
+      listSizer->Add(p.add, 0, wxEXPAND);
+    }
+  // A row of its own card in iOS style, not loose text under the list (build 13
+  // work version). Not an action row of fit_width.cpp any more: that would style it
+  // back to plain text on its next pass. At least an iOS row high: at its own best height
+  // (24 pt) its text was cut in half under three catalogues.
+  if (p.add && p.add->GetHandle() && !p.add->GetHandle()->property("ocpnios_dladdrow").toBool()) {
+    QWidget* q = p.add->GetHandle();
+    q->setProperty("ocpnios_dladdrow", true);
+    q->setProperty("ocpnios_actionrow", false);
+    q->setStyleSheet(QString());
+    ocpnios_ListRow(p.add, 2, 0, wxString());
+  }
+  // As high as a catalogue row (CatalogDelegate), also with large text.
+  if (const int rowH = std::max(44, ocpnios_TextPx(60)); p.add && p.add->GetMinSize().y < rowH)
+    p.add->SetMinSize(wxSize(-1, rowH));
+  // The same width as the catalogue card above it: no side border (the page code gives
+  // action rows 16 pt on both sides), the gap above it as a spacer.
+  if (p.add)
+    if (wxSizer* ls = p.catalogues->GetContainingSizer())
+      if (wxSizerItem* ai = ls->GetItem(p.add); ai && (ai->GetFlag() & (wxLEFT | wxRIGHT | wxTOP))) {
+        ai->SetFlag(wxEXPAND);
+        ai->SetBorder(0);
+        // The spacer once; the page code may set the border again on a later pass.
+        if (!p.add->GetHandle()->property("ocpnios_dladdgap").toBool()) {
+          p.add->GetHandle()->setProperty("ocpnios_dladdgap", true);
+          int at = 0;
+          for (wxSizerItem* it : ls->GetChildren()) {
+            if (it == ai) break;
+            at++;
+          }
+          ls->InsertSpacer(at, 20);
+        }
+      }
+  // Both tabs laid out again with the sizes above.
+  for (size_t i = 0; i < p.nb->GetPageCount(); i++) p.nb->GetPage(i)->Layout();
+  NotebookFit(p);
+  page->Layout();
+  if (auto* sw = dynamic_cast<wxScrolledWindow*>(page)) sw->FitInside();
+}
+
+// Back from a catalogue's charts to the catalogues (options_ios.cpp, IosBack).
+bool ocpnios_ChartDldrBack() {
+  if (!s_page || !s_busy.empty()) return false;
+  // By what is on screen: the plugin also shows the charts itself (after adding a
+  // catalogue).
+  Parts p;
+  if (!s_page->IsShownOnScreen() || !Find(s_page, p) || p.nb->GetSelection() != 1) {
+    s_catalogue.clear();
+    return false;
+  }
+  s_catalogue.clear();
+  p.nb->SetSelection(0);
+  ocpnios_SetSettingsTitle(ocpnios_Tr("Download Charts", "Kaarten downloaden"));
+  { ocpnios_RefitSettingsPage(s_page); ocpnios_SettingsSheetRefit(); }
+  return true;
+}
+
+// Own tests only (test_actions_ios.cpp, OCPNIOS_TEST_SCREEN): as a user's taps.
+// The catalogue by its name in the list or in the ChartSources setting: opened as a tap.
+bool ocpnios_TestOpenCatalogue(const wxString& name) {
+  Parts p;
+  if (!s_page || !s_page->IsShownOnScreen() || !Find(s_page, p) || !p.catalogues) return false;
+  wxString v;
+  wxArrayString cfg;
+  if (wxConfigBase* c = wxConfigBase::Get(false); c && c->Read("/Settings/ChartDnldr/ChartSources", &v))
+    cfg = wxSplit(v, '|', '\0');
+  // Row i is source i of ChartSources: the plugin fills the list in that order and does not
+  // sort it (as DownloadedCharts in plugin_list_ios.cpp).
+  for (long i = 0; i < p.catalogues->GetItemCount(); i++) {
+    const bool byCfg = size_t(i) * 3 < cfg.size() && cfg[i * 3] == name;
+    if (p.catalogues->GetItemText(i, 0) == name || byCfg) {
+      // Later: fetching may end in a modal message, which waits.
+      const int row = int(i);
+      wxTheApp->CallAfter([row]() { CatalogueTap::Open(row); });
+      return true;
+    }
+  }
+  return false;
+}
+// The charts of a catalogue on screen, with rows.
+bool ocpnios_TestChartsShown() {
+  Parts p;
+  return s_page && s_page->IsShownOnScreen() && Find(s_page, p) && p.nb->GetSelection() == 1 &&
+         p.charts && !p.charts->GetChildren().empty();
+}
+bool ocpnios_TestDownloading() { return !s_busy.empty(); }
+// "Update Catalog" under the charts, or "Add new catalogue" under the catalogues.
+bool ocpnios_TestPress(bool add) {
+  Parts p;
+  if (!s_page || !Find(s_page, p) || !p.nb || p.nb->GetPageCount() < 2) return false;
+  if (add) {
+    if (!p.add) return false;
+    wxWeakRef<wxButton> b(p.add);
+    wxTheApp->CallAfter([b]() { if (b) PressButton(b.get()); });  // the form waits modally
+    return true;
+  }
+  wxButton* again = dynamic_cast<wxButton*>(p.nb->GetPage(1)->FindWindowByName("ocpnios_dlupdate"));
+  if (!again) return false;
+  wxWeakRef<wxButton> b(again);
+  wxTheApp->CallAfter([b]() { if (b) PressButton(b.get()); });
+  return true;
+}
+// The first chart that is not up to date: downloaded as a tap on its symbol.
+bool ocpnios_TestDownloadFirst() {
+  Parts p;
+  if (!ocpnios_TestChartsShown() || !Find(s_page, p)) return false;
+  for (wxWindow* c : p.charts->GetChildren())
+    for (wxWindow* k : c->GetChildren()) {
+      auto* cb = dynamic_cast<wxCheckBox*>(k);
+      if (!cb || !cb->IsShown() || !cb->GetHandle()) continue;
+      if (Split(cb).status == Tr("Up to date")) continue;
+      for (QObject* o : cb->GetHandle()->children())
+        if (auto* row = dynamic_cast<ChartRow*>(o)) {
+          row->Act(cb);
+          return true;
+        }
+    }
+  return false;
+}
+
+// Settings opens the page anew: the list of catalogues.
+void ocpnios_ChartDldrReset() {
+  s_catalogue.clear();
+  s_fresh = true;
+}
+
+#endif  // __OCPN__IOS__

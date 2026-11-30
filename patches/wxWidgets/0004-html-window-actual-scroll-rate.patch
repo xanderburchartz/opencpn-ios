@@ -1,0 +1,37 @@
+wxHtmlWindow assumed a scroll rate of wxHTML_SCROLL_STEP when drawing and when
+scrolling to an anchor. If the rate is changed (the iOS layer scrolls by pixels with a
+finger), the visible part was drawn for a position 16 times further down and the page
+went blank while scrolling (About > Authors, TestFlight build 12). Use the actual rate.
+Only src/html/htmlwin.cpp.
+
+diff --git a/src/html/htmlwin.cpp b/src/html/htmlwin.cpp
+--- a/src/html/htmlwin.cpp
++++ b/src/html/htmlwin.cpp
+@@ -736,7 +736,9 @@
+         int y;
+ 
+         for (y = 0; c != nullptr; c = c->GetParent()) y += c->GetPosY();
+-        Scroll(-1, y / wxHTML_SCROLL_STEP);
++        int ux, uy;
++        GetScrollPixelsPerUnit(&ux, &uy);
++        Scroll(-1, y / (uy > 0 ? uy : wxHTML_SCROLL_STEP));
+         m_OpenedAnchor = anchor;
+         return true;
+     }
+@@ -1183,9 +1185,14 @@
+     wxDefaultHtmlRenderingStyle rstyle(this);
+     rinfo.SetSelection(m_selection);
+     rinfo.SetStyle(&rstyle);
++    // The scroll rate may have been changed from wxHTML_SCROLL_STEP (e.g. to
++    // scroll by pixels with a finger), so use the actual one.
++    int ux, uy;
++    GetScrollPixelsPerUnit(&ux, &uy);
++    const int yPix = y * (uy > 0 ? uy : wxHTML_SCROLL_STEP);
+     m_Cell->Draw(*dc, 0, 0,
+-                 y * wxHTML_SCROLL_STEP + rect.GetTop(),
+-                 y * wxHTML_SCROLL_STEP + rect.GetBottom(),
++                 yPix + rect.GetTop(),
++                 yPix + rect.GetBottom(),
+                  rinfo);
+ 
+     if ( HasFocus() )

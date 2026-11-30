@@ -1,0 +1,82 @@
+From 64eacd4e1c9cd947d83abb9aa3acaeba99a27bfd Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 08:10:05 +0100
+Subject: [PATCH] dashboard_pi: iOS instrument titles at least 11 pt
+
+Instrument titles were 10 pt, below the 11 pt minimum that Apple's Human
+Interface Guidelines give for legible text. On iOS the title font is at least
+11 pt; a larger size chosen by the user is kept.
+
+The floating pane is now fitted to the height the instruments need after they
+were sized for the actual width; with the larger titles the frame was taller
+than its content and the rest stayed black. iOS only (__OCPN__IOS__); other
+platforms are not affected.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ plugins/dashboard_pi/src/dashboard_pi.cpp | 26 ++++++++++++++++++++++-
+ plugins/dashboard_pi/src/instrument.cpp   |  3 +++
+ 2 files changed, 28 insertions(+), 1 deletion(-)
+
+diff --git a/plugins/dashboard_pi/src/dashboard_pi.cpp b/plugins/dashboard_pi/src/dashboard_pi.cpp
+index c73473da1..34b717ae8 100644
+--- a/plugins/dashboard_pi/src/dashboard_pi.cpp
++++ b/plugins/dashboard_pi/src/dashboard_pi.cpp
+@@ -5792,6 +5792,23 @@ void DashboardWindow::OnSize(wxSizeEvent &event) {
+   Refresh();
+   //  Capture the user adjusted docked Dashboard size
+   this->m_Container->m_best_size = event.GetSize();
++#ifdef __OCPN__IOS__
++  // The floating frame was sized from IosNaturalMinSize; the instruments sized
++  // here for the actual width can need less height (with 11 pt titles the
++  // compass came out smaller), and the rest of the frame stayed black. Fit the
++  // frame to what the instruments now need, once per size.
++  static bool busy = false;
++  const wxSize need = itemBoxSizer->GetMinSize();
++  wxWindow *frame = GetParent();
++  // The frame, not this window: at startup with the pane restored, the window had
++  // its height and the frame below it stayed black.
++  if (!busy && frame && frame->IsTopLevel() && need.y > 0 &&
++      abs(frame->GetClientSize().y - need.y) > 2) {
++    busy = true;
++    frame->SetClientSize(wxSize(frame->GetClientSize().x, need.y));
++    busy = false;
++  }
++#endif
+ }
+ 
+ void DashboardWindow::OnContextMenu(wxContextMenuEvent &event) {
+@@ -5944,11 +5961,18 @@ wxSize DashboardWindow::IosNaturalMinSize() {
+   // minimum size to the client width, and the compass is as tall as it is wide.
+   // With a saved width of 240 the pane stayed 240 wide and GNSS Status was cut
+   // off. So recompute from the default width, as SetInstrumentList does.
++  // First the widest an instrument needs, then every instrument for that width,
++  // as OnSize does for the actual width; chained hints gave a taller pane than
++  // OnSize later laid out, and the rest of the frame stayed black.
+   wxSize hint(DefaultWidth, DefaultWidth);
++  for (unsigned int i = 0; i < m_ArrayOfInstrument.size(); i++) {
++    DashboardInstrument *inst = m_ArrayOfInstrument.Item(i)->m_pInstrument;
++    hint.x = wxMax(hint.x, inst->GetSize(itemBoxSizer->GetOrientation(), hint).x);
++  }
++  hint.y = hint.x;
+   for (unsigned int i = 0; i < m_ArrayOfInstrument.size(); i++) {
+     DashboardInstrument *inst = m_ArrayOfInstrument.Item(i)->m_pInstrument;
+     inst->SetMinSize(inst->GetSize(itemBoxSizer->GetOrientation(), hint));
+-    hint = inst->GetMinSize();
+   }
+   SetMinSize(wxDefaultSize);
+   Fit();
+diff --git a/plugins/dashboard_pi/src/instrument.cpp b/plugins/dashboard_pi/src/instrument.cpp
+index 5c945296d..5c65c1ad2 100644
+--- a/plugins/dashboard_pi/src/instrument.cpp
++++ b/plugins/dashboard_pi/src/instrument.cpp
+@@ -123,6 +123,9 @@ wxColour GetColourSchemeFont(wxColour co) {
+ const int kIosTitlePad = 3;
+ 
+ static wxFont IosTitleFont(wxFont f) {
++  // At least 11 pt: the 10 pt default was too small to read on a phone in a
++  // moving boat. A larger size chosen by the user is kept.
++  if (f.GetPointSize() < 11) f.SetPointSize(11);
+   if (f.GetStyle() == wxFONTSTYLE_ITALIC) f.SetStyle(wxFONTSTYLE_NORMAL);
+   if (f.GetWeight() < wxFONTWEIGHT_SEMIBOLD) f.SetWeight(wxFONTWEIGHT_SEMIBOLD);
+   return f;

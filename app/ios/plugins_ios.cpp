@@ -12,6 +12,7 @@
 #include <wx/utils.h>
 
 #include <QCoreApplication>
+#include <QRegularExpression>
 #include <QFontMetrics>
 #include <QVariant>
 #include <QWidget>
@@ -101,6 +102,8 @@ static wxSizer* RmdButtonSizer() {
   return fg;
 }
 
+void ocpnios_RmdIosLook(wxWindow* dlg, std::initializer_list<wxScrolledWindow*> panels);
+
 // Button area as tall as the buttons: no scrolling needed.
 // Buttons may get narrower than their text, otherwise the widest button
 // ("Send to Peer") sets both columns and they fall off the screen.
@@ -145,6 +148,9 @@ void ocpnios_RmdFitButtons(wxWindow* dlg, int margin, wxScrolledWindow* winr,
     }
     w->SetMinSize(wxSize(-1, w->GetSizer()->GetMinSize().y));
   }
+  // Then as an iOS screen: full-height lists, actions in a menu and on a swipe
+  // (route_manager_ios.cpp).
+  ocpnios_RmdIosLook(dlg, {winr, wint, winw, winl});
 }
 
 // ---------------------------------------------------------------------------
@@ -187,30 +193,107 @@ void ocpnios_ConfigLocaleResetOnce(MyConfig* cfg) {
   }
 }
 
-// The app bundle gets a new path on every (re)install. Map a source in the
-// bundle (".../opencpn.app/SharedSupport/...") that no longer exists to the
-// SharedSupport dir of the current bundle.
+// The app bundle gets a new path on every (re)install, and on a Mac ("Designed for
+// iPad", App Translocation) on every start. Map a source in a bundle
+// (".../opencpn.app/SharedSupport/...") to the SharedSupport dir of the current
+// bundle whenever it lies in another bundle. Checking only whether the old file
+// still exists was not enough: an old translocated copy can still be there but no
+// longer readable, and every start ended with "no tide/current harmonic data"
+// (Mac, 26 Nov 2026).
 void ocpnios_MapBundleDataPath(wxString& val) {
-  int pos = val.Find("/SharedSupport/");
-  if (pos != wxNOT_FOUND && !wxFileExists(val)) {
+  int pos = val.Find(".app/SharedSupport/");
+  if (pos != wxNOT_FOUND) pos += wxStrlen(".app");
+  if (pos != wxNOT_FOUND && !val.StartsWith(g_Platform->GetSharedDataDir())) {
     wxString new_path =
         g_Platform->GetSharedDataDir() + val.Mid(pos + wxStrlen("/SharedSupport/"));
     if (wxFileExists(new_path)) val = new_path;
   }
 }
 
-// The data container of an iOS app gets a new path on reinstall. A chart dir
-// under <old container>/Documents/ then points nowhere; map it to the Documents
-// dir of the current container.
-void ocpnios_MapContainerChartDir(wxString& dirname, int& nAdjustChartDirs) {
-  wxString path = dirname.BeforeFirst('^');
-  int pos = path.Find("/Documents/");
-  if (pos != wxNOT_FOUND && !wxDirExists(path)) {
-    wxString new_path = wxGetHomeDir() + path.Mid(pos);
-    if (wxDirExists(new_path)) {
-      wxString magic = dirname.AfterFirst('^');
-      dirname = magic.IsEmpty() ? new_path : new_path + "^" + magic;
-      nAdjustChartDirs++;
+// The data container of an iOS app gets a new path on reinstall and on some updates:
+// .../Containers/Data/Application/<UUID>/. A saved path into the app's own earlier
+// container points nowhere and cannot be created (iOS: "Operation not permitted"); chart
+// downloader catalogues then failed with "Directory ... can't be created" (build
+// 13 work version, 29 Nov 2026: a folder under <old container>/Library/Application
+// Support). Such a path is mapped onto the current container. Only the app's own earlier
+// containers: a chart folder chosen in Files in another app's Documents is used in place
+// (file_picker.mm copies files, not folders) and does not exist for this app after a
+// restart either; it stays as the user chose it.
+// Own earlier container: the UUID saved by ocpnios_RememberContainer, or, before that was
+// saved (an installation from before build 13), the UUID of the chart downloader's base
+// folder (always inside the app) or of a path under <UUID>/Library/ (Files never shows
+// another app's Library).
+namespace {
+const QRegularExpression& ContainerRe() {
+  static const QRegularExpression re(
+      "/Containers/Data/Application/([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-"
+      "[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})(?=/(Documents|Library)(/|$))");
+  return re;
+}
+QString ContainerOf(const wxString& path) {
+  const QRegularExpressionMatch m = ContainerRe().match(QString::fromUtf8(path.utf8_str().data()));
+  return m.hasMatch() ? m.captured(1).toUpper() : QString();
+}
+// Without "/private": iOS reports the same container as /var/... and /private/var/...
+wxString Plain(const wxString& p) { return p.StartsWith("/private/") ? p.Mid(8) : p; }
+}  // namespace
+
+wxString ocpnios_MapToContainer(const wxString& path) {
+  if (path.empty()) return path;
+  const wxString home = wxGetHomeDir();
+  if (Plain(path).StartsWith(Plain(home))) return path;  // already the current container
+  if (wxDirExists(path) || wxFileExists(path)) return path;
+  const QString q = QString::fromUtf8(path.utf8_str().data());
+  const QRegularExpressionMatch m = ContainerRe().match(q);
+  if (!m.hasMatch()) {
+    // A path without a container UUID (Mac, "Designed for iPad": .../Data/Documents/):
+    // the part from /Documents/ onto the current one, as before.
+    const int at = path.Find("/Documents/");
+    if (at == wxNOT_FOUND || !ContainerOf(home + "/Documents").isEmpty()) return path;
+    return home + path.Mid(at);
+  }
+  const QString uuid = m.captured(1).toUpper();
+  bool own = m.captured(2) == "Library";
+  if (!own) {
+    wxString saved;
+    if (pConfig && pConfig->Read("/Settings/iOS/ContainerUUID", &saved) && !saved.empty()) {
+      own = uuid == QString::fromUtf8(saved.utf8_str().data()).toUpper();
+    } else if (pConfig) {
+      wxString base;
+      pConfig->Read("/Settings/ChartDnldr/BaseChartDir", &base);
+      own = !base.empty() && ContainerOf(base) == uuid;
     }
+  }
+  if (!own) return path;
+  const wxString tail = wxString::FromUTF8(q.mid(m.capturedEnd(1)).toUtf8().constData());
+  return home + tail;
+}
+
+// After the paths were mapped: the current container is the one to recognise next time.
+void ocpnios_RememberContainer() {
+  const QString uuid = ContainerOf(wxGetHomeDir() + "/Documents");
+  if (!pConfig || uuid.isEmpty()) return;
+  wxString saved;
+  pConfig->Read("/Settings/iOS/ContainerUUID", &saved);
+  if (saved != wxString::FromUTF8(uuid.toUtf8().constData()))
+    pConfig->Write("/Settings/iOS/ContainerUUID", wxString::FromUTF8(uuid.toUtf8().constData()));
+}
+
+// A chart dir (with its "^magic" suffix) in an earlier own container: onto the current
+// one, but only when the folder is there (an empty list entry helps nobody).
+void ocpnios_MapContainerChartDir(wxString& dirname, int& nAdjustChartDirs) {
+  const wxString path = dirname.BeforeFirst('^');
+  wxString new_path = ocpnios_MapToContainer(path);
+  // Not recognised as the app's own (an install from before the container was saved,
+  // without a chart downloader folder): as before, the part from /Documents/ onto the
+  // current container, when that folder exists.
+  if (new_path == path && !wxDirExists(path)) {
+    const int at = path.Find("/Documents/");
+    if (at != wxNOT_FOUND) new_path = wxGetHomeDir() + path.Mid(at);
+  }
+  if (new_path != path && wxDirExists(new_path)) {
+    wxString magic = dirname.AfterFirst('^');
+    dirname = magic.IsEmpty() ? new_path : new_path + "^" + magic;
+    nAdjustChartDirs++;
   }
 }

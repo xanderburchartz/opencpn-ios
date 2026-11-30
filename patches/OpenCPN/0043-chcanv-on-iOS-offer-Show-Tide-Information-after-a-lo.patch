@@ -1,0 +1,51 @@
+From a43d75726cca798b3379f944c96b26243215f8f7 Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 15:12:26 +0100
+Subject: [PATCH 43/45] chcanv: on iOS, offer Show Tide Information after a
+ long press
+
+On the desktop a double click opens the tide window and the right-click
+menu leaves it out on purpose. On iOS the long press is the only context
+menu, so there the tide and current entries are added again and a long
+press on a station shows the menu instead of opening the window at once.
+The double tap still opens it directly. iOS only (__OCPN__IOS__).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+(cherry picked from commit 2bd1908eb98bf1392a3b03cc5c825b100b27a978)
+---
+ gui/src/chcanv.cpp | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/gui/src/chcanv.cpp b/gui/src/chcanv.cpp
+index 9e0a6206f..760596a49 100644
+--- a/gui/src/chcanv.cpp
++++ b/gui/src/chcanv.cpp
+@@ -8384,7 +8384,8 @@ int ChartCanvas::PrepareContextSelections(double lat, double lon) {
+     if (m_pSelectedTrack) seltype |= SELTYPE_TRACKSEGMENT;
+   }
+ 
+-#if 0  // disable tide and current graph on right click
++#ifdef __OCPN__IOS__  // elsewhere tide and current graph are off on right
++                      // click; a long press is the only menu on iOS
+   {
+     if (pFindCurrent) {
+       m_pIDXCandidate = FindBestCurrentObject(slat, slon);
+@@ -8450,6 +8451,7 @@ void ChartCanvas::CallPopupMenu(int x, int y) {
+ 
+   // If tide or current point is selected, then show the TC dialog immediately
+   // without context menu
++#ifndef __OCPN__IOS__  // iOS: the menu offers it, as "Show Tide Information"
+   if (SELTYPE_CURRENTPOINT == seltype) {
+     DrawTCWindow(x, y, (void *)m_pIDXCandidate);
+     Refresh(false);
+@@ -8461,6 +8463,7 @@ void ChartCanvas::CallPopupMenu(int x, int y) {
+     Refresh(false);
+     return;
+   }
++#endif
+ 
+   InvokeCanvasMenu(x, y, seltype);
+ 
+-- 
+2.54.0 (Apple Git-157)
+

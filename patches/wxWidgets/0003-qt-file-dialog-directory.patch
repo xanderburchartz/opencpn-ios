@@ -1,0 +1,36 @@
+wxQt: wxFileDialog::GetDirectory() returned an empty string, because m_dir was never
+set. Set it from the default directory and, on iOS, from the chosen file. grib_pi
+keeps the dialog's directory as its GRIB folder; with an empty one it asked for a
+folder again on the next download, and a folder outside the app could not be written
+("No valid GRIB file", TestFlight build 9). Only src/qt/filedlg.cpp.
+
+diff --git a/src/qt/filedlg.cpp b/src/qt/filedlg.cpp
+--- a/src/qt/filedlg.cpp
++++ b/src/qt/filedlg.cpp
+@@ -19,6 +19,7 @@
+ #include "wx/dirdlg.h"
+ 
+ #include <QtWidgets/QFileDialog>
++#include <QtCore/QFileInfo>
+ 
+ class wxQtFileDialog : public wxQtEventSignalHandler< QFileDialog, wxDialog >
+ {
+@@ -100,6 +101,9 @@
+ {
+     m_qtWindow = new wxQtFileDialog( parent, this, message, defaultDir,
+                                      defaultFile, wildCard, style);
++    // GetDirectory() returns m_dir; without this it was always empty, so callers
++    // that keep the dialog's directory (GRIB: its download folder) lost it.
++    m_dir = defaultDir;
+ 
+     return wxTopLevelWindow::Create( parent, wxID_ANY, message, pos, sz, style, name );
+ }
+@@ -141,6 +145,8 @@
+                                      wxQtConvertString(GetDirectory()), &out) )
+             return wxID_CANCEL;
+         GetQFileDialog()->setProperty("ocpnios_path", out);
++        // The directory of the chosen file, as the other ports report it.
++        m_dir = wxQtConvertString(QFileInfo(out).absolutePath());
+         return wxID_OK;
+     }
+ #endif

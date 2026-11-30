@@ -1,0 +1,84 @@
+From 4c60243dc343f9103b8b981cb97afc291b928cfc Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 20:49:28 +0100
+Subject: [PATCH 44/45] grib_pi: on iOS, also save the display settings on the
+ way to the background
+
+The control bar saves its display settings (layers, cursor data, XyGrib
+request) only in its destructor, which iOS never runs: the app is
+suspended and later killed. The writes move to SaveConfig(), called from
+the destructor as before; on iOS the bar also registers it with the
+app's background hook. Other platforms: no change in behaviour.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+(cherry picked from commit 25bd6e6241d6d855a61ca4c2d3aeaa024b0d5295)
+---
+ plugins/grib_pi/src/GribUIDialog.cpp | 21 +++++++++++++++++++--
+ plugins/grib_pi/src/GribUIDialog.h   |  2 ++
+ 2 files changed, 21 insertions(+), 2 deletions(-)
+
+diff --git a/plugins/grib_pi/src/GribUIDialog.cpp b/plugins/grib_pi/src/GribUIDialog.cpp
+index 90b0cfb8c..3db3bfb75 100644
+--- a/plugins/grib_pi/src/GribUIDialog.cpp
++++ b/plugins/grib_pi/src/GribUIDialog.cpp
+@@ -177,6 +177,11 @@ void GribTimelineRecordSet::ClearCachedData() {
+ //          GRIB CtrlBar Implementation
+ //---------------------------------------------------------------------------------------
+ 
++#ifdef __OCPN__IOS__
++void ocpnios_AddSuspendSave(void (*)(void *), void *);  // app/ios/suspend_save.cpp
++void ocpnios_RemoveSuspendSave(void *);
++#endif
++
+ GRIBUICtrlBar::GRIBUICtrlBar(wxWindow *parent, wxWindowID id,
+                              const wxString &title, const wxPoint &pos,
+                              const wxSize &size, long style, grib_pi *ppi,
+@@ -358,9 +363,23 @@ GRIBUICtrlBar::GRIBUICtrlBar(wxWindow *parent, wxWindowID id,
+ 
+   createRequestDialog();
+ #endif
++#ifdef __OCPN__IOS__
++  // iOS never runs the destructor: also save on the way to the background.
++  ocpnios_AddSuspendSave(
++      [](void *bar) { static_cast<GRIBUICtrlBar *>(bar)->SaveConfig(); }, this);
++#endif
+ }
+ 
+ GRIBUICtrlBar::~GRIBUICtrlBar() {
++#ifdef __OCPN__IOS__
++  ocpnios_RemoveSuspendSave(this);
++#endif
++  SaveConfig();
++  delete m_vpMouse;
++  delete m_pTimelineSet;
++}
++
++void GRIBUICtrlBar::SaveConfig() {
+   wxFileConfig *pConf = GetOCPNConfigObject();
+   ;
+ 
+@@ -427,8 +446,6 @@ GRIBUICtrlBar::~GRIBUICtrlBar() {
+     pConf->Write(_T( "WaveHeight" ), xyGribConfig.waveHeight);
+     pConf->Write(_T( "WindWaves" ), xyGribConfig.windWaves);
+   }
+-  delete m_vpMouse;
+-  delete m_pTimelineSet;
+ }
+ 
+ #ifdef __OCPN__IOS__
+diff --git a/plugins/grib_pi/src/GribUIDialog.h b/plugins/grib_pi/src/GribUIDialog.h
+index 8d22676a3..ee483eb1f 100644
+--- a/plugins/grib_pi/src/GribUIDialog.h
++++ b/plugins/grib_pi/src/GribUIDialog.h
+@@ -183,6 +183,8 @@ public:
+                 const wxPoint &pos, const wxSize &size, long style,
+                 grib_pi *ppi, double scale_factor);
+   ~GRIBUICtrlBar();
++  /** Saves the display settings; the destructor calls it as well. */
++  void SaveConfig();
+ 
+   void OpenFile(bool newestFile = false);
+ 
+-- 
+2.54.0 (Apple Git-157)
+

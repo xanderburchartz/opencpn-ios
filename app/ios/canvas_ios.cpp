@@ -20,12 +20,14 @@
 #include "model/gui_vars.h"
 
 #include "canvas_options.h"
+#include "chart_ctx_factory.h"
 #include "chartdb.h"
 #include "chcanv.h"
 #include "compass.h"
 #include "notification_manager_gui.h"
 #include "ocpn_frame.h"
 #include "quilt.h"
+#include "s52plib.h"
 #include "styles.h"
 
 #ifdef __OCPN__IOS__
@@ -119,6 +121,18 @@ void ChartCanvas::IosCapDragVelocity(size_t n_vel, double tacc) {
 // Called at the start of SetViewPoint(); adjusts its lat and scale_ppm arguments.
 void ChartCanvas::IosClampViewPoint(double &lat, double &scale_ppm,
                                     int projection) {
+  // iOS: the S52 library sizes symbols, lines and soundings in pixels per mm, but
+  // with OpenGL the chart is drawn in device pixels (Retina: 2x or 3x the points
+  // that SetDisplaySizeMM counts). Buoys came out at a third of their size
+  // (TestFlight feedback, iPhone 13 mini). Give the library device pixels per mm.
+  // Checked here because SetDisplaySizeMM (startup, Options) sets it back.
+  if (ps52plib && m_pix_per_mm > 0) {
+    const double want = m_pix_per_mm * m_displayScale;
+    if (fabs(ps52plib->GetPPMM() - want) > 0.01) {
+      ps52plib->SetPPMM(want);
+      ps52plib->FlushSymbolCaches(ChartCtxFactory());
+    }
+  }
   // iOS: enforce the same zoom-out limit as in OnSize/DoZoomCanvas here too.
   // The startup scale comes from opencpn.conf; a saved scale beyond the limit let
   // the chart extend past the poles on the first swipe.

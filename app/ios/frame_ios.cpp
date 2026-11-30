@@ -10,9 +10,14 @@
 
 #include <wx/wx.h>
 #include <wx/aui/aui.h>
+#include <wx/filename.h>
 
 #include <QtWidgets/QWidget>
+#include <QApplication>
 #include <QGuiApplication>
+#include <QTimer>
+
+#include <vector>
 
 #include "model/gui_vars.h"  // g_compass_scalefactor
 #include "model/safe_mode.h"
@@ -21,7 +26,10 @@
 #include "ocpn_platform.h"         // g_Platform
 #include "chcanv.h"          // ChartCanvas, g_canvasArray, global_color_scheme
 #include "compass.h"
+#include "font_mgr.h"     // object query text colour
+#include "ocpn_gl_options.h"  // g_GLOptions
 #include "navutil.h"         // pConfig
+#include "routemanagerdialog.h"  // pRouteManagerDialog
 #include "ocpn_frame.h"
 #include "toolbar.h"         // g_MainToolbar
 #include "color_scheme.h"    // OcpnIosApplyUiColors (app/ios/color_scheme.mm)
@@ -31,6 +39,9 @@ void ocpnios_HideStartupBusy();  // app/ios/startup_busy.mm
 void ocpnios_StatusPanelInit();  // app/ios/status_panel.cpp
 void ocpnios_ToolbarInit();      // app/ios/toolbar_ios.cpp
 void ocpnios_MapControlsInit();  // app/ios/map_controls_ios.cpp
+void ocpnios_DefaultInternalGps();  // app/ios/internal_gps.mm
+wxString ocpnios_MapToContainer(const wxString& path);  // app/ios/plugins_ios.cpp
+void ocpnios_RememberContainer();                      // app/ios/plugins_ios.cpp
 void ocpnios_CoreOverlaysOff();  // app/ios/map_controls_ios.cpp
 
 // iOS: menu bar, status bar and iOS status bar follow the color scheme, using
@@ -44,8 +55,9 @@ void ocpnios_CoreOverlaysOff();  // app/ios/map_controls_ios.cpp
 // DSC, SART and anchor alarm sound files pointed to the old bundle (simulator config,
 // 26 Nov 2026). Point them into the current bundle again, once, before any alarm plays.
 static wxString ocpnios_Rebase(const wxString &path, const wxString &appRoot) {
-  if (path.empty() || appRoot.empty() || wxFileExists(path) || wxDirExists(path))
-    return path;
+  // Already in the current bundle, or not in a bundle. An old bundle path can still
+  // exist on a Mac (App Translocation) without being usable: rebase it anyway.
+  if (path.empty() || appRoot.empty() || path.StartsWith(appRoot)) return path;
   const int i = path.Find(".app/");
   if (i == wxNOT_FOUND) return path;
   const wxString moved = appRoot + path.Mid(i + 5);
@@ -66,21 +78,190 @@ static void ocpnios_RebaseBundlePaths() {
     *s = ocpnios_Rebase(*s, appRoot);
 }
 
-void ocpnios_ApplySchemeColors(wxFrame *frame) {
-  ocpnios_RebaseBundlePaths();
+// Menu bar, status bar, sheets, alerts and the iOS status bar in the look of the
+// interface: Day follows the system's light or dark mode, Dusk and Night are always
+// dark (the interface is never bright at night). The chart keeps OpenCPN's scheme.
+static void ocpnios_ApplyUiLook(wxFrame *frame) {
   if (!frame || !frame->GetHandle()) return;
   const bool day = global_color_scheme == GLOBAL_COLOR_SCHEME_DAY ||
                    global_color_scheme == GLOBAL_COLOR_SCHEME_RGB;
+  const bool night = global_color_scheme == GLOBAL_COLOR_SCHEME_NIGHT;
+  const bool sysDark = day && ocpnios_SystemDark();
+  const int look = !day ? (night ? kUiNight : kUiDusk) : (sysDark ? kUiDark : kUiLight);
+  if (qApp->property("ocpnios_look").toInt() != look || !qApp->property("ocpnios_look").isValid())
+    wxLogMessage("iOS interface look %d (0 light, 1 dark, 2 dusk, 3 night)", look);
+  qApp->setProperty("ocpnios_look", look);
   // Dusk and night: near black like the toolbar, with dimmed text. DILG1 from the
   // color table gave mid grey (dusk ~#6e6e6e, night ~#4f4f4f), lighter than the
-  // chart and the toolbar.
-  const bool night = global_color_scheme == GLOBAL_COLOR_SCHEME_NIGHT;
-  wxColour bg = day ? wxColour(235, 235, 235)
-                    : (night ? wxColour(0, 0, 0) : wxColour(20, 20, 22));
-  wxColour fg = day ? wxColour(0, 0, 0)
-                    : (night ? wxColour(90, 90, 90) : wxColour(141, 141, 147));
+  // chart and the toolbar. Dark mode: iOS's dark background with white text.
+  wxColour bg = look == kUiLight  ? wxColour(235, 235, 235)
+                : look == kUiDark ? wxColour(28, 28, 30)
+                : night           ? wxColour(0, 0, 0)
+                                  : wxColour(20, 20, 22);
+  wxColour fg = look == kUiLight  ? wxColour(0, 0, 0)
+                : look == kUiDark ? wxColour(255, 255, 255)
+                : night           ? wxColour(90, 90, 90)
+                                  : wxColour(141, 141, 147);
   OcpnIosApplyUiColors(frame->GetHandle(), bg.Red(), bg.Green(), bg.Blue(),
-                       fg.Red(), fg.Green(), fg.Blue(), !day);
+                       fg.Red(), fg.Green(), fg.Blue(), look != kUiLight);
+
+  // Object query: OpenCPN writes its text in the "ObjectQuery" font colour (black) on
+  // the window, which is dark here in dark mode, dusk and night: the text was
+  // invisible. A colour that is one of these defaults follows the look; a colour the
+  // user picked stays.
+  const wxColour text[] = {wxColour(0, 0, 0), wxColour(255, 255, 255),
+                           wxColour(200, 200, 204), wxColour(170, 70, 70)};
+  const wxString el = _("ObjectQuery");
+  const wxColour now = FontMgr::Get().GetFontColor(el);
+  for (const wxColour &c : text)
+    if (now == c) {
+      FontMgr::Get().SetFontColor(el, text[look]);
+      break;
+    }
+}
+
+// Follow the system while the app runs: Settings, Control Center or the automatic
+// switch at sunset change it without telling the app's (overridden) windows.
+static void ocpnios_WatchSystemLook() {
+  static QTimer *timer = nullptr;
+  if (timer) return;
+  timer = new QTimer(qApp);
+  QObject::connect(timer, &QTimer::timeout, qApp, []() {
+    static int last = -1;
+    const int now = ocpnios_SystemDark() ? 1 : 0;
+    if (now == last) return;
+    const bool first = last < 0;
+    last = now;
+    if (!first && gFrame) ocpnios_ApplyUiLook(gFrame);
+  });
+  timer->start(1000);
+}
+
+// Settings with one good value on iOS; their switches are gone from Options
+// (options_ios.cpp, Xander's review of 27 Nov 2026). Set again with every scheme
+// change, so an old config or a plugin cannot leave them off.
+static void ocpnios_FixedSettings() {
+  g_bsmoothpanzoom = true;   // smooth panning and zooming
+  g_btenhertz = true;        // own ship and chart at 10 Hz
+  g_btouch = true;           // touchscreen interface
+  g_config_display_size_manual = false;  // screen size from the system
+  g_enable_root_menu_debug = false;      // no Debug in the chart menu
+  g_bskew_comp = true;  // skewed raster charts always north up (ronde 8, Xander)
+  // Deleting a route or track from the chart menu always asks, with Delete in red (Xander,
+  // 28 Nov 2026: the switch "Confirm deletion" adds nothing on iOS). The Route Manager
+  // always asks anyway; one mark from the chart menu goes without a question, as on the
+  // desktop.
+  g_bConfirmObjectDelete = true;
+  g_bopengl = true;
+  // Compression only once, before OpenGL starts: OpenCPN then turns it off by itself
+  // when the GPU has no format it can use (SetupCompression). Switched on again after
+  // that, the texture cache would compress to a format the GPU does not have.
+  static bool first = true;
+  if (first) {
+    first = false;
+    g_GLOptions.m_bTextureCompression = true;
+    g_GLOptions.m_bTextureCompressionCaching = true;
+  }
+  g_GLOptions.m_GLPolygonSmoothing = true;
+  g_GLOptions.m_GLLineSmoothing = true;
+  g_GLOptions.m_bUseAcceleratedPanning = true;
+}
+
+// Chart downloader: new catalogues go to OpenCPN's chart folder "Kaarten" in the app's
+// documents (Files: On My iPad > OpenCPN > Kaarten) instead of "Charts" next to it
+// (Xander, 27 Nov 2026). Only while the user has not chosen a folder; catalogues keep
+// their own folder, so charts already downloaded stay where they are and stay listed.
+bool ocpnios_NewInstall();  // data_safety.mm
+
+static void ocpnios_NewInstallDefaults() {
+  static bool done = false;
+  if (done || !pConfig || !g_Platform) return;
+  done = true;
+  const wxString old = pConfig->GetPath();
+  // A new installation starts with the chart downloader on, as OpenCPN does on the
+  // desktop (OCPNPlatform::SetDefaultOptions); every other plugin, o-charts too, stays
+  // off (Xander, 28 Nov 2026). An existing installation keeps its choice. This runs
+  // from the first colour scheme, before OpenCPN loads its plugins.
+  if (ocpnios_NewInstall()) {
+    pConfig->SetPath("/PlugIns/libchartdldr_pi.dylib");
+    if (!pConfig->HasEntry("bEnabled")) pConfig->Write("bEnabled", true);
+    // Times in the device's local time instead of OpenCPN's default UTC (Xander,
+    // 29 Nov 2026); Settings > Units can still switch to UTC. Before anything formats
+    // a time: notifications and the MOB label follow this setting.
+    g_datetime_format = "Local Time";
+    pConfig->SetPath("/Settings");
+    pConfig->Write("DateTimeFormat", g_datetime_format);
+  }
+  pConfig->SetPath("/Settings/ChartDnldr");
+  // The app's container gets a new path with every install: the base folder and the
+  // catalogues' folders under the old container point nowhere, and a catalogue could
+  // not be opened ("Directory ... can't be created"). Map each path in these settings
+  // onto the current container, as the chart folders (ocpnios_MapToContainer,
+  // plugins_ios.cpp). ChartSources is "name|url|dir|name|url|dir|...".
+  // ChartSources first: before the own container is saved, BaseChartDir (still the old
+  // path) tells which earlier container was the app's own (ocpnios_MapToContainer).
+  for (const char* key : {"ChartSources", "BaseChartDir"}) {
+    wxString v;
+    if (!pConfig->Read(key, &v) || v.empty()) continue;
+    wxArrayString parts = wxSplit(v, '|', '\0');
+    bool changed = false;
+    for (wxString& part : parts) {
+      if (!part.StartsWith("/")) continue;  // names and URLs
+      const wxString mapped = ocpnios_MapToContainer(part);
+      if (mapped != part) {
+        part = mapped;
+        changed = true;
+      }
+    }
+    if (changed) pConfig->Write(key, wxJoin(parts, '|', '\0'));
+  }
+  ocpnios_RememberContainer();  // after the mapping: this container is the own one
+  if (!pConfig->HasEntry("BaseChartDir")) {
+    wxFileName dir(g_Platform->GetWritableDocumentsDir(), wxEmptyString);
+    dir.AppendDir("Kaarten");
+    if (!dir.DirExists()) dir.Mkdir(wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL);
+    pConfig->Write("BaseChartDir", dir.GetPath());
+  }
+  pConfig->SetPath(old);
+}
+
+double ocpnios_ScreenPointsPerMM();  // display_mm.mm
+const char *ocpnios_ModelName();     // display_mm.mm
+
+// The real screen width from the model's pixel density (display_mm.mm) instead of
+// Qt's guess, so the chart scale and symbol sizes are true; again after rotating,
+// because OpenCPN divides the current width in pixels by this width.
+static void ocpnios_ApplyScreenMM() {
+  if (!g_Platform) return;
+  // From the width OpenCPN itself divides by (getDisplaySize), so its pixels per mm
+  // come out right also while that width still lags behind a rotation.
+  const double ppmm = ocpnios_ScreenPointsPerMM();
+  const int width = g_Platform->getDisplaySize().x;
+  if (ppmm <= 0 || width <= 0) return;
+  const double mm = width / ppmm;
+  if (fabs(mm - g_display_size_mm) < 0.05) return;
+  wxLogMessage("iOS: screen width %.1f mm (%s, was %.1f mm)", mm, ocpnios_ModelName(),
+               g_display_size_mm);
+  g_display_size_mm = mm;
+  g_Platform->SetDisplaySizeMM(g_current_monitor, mm);
+  for (unsigned int i = 0; i < g_canvasArray.GetCount(); i++)
+    if (ChartCanvas *cc = g_canvasArray.Item(i)) cc->SetDisplaySizeMM(mm);
+}
+
+void ocpnios_ApplySchemeColors(wxFrame *frame) {
+  ocpnios_RebaseBundlePaths();
+  ocpnios_ApplyScreenMM();
+  ocpnios_NewInstallDefaults();
+  ocpnios_FixedSettings();
+  if (!frame || !frame->GetHandle()) return;
+  // The style sheet below makes Qt lay out every window again, also a hidden Route &
+  // Mark Manager. Its mark list can still point at the mark icon list that
+  // ReloadAllIcons just deleted (Options › Done after a chart display change:
+  // ProcessOptionsDialog, S52_CHANGED), which crashed in wxQtListModel::data (TestFlight
+  // build 9). Attach the current list first.
+  if (pRouteManagerDialog) pRouteManagerDialog->UpdateWptListCtrl();
+  ocpnios_ApplyUiLook(frame);
+  ocpnios_WatchSystemLook();
   // OpenCPN's zoom bar and compass off before the first chart is drawn (iOS versions in
   // map_controls_ios.cpp).
   ocpnios_CoreOverlaysOff();
@@ -98,6 +279,7 @@ void MyFrame::IosOnSize() {
   const wxSize now = GetClientSize();
   if (now == s_last) return;
   s_last = now;
+  ocpnios_ApplyScreenMM();  // portrait and landscape have another width
   // First resize only the chart (fast), so no half-black screen remains; the full
   // relayout (status bar, toolbar, plugins, ~240 ms) runs once afterwards.
   // Intermediate sizes during rotation (e.g. 440x881) are merged this way.
@@ -110,6 +292,7 @@ void MyFrame::IosOnSize() {
     CallAfter([this]() {
       s_pending = false;
       ODoSetSize();
+      ocpnios_ApplyScreenMM();  // the display width has caught up with the rotation now
     });
   }
 }
@@ -185,7 +368,16 @@ wxRect ocpnios_ToolbarScreenRect() {
 }
 
 // iOS: end of startup, called from the last step of MyFrame::OnInitTimer.
+void ocpnios_DataSafetyBackground();
+void ocpnios_SystemFontsForInterface();      // options_ios.cpp
+void ocpnios_ApplyChartTextSize(int value);  // options_ios.cpp
+void ocpnios_DataSafetyReport();
+
+void ocpnios_TrEnsure();         // ios_tr.cpp
+void ocpnios_TestScreenStart();  // test_screen_ios.cpp, only with OCPNIOS_TEST_SCREEN
 void ocpnios_OnStartupDone() {
+  ocpnios_TrEnsure();  // the iOS layer's catalogue, also for its _() texts
+  ocpnios_TestScreenStart();
   // iOS: iOS never quits an app cleanly (it is suspended and later killed), so
   // the safe mode check file remained and every start offered "Safe Restart".
   // Startup succeeded here: clean up.
@@ -195,9 +387,14 @@ void ocpnios_OnStartupDone() {
   safe_mode::clear_check();
 #endif
   ocpnios_HideStartupBusy();
+  // Interface in the system font, chart text from its one slider (options_ios.cpp).
+  ocpnios_SystemFontsForInterface();
+  ocpnios_ApplyChartTextSize(g_ENCTextScaleFactor);
   ocpnios_StatusPanelInit();  // status bar / floating box in iOS style
   ocpnios_ToolbarInit();      // iOS toolbar in place of OpenCPN's own
   ocpnios_MapControlsInit();  // iOS zoom bar and compass box
+  ocpnios_DefaultInternalGps();  // device GPS when there is no connection yet
+  ocpnios_DataSafetyReport();    // data_safety.mm: what the start check did
   // iOS: iOS never quits the app cleanly (swipe away = hard kill), so OpenCPN
   // never wrote its settings to disk: an enabled plugin or a chosen pilot type
   // was lost after a restart. Save on every transition to the background, as
@@ -211,9 +408,47 @@ void ocpnios_OnStartupDone() {
                          if (st == Qt::ApplicationActive || !pConfig) return;
                          pConfig->UpdateSettings();
                          pConfig->Flush();
+                         ocpnios_DataSafetyBackground();  // data_safety.mm
                          wxLogMessage("iOS: settings saved (background)");
                          wxLog::FlushActive();
                        });
+    }
+  }
+  // iOS: a hard kill without a trip to the background (a crash, or the app
+  // ended from Xcode) lost the zoom and the chart position since the app last
+  // went to the background. Save the chart view once it has settled after a
+  // change. While following the ship the view keeps moving and is not saved
+  // each time; the position comes from the GPS after a restart anyway.
+  {
+    static QTimer *view_timer = nullptr;
+    if (!view_timer && qGuiApp) {
+      view_timer = new QTimer(qGuiApp);
+      QObject::connect(view_timer, &QTimer::timeout, qGuiApp, [] {
+        struct View {
+          double lat = 0, lon = 0, scale = 0;
+          bool operator==(const View &o) const {
+            return lat == o.lat && lon == o.lon && scale == o.scale;
+          }
+        };
+        static std::vector<View> seen, saved;
+        const unsigned n = g_canvasArray.GetCount();
+        if (!pConfig || n == 0) return;
+        std::vector<View> now(n);
+        for (unsigned i = 0; i < n; i++)
+          if (ChartCanvas *cc = g_canvasArray.Item(i))
+            now[i] = {cc->GetVP().clat, cc->GetVP().clon, cc->GetVPScale()};
+        const bool settled = now == seen;
+        seen = now;
+        if (saved.empty()) {
+          saved = now;  // as read at start-up
+          return;
+        }
+        if (!settled || now == saved) return;
+        saved = now;
+        pConfig->SaveCanvasConfigs();
+        pConfig->Flush();
+      });
+      view_timer->start(2000);
     }
   }
 }

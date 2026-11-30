@@ -1,0 +1,160 @@
+# Translations of the iOS layer's own texts (scripts/ios-po.py reads this into app/i18n/<lang>.po).
+# Columns: en, nl, es, fr, de, sv, it. An empty nl takes the Dutch written in the code.
+# Words as the iOS Settings app and OpenCPN's own catalogues use them; short, as on a plotter.
+%d charts		%d cartas	%d cartes	%d Karten	%d sjökort	%d carte
+1 chart		1 carta	1 carte	1 Karte	1 sjökort	1 carta
+AIS Display		Visualización AIS	Affichage AIS	AIS-Anzeige	AIS-visning	Visualizzazione AIS
+About and Repair		Información y reparación	Informations et réparation	Info und Reparatur	Om och reparera	Info e riparazione
+Add Folder		Añadir carpeta	Ajouter un dossier	Ordner hinzufügen	Lägg till mapp	Aggiungi cartella
+Alerts and Sounds		Alertas y sonidos	Alertes et sons	Warnungen und Töne	Varningar och ljud	Avvisi e suoni
+Automatically		Automáticamente	Automatiquement	Automatisch	Automatiskt	Automaticamente
+Available		Disponibles	Disponibles	Verfügbar	Tillgängliga	Disponibili
+Bar		Barra	Barre	Leiste	Fält	Barra
+Bars		Barras	Barres	Leisten	Fält	Barre
+Beep		Pitido	Bip	Piepton	Pip	Bip
+Both		Ambos	Les deux	Beide	Båda	Entrambi
+Built in		Integrado	Intégré	Integriert	Inbyggd	Integrato
+COG predictor (min)		Predictor COG (min)	Prédicteur COG (min)	COG-Vektor (min)	COG-vektor (min)	Predittore COG (min)
+Chart Buttons		Botones de la carta	Boutons de la carte	Kartentasten	Sjökortsknappar	Pulsanti carta
+Chart Panes		Paneles de carta	Panneaux de carte	Kartenbereiche	Sjökortsrutor	Riquadri carta
+Chart data		Datos de la carta	Données de la carte	Kartendaten	Sjökortsdata	Dati carta
+Chart display options		Opciones de visualización	Options d'affichage	Anzeigeoptionen	Visningsalternativ	Opzioni di visualizzazione
+Chart orientation		Orientación de la carta	Orientation de la carte	Kartenausrichtung	Sjökortets riktning	Orientamento carta
+Chart text size		Tamaño del texto	Taille du texte	Textgröße	Textstorlek	Dimensione testo
+Charts and Tides		Cartas y mareas	Cartes et marées	Karten und Gezeiten	Sjökort och tidvatten	Carte e maree
+Choose from Files		Elegir en Archivos	Choisir dans Fichiers	Aus Dateien wählen	Välj från Filer	Scegli da File
+Copied		Copiado	Copié	Kopiert	Kopierat	Copiato
+Course averaged over this time		Rumbo promediado en este tiempo	Cap moyenné sur cette durée	Kurs über diese Zeit gemittelt	Kurs medelvärde över denna tid	Rotta mediata su questo tempo
+Course over ground (COG)		Rumbo sobre el fondo (COG)	Route fond (COG)	Kurs über Grund (COG)	Kurs över grund (COG)	Rotta sul fondo (COG)
+Course-up damping		Amortiguación rumbo arriba	Amortissement cap en haut	Dämpfung Kurs oben	Dämpning kurs upp	Smorzamento rotta in alto
+Daily tracks		Tracks diarios	Traces journalières	Tägliche Tracks	Dagliga spår	Tracce giornaliere
+Dark		Oscuro	Sombre	Dunkel	Mörk	Scuro
+Depths		Profundidades	Profondeurs	Tiefen	Djup	Profondità
+Distance to destination		Distancia al destino	Distance à destination	Distanz zum Ziel	Avstånd till mål	Distanza dalla destinazione
+Download Charts		Descargar cartas	Télécharger des cartes	Karten herunterladen	Ladda ner sjökort	Scarica carte
+E		E	E	O	Ö	E
+ETA at destination		ETA en destino	ETA à destination	ETA am Ziel	ETA vid mål	ETA a destinazione
+Extended information		Información ampliada	Informations détaillées	Erweiterte Informationen	Utökad information	Informazioni estese
+Floating box		Recuadro flotante	Encadré flottant	Schwebendes Feld	Flytande ruta	Riquadro mobile
+Follow ship		Seguir barco	Suivre le bateau	Schiff folgen	Följ båten	Segui barca
+GPS status		Estado GPS	État GPS	GPS-Status	GPS-status	Stato GPS
+Group		Grupo	Groupe	Gruppe	Grupp	Gruppo
+Head		Proa	Cap	Bug	För	Prua
+Heading (HDG)		Rumbo (HDG)	Cap (HDG)	Steuerkurs (HDG)	Kurs (HDG)	Prua (HDG)
+Heading predictor (NM)		Predictor de rumbo (NM)	Prédicteur de cap (NM)	Kursvorhersage (NM)	Kursprediktor (NM)	Predittore di prua (NM)
+Hide after (seconds)		Ocultar tras (segundos)	Masquer après (secondes)	Ausblenden nach (Sekunden)	Dölj efter (sekunder)	Nascondi dopo (secondi)
+Inland ECDIS manual		Manual Inland ECDIS	Manuel Inland ECDIS	Inland-ECDIS-Handbuch	Inland ECDIS-manual	Manuale Inland ECDIS
+Lower: less detailed charts at the same zoom. Higher: more detail.		Menor: cartas menos detalladas con el mismo zoom. Mayor: más detalle.	Plus bas : cartes moins détaillées au même zoom. Plus haut : plus de détail.	Niedriger: weniger Details beim gleichen Zoom. Höher: mehr Details.	Lägre: mindre detaljerade sjökort vid samma zoom. Högre: mer detalj.	Più basso: carte meno dettagliate allo stesso zoom. Più alto: più dettagli.
+Magnetic		Magnético	Magnétique	Magnetisch	Magnetisk	Magnetico
+Manual		Manual	Manuel	Handbuch	Manual	Manuale
+More		Más	Plus	Mehr	Mer	Altro
+My Charts		Mis cartas	Mes cartes	Meine Karten	Mina sjökort	Le mie carte
+Next waypoint: distance and bearing		Siguiente waypoint: distancia y demora	Waypoint suivant : distance et relèvement	Nächster Wegpunkt: Distanz und Peilung	Nästa waypoint: avstånd och bäring	Prossimo waypoint: distanza e rilevamento
+No charts		Sin cartas	Aucune carte	Keine Karten	Inga sjökort	Nessuna carta
+No fix		Sin posición	Pas de position	Keine Position	Ingen position	Nessuna posizione
+North		Norte	Nord	Nord	Norr	Nord
+Notifications		Notificaciones	Notifications	Mitteilungen	Notiser	Notifiche
+Offset		Desplazamiento	Décalage	Versatz	Förskjutning	Scostamento
+On		Activados	Activés	Aktiv	På	Attivi
+Other		Otros	Autres	Andere	Övrigt	Altro
+Own Ship and AIS		Barco propio y AIS	Mon bateau et AIS	Eigenes Schiff und AIS	Egen båt och AIS	Propria barca e AIS
+Own file		Archivo propio	Fichier personnel	Eigene Datei	Egen fil	File proprio
+Phone		Teléfono	Téléphone	Telefon	Telefon	Telefono
+Raster Charts		Cartas ráster	Cartes raster	Rasterkarten	Rastersjökort	Carte raster
+Repair		Reparar	Réparer	Reparieren	Reparera	Ripara
+Revert Changes		Deshacer cambios	Annuler les changements	Änderungen zurücksetzen	Ångra ändringar	Annulla modifiche
+Routes and Marks		Rutas y marcas	Routes et marques	Routen und Marken	Rutter och märken	Rotte e segni
+Screen		Pantalla	Écran	Bildschirm	Skärm	Schermo
+Search		Buscar	Rechercher	Suchen	Sök	Cerca
+Ship's Bells		Campana de a bordo	Cloche du bord	Schiffsglocke	Skeppsklocka	Campana di bordo
+Ship's bell, one		Campana, un toque	Cloche, un coup	Glocke, ein Schlag	Klocka, ett slag	Campana, un rintocco
+Ship's bell, two		Campana, dos toques	Cloche, deux coups	Glocke, zwei Schläge	Klocka, två slag	Campana, due rintocchi
+Short beep		Pitido corto	Bip court	Kurzer Piepton	Kort pip	Bip breve
+Show toolbar		Mostrar barra	Afficher la barre	Leiste anzeigen	Visa verktygsfält	Mostra barra
+Size on the Chart		Tamaño en la carta	Taille sur la carte	Größe auf der Karte	Storlek på sjökortet	Dimensione sulla carta
+Sound		Sonido	Son	Ton	Ljud	Suono
+Speed over ground (SOG)		Velocidad sobre el fondo (SOG)	Vitesse fond (SOG)	Fahrt über Grund (SOG)	Fart över grund (SOG)	Velocità sul fondo (SOG)
+Starts at		Desde	À partir de	Ab	Från	Da
+Status bar fields		Campos de la barra de estado	Champs de la barre d'état	Felder der Statusleiste	Fält i statusfältet	Campi barra di stato
+Text		Texto	Texte	Text	Text	Testo
+Three beeps		Tres pitidos	Trois bips	Drei Pieptöne	Tre pip	Tre bip
+To destination		Al destino	Vers destination	Zum Ziel	Till mål	Alla destinazione
+Toolbar		Barra de herramientas	Barre d'outils	Werkzeugleiste	Verktygsfält	Barra strumenti
+Toolbar buttons		Botones de la barra	Boutons de la barre	Leistentasten	Knappar i verktygsfältet	Pulsanti della barra
+True		Verdadero	Vrai	Rechtweisend	Sann	Vero
+Update Charts		Actualizar cartas	Mettre à jour les cartes	Karten aktualisieren	Uppdatera sjökort	Aggiorna carte
+Version		Versión	Version	Version	Version	Versione
+W		O	O	W	V	O
+Zoom in		Acercar	Zoom avant	Vergrößern	Zooma in	Ingrandisci
+Zoom out		Alejar	Zoom arrière	Verkleinern	Zooma ut	Riduci
+No AIS targets		Sin blancos AIS	Aucune cible AIS	Keine AIS-Ziele	Inga AIS-mål	Nessun target AIS
+No MMSI properties		Sin propiedades MMSI	Aucune propriété MMSI	Keine MMSI-Eigenschaften	Inga MMSI-egenskaper	Nessuna proprietà MMSI
+No alarms		Sin alarmas	Aucune alarme	Keine Alarme	Inga larm	Nessun allarme
+No catalogues		Sin catálogos	Aucun catalogue	Keine Kataloge	Inga kataloger	Nessun catalogo
+Now		Ahora	Maintenant	Jetzt	Nu	Adesso
+Table		Tabla	Tableau	Tabelle	Tabell	Tabella
+Uses the GPS of this device.		Usa el GPS de este dispositivo.	Utilise le GPS de cet appareil.	Nutzt das GPS dieses Geräts.	Använder enhetens GPS.	Usa il GPS di questo dispositivo.
+iOS port		Port para iOS	Portage iOS	iOS-Portierung	iOS-port	Port per iOS
+# Plugins: names and short lines (plugin_rows_ios.cpp). Product names stay as they are.
+Alarms for anchor, course and more		Alarmas de fondeo, rumbo y más	Alarmes de mouillage, cap et plus	Alarme für Anker, Kurs und mehr	Larm för ankring, kurs med mera	Allarmi per ancora, rotta e altro
+Autopilot Route		Autopilot Route	Autopilot Route	Autopilot Route	Autopilot Route	Autopilot Route
+B&G and Simrad over NMEA 2000		B&G y Simrad por NMEA 2000	B&G et Simrad via NMEA 2000	B&G und Simrad über NMEA 2000	B&G och Simrad via NMEA 2000	B&G e Simrad via NMEA 2000
+Chart Downloader		Descarga de cartas	Téléchargement de cartes	Karten-Download	Sjökortshämtning	Download carte
+Charts from o-charts.org		Cartas de o-charts.org	Cartes de o-charts.org	Karten von o-charts.org	Sjökort från o-charts.org	Carte da o-charts.org
+Climatology		Climatología	Climatologie	Klimatologie	Klimatologi	Climatologia
+Dashboard		Instrumentos	Tableau de bord	Instrumente	Instrumentpanel	Strumenti
+Download charts		Descargar cartas	Télécharger des cartes	Karten herunterladen	Ladda ner sjökort	Scarica carte
+Follow a route with the autopilot		Seguir una ruta con el piloto	Suivre une route au pilote	Route mit dem Autopiloten fahren	Följ en rutt med autopiloten	Seguire una rotta con il pilota
+GRIB		GRIB	GRIB	GRIB	GRIB	GRIB
+Instruments on the chart		Instrumentos en la carta	Instruments sur la carte	Instrumente auf der Karte	Instrument på sjökortet	Strumenti sulla carta
+Magnetic variation		Variación magnética	Déclinaison magnétique	Missweisung	Missvisning	Declinazione magnetica
+Mayara		Mayara	Mayara	Mayara	Mayara	Mayara
+Monthly climate data		Datos climáticos mensuales	Données climatiques mensuelles	Monatliche Klimadaten	Klimatdata per månad	Dati climatici mensili
+Navico Autopilot		Piloto Navico	Pilote Navico	Navico-Autopilot	Navico-autopilot	Pilota Navico
+Open source autopilot		Piloto automático libre	Pilote automatique libre	Open-Source-Autopilot	Autopilot med öppen källkod	Pilota automatico open source
+Polar		Polar	Polar	Polar	Polar	Polar
+Polar diagrams		Diagramas polares	Diagrammes polaires	Polardiagramme	Polardiagram	Diagrammi polari
+Radar		Radar	Radar	Radar	Radar	Radar
+Radar from a mayara server		Radar desde un servidor mayara	Radar depuis un serveur mayara	Radar von einem mayara-Server	Radar från en mayara-server	Radar da un server mayara
+Radar on the chart		Radar en la carta	Radar sur la carte	Radar auf der Karte	Radar på sjökortet	Radar sulla carta
+Raymarine Autopilot		Piloto Raymarine	Pilote Raymarine	Raymarine-Autopilot	Raymarine-autopilot	Pilota Raymarine
+Record and play back voyage data		Grabar y reproducir datos de viaje	Enregistrer et rejouer les données	Reisedaten aufzeichnen und abspielen	Spela in och spela upp resdata	Registra e riproduci dati di viaggio
+Route by the weather		Ruta según el tiempo	Route selon la météo	Route nach dem Wetter	Rutt efter vädret	Rotta secondo il meteo
+Sailing performance and laylines		Rendimiento a vela y laylines	Performance à la voile et laylines	Segelleistung und Laylines	Segelprestanda och laylines	Prestazioni a vela e laylines
+Smartpilot and EVO		Smartpilot y EVO	Smartpilot et EVO	Smartpilot und EVO	Smartpilot och EVO	Smartpilot e EVO
+Tactics		Tactics	Tactics	Tactics	Tactics	Tactics
+VDR		VDR	VDR	VDR	VDR	VDR
+WMM		WMM	WMM	WMM	WMM	WMM
+Watchdog		Watchdog	Watchdog	Watchdog	Watchdog	Watchdog
+Weather Routing		Enrutamiento meteorológico	Routage météo	Wetterrouting	Väderrutt	Routing meteo
+Weather and GRIB files		Tiempo y archivos GRIB	Météo et fichiers GRIB	Wetter und GRIB-Dateien	Väder och GRIB-filer	Meteo e file GRIB
+o-charts		o-charts	o-charts	o-charts	o-charts	o-charts
+pypilot		pypilot	pypilot	pypilot	pypilot	pypilot
+Share		Compartir	Partager	Teilen	Dela	Condividi
+# Texts of the iOS layer written with _() that OpenCPN's catalogues lack (connections_ios.cpp, source_scan.cpp).
+All sources found are already configured.		Todas las fuentes encontradas ya están configuradas.	Toutes les sources trouvées sont déjà configurées.	Alle gefundenen Quellen sind bereits eingerichtet.	Alla hittade källor är redan inställda.	Tutte le sorgenti trovate sono già configurate.
+Back		Atrás	Retour	Zurück	Tillbaka	Indietro
+Filter sentences		Filtrar sentencias	Filtrer les phrases	Sätze filtern	Filtrera meningar	Filtra frasi
+Find sources		Buscar fuentes	Chercher des sources	Quellen suchen	Sök källor	Cerca sorgenti
+Find sources...		Buscar fuentes...	Chercher des sources...	Quellen suchen...	Sök källor...	Cerca sorgenti...
+For all connections		Para todas las conexiones	Pour toutes les connexions	Für alle Verbindungen	För alla anslutningar	Per tutte le connessioni
+Looking for Signal K servers...		Buscando servidores Signal K...	Recherche de serveurs Signal K...	Suche nach Signal-K-Servern...	Söker Signal K-servrar...	Ricerca di server Signal K...
+Looking for TCP servers...		Buscando servidores TCP...	Recherche de serveurs TCP...	Suche nach TCP-Servern...	Söker TCP-servrar...	Ricerca di server TCP...
+Looking for UDP data feeds...		Escuchando datos UDP...	Écoute des données UDP...	Suche nach UDP-Daten...	Lyssnar efter UDP-data...	Ascolto dei dati UDP...
+Looking for navigation data sources, this may take a while...		Buscando fuentes de navegación, puede tardar...	Recherche des sources de navigation, cela peut prendre un moment...	Suche nach Navigationsquellen, das kann etwas dauern...	Söker navigationskällor, det kan ta en stund...	Ricerca delle sorgenti di navigazione, può richiedere un po'...
+No data		Sin datos	Pas de données	Keine Daten	Ingen data	Nessun dato
+No navigation data sources found.		No se encontraron fuentes de navegación.	Aucune source de navigation trouvée.	Keine Navigationsquellen gefunden.	Inga navigationskällor hittades.	Nessuna sorgente di navigazione trovata.
+Only for a connection with output.		Solo para una conexión con salida.	Seulement pour une connexion en sortie.	Nur für eine Verbindung mit Ausgabe.	Endast för en anslutning med utdata.	Solo per una connessione con uscita.
+Output to GPS or autopilot		Salida a GPS o piloto	Sortie vers GPS ou pilote	Ausgabe an GPS oder Autopilot	Utdata till GPS eller autopilot	Uscita verso GPS o pilota
+Receiving		Recibiendo	Réception	Empfang	Tar emot	In ricezione
+Reorder		Reordenar	Réordonner	Neu ordnen	Ordna om	Riordina
+Select the sources to add (receive only):		Fuentes a añadir (solo recepción):	Sources à ajouter (réception seule) :	Hinzufügen, nur Empfang:	Lägg till, endast mottagning:	Sorgenti da aggiungere (solo ricezione):
+TCP port %d...		Puerto TCP %d...	Port TCP %d...	TCP-Port %d...	TCP-port %d...	Porta TCP %d...
+Unreachable		Inalcanzable	Injoignable	Nicht erreichbar	Onåbar	Irraggiungibile
+Update Catalog		Actualizar catálogo	Mettre à jour le catalogue	Katalog aktualisieren	Uppdatera katalog	Aggiorna catalogo
+No %s		Sin %s	Aucun élément : %s	Keine %s	Inga %s	Nessun elemento: %s
+Route from Here		Ruta desde aquí	Route depuis ici	Route ab hier	Rutt härifrån	Rotta da qui
+Toolbar button		Botón en la barra	Bouton dans la barre	Taste in der Leiste	Knapp i verktygsfältet	Pulsante nella barra
+Light	Licht	Claro	Clair	Hell	Ljus	Chiaro
+Always	Altijd	Siempre	Toujours	Immer	Alltid	Sempre
+%1 charts	%1 kaarten	%1 cartas	%1 cartes	%1 Karten	%1 sjökort	%1 carte

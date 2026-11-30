@@ -1,0 +1,67 @@
+From 047124ecbcdef2e8fdfefbbfb15109b097e2b654 Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 15:12:26 +0100
+Subject: [PATCH 42/45] tc_win: find each HW and LW within the two hours before
+ the turn
+
+The tide list noticed a turn between two hourly samples and then searched
+outward from the later sample with GetHightOrLowTide. With a double high
+water (Den Helder: HW 06:50, a small dip at 07:40, HW 09:15) the later
+sample already lay past the dip, so the search ran on to the second HW:
+the list showed 09:13 HW twice and missed the first one. The turn lies
+within the two hours before the sample, so take the highest or lowest
+value there, minute by minute. GetHightOrLowTide itself is unchanged; the
+chart's tide icons still use it. Affects all platforms.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+(cherry picked from commit 36bbffdc2968a9081b3fc94d1b610d499a79f0c1)
+---
+ gui/src/tc_win.cpp | 25 ++++++++++++++++++-------
+ 1 file changed, 18 insertions(+), 7 deletions(-)
+
+diff --git a/gui/src/tc_win.cpp b/gui/src/tc_win.cpp
+index 2f76046bc..535e92a57 100644
+--- a/gui/src/tc_win.cpp
++++ b/gui/src/tc_win.cpp
+@@ -579,8 +579,7 @@ void TCWin::PaintChart(wxDC &dc, const wxRect &chartRect) {
+     for (i = 0; i < 26; i++) {
+       int tt = tt_localtz + (i * FORWARD_ONE_HOUR_STEP);
+       ptcmgr->GetTideOrCurrent(tt, pIDX->IDX_rec_num, tcv[i], dir);
+-      tt_tcv[i] = tt;            // store the corresponding time_t value
+-      float tcvalue_i = tcv[i];  // unconverted value
++      tt_tcv[i] = tt;  // store the corresponding time_t value
+ 
+       // Convert tide values from station units to user's height units
+       Station_Data *pmsd = pIDX->pref_sta_data;
+@@ -602,11 +601,23 @@ void TCWin::PaintChart(wxDC &dc, const wxRect &chartRect) {
+ 
+       if (TIDE_PLOT == m_plot_type) {
+         if (!((tcv[i] > val) == wt) && (i > 0)) {  // if tide flow sense change
+-          float tcvalue;                           // look backward for HW or LW
+-          time_t tctime;
+-          ptcmgr->GetHightOrLowTide(tt, BACKWARD_TEN_MINUTES_STEP,
+-                                    BACKWARD_ONE_MINUTES_STEP, tcvalue_i, wt,
+-                                    pIDX->IDX_rec_num, tcvalue, tctime);
++          // The sense changed between the samples at tt - 2 h, tt - 1 h and
++          // tt, so the HW or LW lies within these two hours. Take the highest
++          // or lowest value there, minute by minute. A search outward from tt
++          // (GetHightOrLowTide) went past the turn when a second, smaller
++          // turn lay in between (double high water, e.g. Den Helder) and
++          // reported the next HW instead.
++          float tcvalue, d;
++          time_t tctime = tt - 2 * FORWARD_ONE_HOUR_STEP;
++          ptcmgr->GetTideOrCurrent(tctime, pIDX->IDX_rec_num, tcvalue, d);
++          for (time_t t1 = tctime + 60; t1 <= tt; t1 += 60) {
++            float v;
++            ptcmgr->GetTideOrCurrent(t1, pIDX->IDX_rec_num, v, d);
++            if (wt ? v > tcvalue : v < tcvalue) {
++              tcvalue = v;
++              tctime = t1;
++            }
++          }
+           if (tctime > tt_localtz) {  // Only show events visible in graphic
+                                       // presently shown
+             wxDateTime tcd;           // write date
+-- 
+2.54.0 (Apple Git-157)
+

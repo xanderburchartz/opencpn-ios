@@ -10,6 +10,7 @@
 
 #import <AVFoundation/AVFoundation.h>
 #import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
 
 #include <string>
 
@@ -145,3 +146,13 @@ class IosSound : public o_sound::Sound {
 @end
 
 o_sound::Sound* ocpnios_NewSound() { return new IosSound(); }
+
+// A short haptic tap, as iOS gives when a long press opens a context menu
+// (pinch_zoom.cpp). Nothing on a device without a Taptic Engine (iPad).
+void ocpnios_HapticTap() {
+  @autoreleasepool {
+    UIImpactFeedbackGenerator* g =
+        [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] autorelease];
+    [g impactOccurred];
+  }
+}

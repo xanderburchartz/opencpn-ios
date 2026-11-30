@@ -66,7 +66,7 @@ index 2a4218c..75eb5fa 100644
    wxSize size_min = size;
  
 diff --git a/src/MessageBox.cpp b/src/MessageBox.cpp
-index 748e427..4980368 100644
+index 748e427..89057e3 100644
 --- a/src/MessageBox.cpp
 +++ b/src/MessageBox.cpp
 @@ -91,7 +91,12 @@ bool MessageBox::Create(wxWindow *parent, radar_pi *pi) {
@@ -82,7 +82,64 @@ index 748e427..4980368 100644
    if (!wxDialog::Create(parent, wxID_ANY, caption, wxDefaultPosition, wxDefaultSize, wstyle)) {
      return false;
    }
-@@ -227,9 +232,19 @@ void MessageBox::OnMove(wxMoveEvent &event) { event.Skip(); }
+@@ -123,7 +128,13 @@ void MessageBox::CreateControls() {
+   wxString label;
+ 
+   m_message_sizer = new wxBoxSizer(wxVERTICAL);
++#ifdef __OCPN__IOS__
++  // iOS: the window is a sheet over the full width; the status and buttons fill it
++  // instead of a narrow column in the middle.
++  m_top_sizer->Add(m_message_sizer, 0, wxEXPAND | wxALL, 16);
++#else
+   m_top_sizer->Add(m_message_sizer, 0, wxALIGN_CENTER_HORIZONTAL | wxALL, BORDER);
++#endif
+ 
+   for (int i = 0; i < RADARS; i++) {
+     m_radar_box[i] = new wxStaticBox(this, wxID_ANY, wxT(""));
+@@ -155,6 +166,11 @@ void MessageBox::CreateControls() {
+   optionsSizer->Add(m_have_open_gl, 0, wxALL, BORDER);
+   m_have_open_gl->SetFont(m_pi->m_font);
+   m_have_open_gl->Disable();
++#ifdef __OCPN__IOS__
++  // iOS: OpenGL is always on, so this requirement is always met; a greyed-out
++  // switch only raised the question what to do with it.
++  m_message_sizer->Hide(optionsSizer);
++#endif
+ 
+   wxStaticBox *nmeaBox = new wxStaticBox(this, wxID_ANY, _("For radar overlay also required"));
+   nmeaBox->SetFont(m_pi->m_font);
+@@ -208,18 +224,30 @@ void MessageBox::CreateControls() {
+   // The <Choose Radar> button
+   m_choose_button = new wxButton(this, ID_MSG_CHOOSE, _("Select radar types"), wxDefaultPosition, wxDefaultSize, 0);
+   m_choose_button->SetFont(m_pi->m_font);
++#ifdef __OCPN__IOS__
++  m_message_sizer->Add(m_choose_button, 0, wxEXPAND | wxTOP, 8);
++#else
+   m_message_sizer->Add(m_choose_button, 0, wxALL, BORDER);
++#endif
+ 
+   // The <Hide Radar> button
+   m_hide_radar = new wxButton(this, ID_MSG_HIDE, _("&Hide Radar"), wxDefaultPosition, wxDefaultSize, 0);
+   m_hide_radar->SetFont(m_pi->m_font);
++#ifdef __OCPN__IOS__
++  m_message_sizer->Add(m_hide_radar, 0, wxEXPAND | wxTOP, 8);
++#else
+   m_message_sizer->Add(m_hide_radar, 0, wxALL, BORDER);
++#endif
+   m_message_sizer->Hide(m_hide_radar);
+ 
+   // The <Close> button
+   m_close_button = new wxButton(this, ID_MSG_CLOSE, _("&Close"), wxDefaultPosition, wxDefaultSize, 0);
+   m_close_button->SetFont(m_pi->m_font);
++#ifdef __OCPN__IOS__
++  m_message_sizer->Add(m_close_button, 0, wxEXPAND | wxTOP, 8);
++#else
+   m_message_sizer->Add(m_close_button, 0, wxALL, BORDER);
++#endif
+   m_message_sizer->Hide(m_close_button);
+ }
+ 
+@@ -227,9 +255,19 @@ void MessageBox::OnMove(wxMoveEvent &event) { event.Skip(); }
  
  void MessageBox::OnSize(wxSizeEvent &event) { event.Skip(); }
  
@@ -102,7 +159,7 @@ index 748e427..4980368 100644
    Hide();
  }
  
-@@ -277,6 +292,9 @@ bool MessageBox::UpdateMessage(bool force) {
+@@ -277,6 +315,9 @@ bool MessageBox::UpdateMessage(bool force) {
  
    if (force) {
      m_allow_auto_hide = false;
@@ -112,7 +169,7 @@ index 748e427..4980368 100644
    }
  
    for (size_t r = 0; r < M_SETTINGS.radar_count; r++) {
-@@ -297,6 +315,10 @@ bool MessageBox::UpdateMessage(bool force) {
+@@ -297,6 +338,10 @@ bool MessageBox::UpdateMessage(bool force) {
    if (!m_allow_auto_hide) {
      LOG_DIALOG(wxT("messagebox explicit wanted: SHOW_CLOSE"));
      new_message_state = SHOW_CLOSE;
@@ -123,7 +180,7 @@ index 748e427..4980368 100644
    } else if (IsModalDialogShown()) {
      LOG_DIALOG(wxT("messagebox modal dialog shown: HIDE"));
      new_message_state = HIDE;
-@@ -336,6 +358,15 @@ bool MessageBox::UpdateMessage(bool force) {
+@@ -336,6 +381,15 @@ bool MessageBox::UpdateMessage(bool force) {
      if (m_pi->m_radar[r]) {
        wxString info = m_pi->m_radar[r]->GetInfoStatus();
        m_radar_text[r]->SetLabel(info);
@@ -139,7 +196,7 @@ index 748e427..4980368 100644
        m_radar_text[r]->Show();
        m_radar_box[r]->SetLabel(m_pi->m_radar[r]->m_name);
        m_radar_box[r]->Show();
-@@ -403,7 +434,14 @@ bool MessageBox::UpdateMessage(bool force) {
+@@ -403,7 +457,14 @@ bool MessageBox::UpdateMessage(bool force) {
    m_message_sizer->Layout();
    m_top_sizer->Layout();
    Layout();
@@ -154,7 +211,7 @@ index 748e427..4980368 100644
  
    m_old_radar_seen = radarSeen;
    m_message_state = new_message_state;
-@@ -414,6 +452,9 @@ bool MessageBox::UpdateMessage(bool force) {
+@@ -414,6 +475,9 @@ bool MessageBox::UpdateMessage(bool force) {
  void MessageBox::OnMessageCloseButtonClick(wxCommandEvent &event) {
    m_allow_auto_hide = true;
    m_message_state = HIDE;
@@ -263,12 +320,28 @@ index 951d9c1..ae60c07 100644
    explain += wxString::Format(wxT(" %d bytes: "), size);
    for (i = 0; i < size; i++) {
 diff --git a/src/navico/NavicoReceive.cpp b/src/navico/NavicoReceive.cpp
-index 14f5901..57dc0e2 100644
+index 14f5901..f92df29 100644
 --- a/src/navico/NavicoReceive.cpp
 +++ b/src/navico/NavicoReceive.cpp
-@@ -520,7 +520,18 @@ SOCKET NavicoReceive::GetNewReportSocket() {
+@@ -515,12 +515,34 @@ SOCKET NavicoReceive::GetNewReportSocket() {
+ 
+     LOG_RECEIVE(wxT("%s listening on interface %s for reports from %s"), m_ri->m_name.c_str(), addr.c_str(), rep_addr.c_str());
+ 
++#ifdef __OCPN__IOS__
++    // iOS: no interface address and empty serial number on screen; until the radar
++    // answers, the short status.
++    SetInfoStatus(_("No radar"));
++#else
+     s << _("Scanning interface") << wxT(" ") << addr;
+     SetInfoStatus(s);
++#endif
    } else {
++#ifdef __OCPN__IOS__
++    // iOS: a short status on screen; the socket error is in the log (below).
++    s = _("No radar");
++#else
      s << error;
++#endif
      SetInfoStatus(s);
 +#ifdef __OCPN__IOS__
 +    // The receive loop retries this every select round for every network interface;
@@ -284,6 +357,46 @@ index 14f5901..57dc0e2 100644
 +#endif
    }
    return socket;
+ }
+@@ -541,7 +563,11 @@ SOCKET NavicoReceive::GetNewDataSocket() {
+ 
+     LOG_RECEIVE(wxT("%s listening for data on %s from %s"), m_ri->m_name.c_str(), addr.c_str(), rep_addr.c_str());
+   } else {
++#ifdef __OCPN__IOS__
++    SetInfoStatus(_("No radar"));  // iOS: short status; the error goes to the log
++#else
+     SetInfoStatus(error);
++#endif
+     wxLogError(wxT("Unable to listen to socket: %s"), error.c_str());
+   }
+   return socket;
+@@ -579,7 +605,11 @@ SOCKET NavicoReceive::GetNewInfoSocket() {
+ 
+     LOG_RECEIVE(wxT("%s listening for halo info on %s"), m_ri->m_name.c_str(), addr.c_str());
+   } else {
++#ifdef __OCPN__IOS__
++    SetInfoStatus(_("No radar"));  // iOS: short status; the error goes to the log
++#else
+     SetInfoStatus(error);
++#endif
+     wxLogError(wxT("%s Unable to listen for halo info: %s"), m_ri->m_name.c_str(), error.c_str());
+   }
+   return g_HaloInfoSocket;
+@@ -1475,9 +1505,15 @@ wxString NavicoReceive::GetInfoStatus() {
+     r << _("hours transmitted");
+   }
+ 
++#ifndef __OCPN__IOS__
+   if (m_radar_status == 0 && m_pi->m_navico_locator) {
+     m_pi->m_navico_locator->AppendErrors(r);
+   }
++#else
++  // iOS: the socket errors per network interface ("Cannot scan interface
++  // <simulator host address>: ...") are already in the log (wxLogError); on screen the short
++  // status ("No radar") is enough.
++#endif
+ 
+   return r;
  }
 diff --git a/src/radar_pi.cpp b/src/radar_pi.cpp
 index 7b7b0b6..ffc4c9f 100644

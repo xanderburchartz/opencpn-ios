@@ -1,0 +1,128 @@
+From a5968a07aebf1a33df42c2eab2897e35bdc95ebb Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 14:35:19 +0100
+Subject: [PATCH] dashboard_pi: on iOS, a dim boat in the wind instruments at
+ dusk and night
+
+The boat in the wind instruments is drawn in DASH1 with a DASH2 outline.
+In the night filter of the iOS layer both are as bright as the values, so
+at dusk and night the boat was a full red area under the needles.
+
+The colours now come from GetBoatColour(). On iOS at dusk and night it
+returns a dim area and a somewhat brighter outline, both well below the
+second needle, so both needles stand out above the boat. In daylight and
+on other platforms it returns DASH1 and DASH2 as before.
+
+The grey at a given distance from the background is shared with the
+needles in IosNightGrey().
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ plugins/dashboard_pi/src/dial.cpp       |  8 ++---
+ plugins/dashboard_pi/src/instrument.cpp | 41 ++++++++++++++++++++-----
+ plugins/dashboard_pi/src/instrument.h   |  3 ++
+ 3 files changed, 39 insertions(+), 13 deletions(-)
+
+diff --git a/plugins/dashboard_pi/src/dial.cpp b/plugins/dashboard_pi/src/dial.cpp
+index 0beae21e6..c6f73b329 100644
+--- a/plugins/dashboard_pi/src/dial.cpp
++++ b/plugins/dashboard_pi/src/dial.cpp
+@@ -590,12 +590,10 @@ void DrawCompassRose(wxGCDC* dc, int cx, int cy, int radius, int startangle,
+ 
+ void DrawBoat(wxGCDC* dc, int cx, int cy, int radius) {
+   // Now draw the boat
+-  wxColour cl;
+-  GetGlobalColor(_T("DASH2"), &cl);
+-  wxPen* pen = wxThePenList->FindOrCreatePen(cl, 1, wxPENSTYLE_SOLID);
++  wxPen* pen =
++      wxThePenList->FindOrCreatePen(GetBoatColour(true), 1, wxPENSTYLE_SOLID);
+   dc->SetPen(*pen);
+-  GetGlobalColor(_T("DASH1"), &cl);
+-  dc->SetBrush(cl);
++  dc->SetBrush(GetBoatColour(false));
+   wxPoint points[7];
+ 
+   /*
+diff --git a/plugins/dashboard_pi/src/instrument.cpp b/plugins/dashboard_pi/src/instrument.cpp
+index 09a6f5ab8..3ec931dc5 100644
+--- a/plugins/dashboard_pi/src/instrument.cpp
++++ b/plugins/dashboard_pi/src/instrument.cpp
+@@ -159,6 +159,22 @@ wxColour GetColourSchemeFont(wxColour co) {
+ }
+ 
+ #ifdef __OCPN__IOS__
++// A grey `distance` luminance levels from the background (DASHB), on the side
++// of `value`. The night filter of the iOS layer maps luminance by its distance
++// from DASHB: up to DASHL about as it is, from DASHL to the values stretched to
++// the full red.
++static wxColour IosNightGrey(const wxColour& value, int distance) {
++  auto lum = [](const wxColour& c) {
++    return (c.Red() * 77 + c.Green() * 150 + c.Blue() * 29) >> 8;
++  };
++  wxColour bg;
++  GetGlobalColor("DASHB", &bg);
++  const int b = lum(bg);
++  const int g =
++      std::clamp(lum(value) < b ? b - distance : b + distance, 0, 255);
++  return wxColour(g, g, g);
++}
++
+ // Dusk and night: the colour of the values, or for a second line a clear step
+ // below: a grey 39 luminance levels from the background (DASHB) on the side of
+ // the values. The night filter of the iOS layer stretches luminance between
+@@ -169,14 +185,7 @@ static wxColour IosNightLineColour(InstrumentProperties* properties,
+       GetColourSchemeFont(properties ? properties->m_DataFont.GetColour()
+                                      : g_pFontData->GetColour());
+   if (!second) return value;
+-  auto lum = [](const wxColour& c) {
+-    return (c.Red() * 77 + c.Green() * 150 + c.Blue() * 29) >> 8;
+-  };
+-  wxColour bg;
+-  GetGlobalColor("DASHB", &bg);
+-  const int b = lum(bg);
+-  const int g = std::clamp(lum(value) < b ? b - 39 : b + 39, 0, 255);
+-  return wxColour(g, g, g);
++  return IosNightGrey(value, 39);
+ }
+ #endif
+ 
+@@ -220,6 +229,22 @@ wxColour GetHistoryLineColour(InstrumentProperties* properties,
+   return fixed;
+ }
+ 
++wxColour GetBoatColour(bool outline) {
++#ifdef __OCPN__IOS__
++  // The boat in the wind instruments was drawn in DASH1, which the night filter
++  // makes as bright as the values: a full red area under the needles. At dusk
++  // and night a dim area with a somewhat brighter outline, both well below the
++  // second needle (distance 39).
++  if (aktuellColorScheme == PI_GLOBAL_COLOR_SCHEME_DUSK ||
++      aktuellColorScheme == PI_GLOBAL_COLOR_SCHEME_NIGHT)
++    return IosNightGrey(GetColourSchemeFont(g_pFontData->GetColour()),
++                        outline ? 28 : 12);
++#endif
++  wxColour cl;
++  GetGlobalColor(outline ? "DASH2" : "DASH1", &cl);
++  return cl;
++}
++
+ #ifdef __OCPN__IOS__
+ // iOS style for the instrument title: instead of a grey bar with italic text, a
+ // header like above an iOS list: upright semibold grey text with some padding
+diff --git a/plugins/dashboard_pi/src/instrument.h b/plugins/dashboard_pi/src/instrument.h
+index 7747d6a46..8ec48bafd 100644
+--- a/plugins/dashboard_pi/src/instrument.h
++++ b/plugins/dashboard_pi/src/instrument.h
+@@ -132,6 +132,9 @@ wxColour GetNeedleColour(InstrumentProperties *properties, bool second);
+  * iOS (the values' colour; a step lower for the `second` line). */
+ wxColour GetHistoryLineColour(InstrumentProperties *properties,
+                               const wxColour &fixed, bool second);
++/** Colour of the boat in the wind instruments: its outline (DASH2) or its area
++ * (DASH1); dimmed at dusk and night on iOS. */
++wxColour GetBoatColour(bool outline);
+ 
+ class InstrumentProperties {
+ public:
+-- 
+2.54.0 (Apple Git-157)
+

@@ -1,0 +1,27 @@
+From 651a05888c34450e413dd4f7c4fabd0750aa8ad4 Mon Sep 17 00:00:00 2001
+From: Hakan <momo@stupan.se>
+Date: Wed, 14 Oct 2026 12:35:42 +0200
+Subject: [PATCH 39/45] Adjust AIS decoder messID disturbing TTM. Closes #5487
+
+(cherry picked from commit fad3a47454ac58d9b49900a1dfbd080927790348)
+(cherry picked from commit d50407ce651509c28c46fc99cf90594c941e550c)
+---
+ model/src/ais_decoder.cpp | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/model/src/ais_decoder.cpp b/model/src/ais_decoder.cpp
+index d3d7c0cf3..697fa877c 100644
+--- a/model/src/ais_decoder.cpp
++++ b/model/src/ais_decoder.cpp
+@@ -3058,7 +3058,7 @@ AisError AisDecoder::DecodeN0183(const wxString &str) {
+     int origin_mmsi = 0;
+     int messID = strbit.GetInt(1, 6);
+     // No need for a message without a valid mess-ID
+-    if (messID < 1 || messID > 63) return AIS_GENERIC_ERROR;
++    if (messID < 0 || messID > 63) return AIS_GENERIC_ERROR;
+ 
+     int dac = strbit.GetInt(41, 10);
+     int fi = strbit.GetInt(51, 6);
+-- 
+2.54.0 (Apple Git-157)
+

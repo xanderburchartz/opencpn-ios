@@ -100,7 +100,19 @@ configure() {
 }
 
 build() {
-  cmake --build "$BLD" -- -k 0 "$@"
+  # De Mac wordt door meerdere sessies gedeeld (CLAUDE.md, "De Mac delen"): zoveel taken als er
+  # kernen vrij zijn (kernen min de load van de laatste minuut), tussen 4 en kernen min 2, en de
+  # laagste prioriteit. Een eigen -jN na "--" gaat voor; nice op nice blijft 19.
+  local cores load n a
+  cores=$(sysctl -n hw.ncpu 2>/dev/null || echo 8)
+  load=$(sysctl -n vm.loadavg 2>/dev/null | awk '{printf "%d", $2}' || echo 0)
+  n=$((cores - ${load:-0}))
+  [ "$n" -gt $((cores - 2)) ] && n=$((cores - 2))
+  [ "$n" -lt 4 ] && n=4
+  echo "bouwen met -j$n (kernen $cores, load ${load:-?})" >&2
+  local jobs=("-j$n")
+  for a in "$@"; do case "$a" in -j*) jobs=() ;; esac; done
+  nice -n 19 cmake --build "$BLD" -- -k 0 ${jobs[@]+"${jobs[@]}"} "$@"
 }
 
 case "$STEP" in

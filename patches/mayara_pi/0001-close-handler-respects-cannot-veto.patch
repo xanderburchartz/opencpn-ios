@@ -1,0 +1,22 @@
+mayara_pi: let a close that cannot be vetoed through
+
+The floating window frame vetoes every close to hide the window instead.
+wxWidgets asserts when Veto() is called on a close event that cannot be
+vetoed (for example a forced close at shutdown). Such a close now goes on
+to the default handler; a normal close still hides the window.
+
+diff --git a/src/mayara_pi.cpp b/src/mayara_pi.cpp
+index 15a7ac7..881fd79 100644
+--- a/src/mayara_pi.cpp
++++ b/src/mayara_pi.cpp
+@@ -3328,6 +3328,10 @@ void mayara_pi::RebuildWindows() {
+       // tick: AnyWindowShown() goes false the instant the last window closes,
+       // which would otherwise skip the periodic capture for this exact change.
+       frame->Bind(wxEVT_CLOSE_WINDOW, [this, win](wxCloseEvent& e) {
++        if (!e.CanVeto()) {
++          e.Skip();
++          return;
++        }
+         win->ShowWindow(false);
+         e.Veto();
+         CaptureWindowState();

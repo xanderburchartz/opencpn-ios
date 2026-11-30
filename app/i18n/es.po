@@ -1,0 +1,633 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: opencpn-ios\n"
+"PO-Revision-Date: 2026-11-29 00:00+0100\n"
+"Last-Translator: OpenCPN for iOS\n"
+"Language-Team: OpenCPN for iOS\n"
+"Language: es\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: plugin_list_ios.cpp
+msgid "%1 charts"
+msgstr "%1 cartas"
+
+#: options_ios.cpp
+msgid "%d charts"
+msgstr "%d cartas"
+
+#: options_ios.cpp, plugin_list_ios.cpp
+msgid "1 chart"
+msgstr "1 carta"
+
+#: options_ios.cpp
+msgid "AIS Display"
+msgstr "Visualización AIS"
+
+#: options_ios.cpp
+msgid "About and Repair"
+msgstr "Información y reparación"
+
+#: options_ios.cpp
+msgid "Add Folder"
+msgstr "Añadir carpeta"
+
+#: plugin_rows_ios.cpp
+msgid "Alarms for anchor, course and more"
+msgstr "Alarmas de fondeo, rumbo y más"
+
+#: options_ios.cpp
+msgid "Alerts and Sounds"
+msgstr "Alertas y sonidos"
+
+#: source_scan.cpp
+msgid "All sources found are already configured."
+msgstr "Todas las fuentes encontradas ya están configuradas."
+
+#: toolbar_ios.cpp
+msgid "Automatically"
+msgstr "Automáticamente"
+
+#: plugin_rows_ios.cpp
+msgid "Autopilot Route"
+msgstr "Autopilot Route"
+
+#: plugin_rows_ios.cpp
+msgid "Available"
+msgstr "Disponibles"
+
+#: plugin_rows_ios.cpp
+msgid "B&G and Simrad over NMEA 2000"
+msgstr "B&G y Simrad por NMEA 2000"
+
+#: connections_ios.cpp, dashboard_prefs_ios.cpp, options_ios.cpp
+msgid "Back"
+msgstr "Atrás"
+
+#: status_panel.cpp
+msgid "Bar"
+msgstr "Barra"
+
+#: toolbar_ios.cpp
+msgid "Bars"
+msgstr "Barras"
+
+#: file_picker.mm
+msgid "Beep"
+msgstr "Pitido"
+
+#: options_ios.cpp
+msgid "Both"
+msgstr "Ambos"
+
+#: options_ios.cpp
+msgid "Built in"
+msgstr "Integrado"
+
+#: options_ios.cpp
+msgid "COG predictor (min)"
+msgstr "Predictor COG (min)"
+
+#: options_ios.cpp
+msgid "Chart Buttons"
+msgstr "Botones de la carta"
+
+#: plugin_rows_ios.cpp
+msgid "Chart Downloader"
+msgstr "Descarga de cartas"
+
+#: options_ios.cpp
+msgid "Chart Panes"
+msgstr "Paneles de carta"
+
+#: options_ios.cpp
+msgid "Chart data"
+msgstr "Datos de la carta"
+
+#: map_controls_ios.cpp
+msgid "Chart display options"
+msgstr "Opciones de visualización"
+
+#: map_controls_ios.cpp
+msgid "Chart orientation"
+msgstr "Orientación de la carta"
+
+#: options_ios.cpp
+msgid "Chart text size"
+msgstr "Tamaño del texto"
+
+#: options_ios.cpp
+msgid "Charts and Tides"
+msgstr "Cartas y mareas"
+
+#: plugin_rows_ios.cpp
+msgid "Charts from o-charts.org"
+msgstr "Cartas de o-charts.org"
+
+#: file_picker.mm
+msgid "Choose from Files"
+msgstr "Elegir en Archivos"
+
+#: plugin_rows_ios.cpp
+msgid "Climatology"
+msgstr "Climatología"
+
+#: options_ios.cpp
+msgid "Copied"
+msgstr "Copiado"
+
+#: options_ios.cpp
+msgid "Course averaged over this time"
+msgstr "Rumbo promediado en este tiempo"
+
+#: status_panel.cpp
+msgid "Course over ground (COG)"
+msgstr "Rumbo sobre el fondo (COG)"
+
+#: options_ios.cpp
+msgid "Course-up damping"
+msgstr "Amortiguación rumbo arriba"
+
+#: options_ios.cpp
+msgid "Daily tracks"
+msgstr "Tracks diarios"
+
+#: toolbar_ios.cpp
+msgid "Dark"
+msgstr "Oscuro"
+
+#: plugin_rows_ios.cpp
+msgid "Dashboard"
+msgstr "Instrumentos"
+
+#: options_ios.cpp
+msgid "Depths"
+msgstr "Profundidades"
+
+#: status_panel.cpp
+msgid "Distance to destination"
+msgstr "Distancia al destino"
+
+#: chartdldr_ios.cpp, options_ios.cpp
+msgid "Download Charts"
+msgstr "Descargar cartas"
+
+#: plugin_rows_ios.cpp
+msgid "Download charts"
+msgstr "Descargar cartas"
+
+#: options_ios.cpp
+msgid "E"
+msgstr "E"
+
+#: status_panel.cpp
+msgid "ETA at destination"
+msgstr "ETA en destino"
+
+#: options_ios.cpp
+msgid "Extended information"
+msgstr "Información ampliada"
+
+#: connections_ios.cpp
+msgid "Filter sentences"
+msgstr "Filtrar sentencias"
+
+#: source_scan.cpp
+msgid "Find sources"
+msgstr "Buscar fuentes"
+
+#: connections_ios.cpp
+msgid "Find sources..."
+msgstr "Buscar fuentes..."
+
+#: status_panel.cpp
+msgid "Floating box"
+msgstr "Recuadro flotante"
+
+#: plugin_rows_ios.cpp
+msgid "Follow a route with the autopilot"
+msgstr "Seguir una ruta con el piloto"
+
+#: map_controls_ios.cpp
+msgid "Follow ship"
+msgstr "Seguir barco"
+
+#: connections_ios.cpp
+msgid "For all connections"
+msgstr "Para todas las conexiones"
+
+#: map_controls_ios.cpp
+msgid "GPS status"
+msgstr "Estado GPS"
+
+#: plugin_rows_ios.cpp
+msgid "GRIB"
+msgstr "GRIB"
+
+#: options_ios.cpp
+msgid "Group"
+msgstr "Grupo"
+
+#: map_controls_ios.cpp
+msgid "Head"
+msgstr "Proa"
+
+#: status_panel.cpp
+msgid "Heading (HDG)"
+msgstr "Rumbo (HDG)"
+
+#: options_ios.cpp
+msgid "Heading predictor (NM)"
+msgstr "Predictor de rumbo (NM)"
+
+#: options_ios.cpp
+msgid "Hide after (seconds)"
+msgstr "Ocultar tras (segundos)"
+
+#: options_ios.cpp
+msgid "Inland ECDIS manual"
+msgstr "Manual Inland ECDIS"
+
+#: plugin_rows_ios.cpp
+msgid "Instruments on the chart"
+msgstr "Instrumentos en la carta"
+
+#: source_scan.cpp
+msgid "Looking for Signal K servers..."
+msgstr "Buscando servidores Signal K..."
+
+#: source_scan.cpp
+msgid "Looking for TCP servers..."
+msgstr "Buscando servidores TCP..."
+
+#: source_scan.cpp
+msgid "Looking for UDP data feeds..."
+msgstr "Escuchando datos UDP..."
+
+#: source_scan.cpp
+msgid "Looking for navigation data sources, this may take a while..."
+msgstr "Buscando fuentes de navegación, puede tardar..."
+
+#: options_ios.cpp
+msgid "Lower: less detailed charts at the same zoom. Higher: more detail."
+msgstr "Menor: cartas menos detalladas con el mismo zoom. Mayor: más detalle."
+
+#: options_ios.cpp
+msgid "Magnetic"
+msgstr "Magnético"
+
+#: plugin_rows_ios.cpp
+msgid "Magnetic variation"
+msgstr "Variación magnética"
+
+#: plugin_rows_ios.cpp
+msgid "Manual"
+msgstr "Manual"
+
+#: plugin_rows_ios.cpp
+msgid "Mayara"
+msgstr "Mayara"
+
+#: plugin_rows_ios.cpp
+msgid "Monthly climate data"
+msgstr "Datos climáticos mensuales"
+
+#: route_manager_ios.cpp, toolbar_ios.cpp
+msgid "More"
+msgstr "Más"
+
+#: options_ios.cpp
+msgid "My Charts"
+msgstr "Mis cartas"
+
+#: plugin_rows_ios.cpp
+msgid "Navico Autopilot"
+msgstr "Piloto Navico"
+
+#: status_panel.cpp
+msgid "Next waypoint: distance and bearing"
+msgstr "Siguiente waypoint: distancia y demora"
+
+#: route_manager_ios.cpp
+msgid "No %s"
+msgstr "Sin %s"
+
+#: ais_list_ios.cpp
+msgid "No AIS targets"
+msgstr "Sin blancos AIS"
+
+#: options_ios.cpp
+msgid "No MMSI properties"
+msgstr "Sin propiedades MMSI"
+
+#: window_fit.cpp
+msgid "No alarms"
+msgstr "Sin alarmas"
+
+#: plugin_list_ios.cpp
+msgid "No catalogues"
+msgstr "Sin catálogos"
+
+#: options_ios.cpp
+msgid "No charts"
+msgstr "Sin cartas"
+
+#: connections_ios.cpp
+msgid "No data"
+msgstr "Sin datos"
+
+#: map_controls_ios.cpp
+msgid "No fix"
+msgstr "Sin posición"
+
+#: source_scan.cpp
+msgid "No navigation data sources found."
+msgstr "No se encontraron fuentes de navegación."
+
+#: map_controls_ios.cpp
+msgid "North"
+msgstr "Norte"
+
+#: map_controls_ios.cpp
+msgid "Notifications"
+msgstr "Notificaciones"
+
+#: wr_ios.cpp
+msgid "Now"
+msgstr "Ahora"
+
+#: options_ios.cpp
+msgid "Offset"
+msgstr "Desplazamiento"
+
+#: plugin_rows_ios.cpp
+msgid "On"
+msgstr "Activados"
+
+#: connections_ios.cpp
+msgid "Only for a connection with output."
+msgstr "Solo para una conexión con salida."
+
+#: plugin_rows_ios.cpp
+msgid "Open source autopilot"
+msgstr "Piloto automático libre"
+
+#: options_ios.cpp
+msgid "Other"
+msgstr "Otros"
+
+#: connections_ios.cpp
+msgid "Output to GPS or autopilot"
+msgstr "Salida a GPS o piloto"
+
+#: options_ios.cpp
+msgid "Own Ship and AIS"
+msgstr "Barco propio y AIS"
+
+#: options_ios.cpp
+msgid "Own file"
+msgstr "Archivo propio"
+
+#: file_picker.mm
+msgid "Phone"
+msgstr "Teléfono"
+
+#: plugin_rows_ios.cpp
+msgid "Polar"
+msgstr "Polar"
+
+#: plugin_rows_ios.cpp
+msgid "Polar diagrams"
+msgstr "Diagramas polares"
+
+#: plugin_rows_ios.cpp
+msgid "Radar"
+msgstr "Radar"
+
+#: plugin_rows_ios.cpp
+msgid "Radar from a mayara server"
+msgstr "Radar desde un servidor mayara"
+
+#: plugin_rows_ios.cpp
+msgid "Radar on the chart"
+msgstr "Radar en la carta"
+
+#: options_ios.cpp
+msgid "Raster Charts"
+msgstr "Cartas ráster"
+
+#: plugin_rows_ios.cpp
+msgid "Raymarine Autopilot"
+msgstr "Piloto Raymarine"
+
+#: connections_ios.cpp
+msgid "Receiving"
+msgstr "Recibiendo"
+
+#: plugin_rows_ios.cpp
+msgid "Record and play back voyage data"
+msgstr "Grabar y reproducir datos de viaje"
+
+#: connections_ios.cpp
+msgid "Reorder"
+msgstr "Reordenar"
+
+#: options_ios.cpp
+msgid "Repair"
+msgstr "Reparar"
+
+#: options_ios.cpp
+msgid "Revert Changes"
+msgstr "Deshacer cambios"
+
+#: plugin_rows_ios.cpp
+msgid "Route by the weather"
+msgstr "Ruta según el tiempo"
+
+#: context_menu_items.cpp
+msgid "Route from Here"
+msgstr "Ruta desde aquí"
+
+#: options_ios.cpp
+msgid "Routes and Marks"
+msgstr "Rutas y marcas"
+
+#: plugin_rows_ios.cpp
+msgid "Sailing performance and laylines"
+msgstr "Rendimiento a vela y laylines"
+
+#: options_ios.cpp
+msgid "Screen"
+msgstr "Pantalla"
+
+#: chartdldr_ios.cpp, options_ios.cpp, route_manager_ios.cpp
+msgid "Search"
+msgstr "Buscar"
+
+#: source_scan.cpp
+msgid "Select the sources to add (receive only):"
+msgstr "Fuentes a añadir (solo recepción):"
+
+#: route_manager_ios.cpp
+msgid "Share"
+msgstr "Compartir"
+
+#: options_ios.cpp
+msgid "Ship's Bells"
+msgstr "Campana de a bordo"
+
+#: file_picker.mm
+msgid "Ship's bell, one"
+msgstr "Campana, un toque"
+
+#: file_picker.mm
+msgid "Ship's bell, two"
+msgstr "Campana, dos toques"
+
+#: file_picker.mm
+msgid "Short beep"
+msgstr "Pitido corto"
+
+#: toolbar_ios.cpp
+msgid "Show toolbar"
+msgstr "Mostrar barra"
+
+#: options_ios.cpp
+msgid "Size on the Chart"
+msgstr "Tamaño en la carta"
+
+#: plugin_rows_ios.cpp
+msgid "Smartpilot and EVO"
+msgstr "Smartpilot y EVO"
+
+#: file_picker.mm, options_ios.cpp
+msgid "Sound"
+msgstr "Sonido"
+
+#: status_panel.cpp
+msgid "Speed over ground (SOG)"
+msgstr "Velocidad sobre el fondo (SOG)"
+
+#: options_ios.cpp
+msgid "Starts at"
+msgstr "Desde"
+
+#: status_panel.cpp
+msgid "Status bar fields"
+msgstr "Campos de la barra de estado"
+
+#: source_scan.cpp
+msgid "TCP port %d..."
+msgstr "Puerto TCP %d..."
+
+#: polar_ios.cpp
+msgid "Table"
+msgstr "Tabla"
+
+#: plugin_rows_ios.cpp
+msgid "Tactics"
+msgstr "Tactics"
+
+#: options_ios.cpp
+msgid "Text"
+msgstr "Texto"
+
+#: file_picker.mm
+msgid "Three beeps"
+msgstr "Tres pitidos"
+
+#: status_panel.cpp
+msgid "To destination"
+msgstr "Al destino"
+
+#: toolbar_ios.cpp
+msgid "Toolbar"
+msgstr "Barra de herramientas"
+
+#: plugin_list_ios.cpp
+msgid "Toolbar button"
+msgstr "Botón en la barra"
+
+#: toolbar_ios.cpp
+msgid "Toolbar buttons"
+msgstr "Botones de la barra"
+
+#: options_ios.cpp
+msgid "True"
+msgstr "Verdadero"
+
+#: connections_ios.cpp
+msgid "Unreachable"
+msgstr "Inalcanzable"
+
+#: chartdldr_ios.cpp
+msgid "Update Catalog"
+msgstr "Actualizar catálogo"
+
+#: options_ios.cpp
+msgid "Update Charts"
+msgstr "Actualizar cartas"
+
+#: connections_ios.cpp
+msgid "Uses the GPS of this device."
+msgstr "Usa el GPS de este dispositivo."
+
+#: plugin_rows_ios.cpp
+msgid "VDR"
+msgstr "VDR"
+
+#: options_ios.cpp, plugin_rows_ios.cpp
+msgid "Version"
+msgstr "Versión"
+
+#: options_ios.cpp
+msgid "W"
+msgstr "O"
+
+#: plugin_rows_ios.cpp
+msgid "WMM"
+msgstr "WMM"
+
+#: plugin_rows_ios.cpp
+msgid "Watchdog"
+msgstr "Watchdog"
+
+#: plugin_rows_ios.cpp
+msgid "Weather Routing"
+msgstr "Enrutamiento meteorológico"
+
+#: plugin_rows_ios.cpp
+msgid "Weather and GRIB files"
+msgstr "Tiempo y archivos GRIB"
+
+#: map_controls_ios.cpp
+msgid "Zoom in"
+msgstr "Acercar"
+
+#: map_controls_ios.cpp
+msgid "Zoom out"
+msgstr "Alejar"
+
+#: app_version.mm
+msgid "iOS port"
+msgstr "Port para iOS"
+
+#: plugin_rows_ios.cpp
+msgid "o-charts"
+msgstr "o-charts"
+
+#: plugin_rows_ios.cpp
+msgid "pypilot"
+msgstr "pypilot"
+
+#: toolbar_ios.cpp
+msgctxt "toolbar"
+msgid "Always"
+msgstr "Siempre"
+
+#: toolbar_ios.cpp
+msgctxt "toolbar"
+msgid "Light"
+msgstr "Claro"
+

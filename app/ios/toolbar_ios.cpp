@@ -29,6 +29,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPointer>
+#include <QEasingCurve>
 #include <QPropertyAnimation>
 #include <QTimer>
 #include <QToolButton>
@@ -38,6 +39,8 @@
 #include "model/config_vars.h"  // g_toolbarConfig, g_bPermanentMOBIcon
 #include "model/gui_vars.h"     // g_disable_main_toolbar
 #include "model/idents.h"       // ID_SETTINGS, ID_MOB, ...
+
+wxString ocpnios_SettingsWord();  // options_ios.cpp
 #include "chcanv.h"
 #include "navutil.h"  // pConfig
 #include "ocpn_frame.h"
@@ -45,13 +48,29 @@
 #include "model/plugin_loader.h"
 #include "toolbar.h"  // g_MainToolbar
 #include "viewport.h"  // global_color_scheme
+#include "color_scheme.h"  // ocpnios_UiLook, ocpnios_Accent
 
 #ifdef __OCPN__IOS__
 
+int ocpnios_BarStyle();  // below
+void ocpnios_GlassBehind(QWidget* w, int radius);  // glass_layer.mm
+bool ocpnios_HasGlass(QWidget* w);                 // glass_layer.mm
+void ocpnios_GlassRestyleAll();                    // glass_layer.mm
 QImage ocpnios_SymbolImage(const char* name, int pointSize);  // ios_look.mm
 void ocpnios_ShowActionSheet(QMenu* menu, QWidget* anchor, const QString& cancel);  // action_sheet.mm
 int ocpnios_OverlayInsetLeft(wxWindow* canvas, int top, int bottom);  // window_fit.cpp
 void ocpnios_ForgetPage(wxWindow* root);  // fit_width.cpp
+void ocpnios_ForgetSizer(wxWindow* host, wxSizer* root);  // fit_width.cpp
+
+void ocpnios_HudUntilWindow();  // window_fit.cpp
+// The button a window opens from (window_fit.cpp: a small one is a popover there).
+void ocpnios_SetPopoverAnchor(QWidget* button);
+void ocpnios_HudIfNoWindow();   // window_fit.cpp
+
+QRect ocpnios_OverlayArea(QWidget* mw, const QRect& area);  // window_fit.cpp
+wxString ocpnios_Tr(const char* en, const char* nl);  // ios_tr.cpp
+
+wxString ocpnios_TrC(const char* ctx, const char* en, const char* nl);  // ios_tr.cpp
 
 namespace {
 
@@ -64,11 +83,7 @@ struct HideCoreToolbar {
 
 const char* const kPath = "/Settings/iOS";
 
-wxString Tr(const char* en, const char* nl) {
-  const wxLocale* l = wxGetLocale();
-  if (l && l->GetCanonicalName().StartsWith("nl")) return wxString::FromUTF8(nl);
-  return wxString::FromUTF8(en);
-}
+wxString Tr(const char* en, const char* nl) { return ocpnios_Tr(en, nl); }
 QString Q(const wxString& s) { return QString::fromUtf8(s.utf8_str().data()); }
 
 // ---- settings ------------------------------------------------------------------
@@ -80,10 +95,48 @@ std::set<wxString> s_hidden;  // keys of plugin buttons switched off
 #define s_autoHide g_bAutoHideToolbar
 wxCheckBox* s_autoHideCB = nullptr;  // "Hide toolbar after" in Options > User Interface
 int AutoHideMs() { return std::max(1, g_nAutoHideToolbar) * 1000; }
+int s_menuHold = 0;  // context menus open (ocpnios_ToolbarMenuHold)
 bool s_loaded = false;
+bool s_startOut = false;  // toolbar away at the start (LoadSettings)
+bool s_hintTab = false;   // first start of a new installation: move the tab once
+bool s_tabMoving = false;  // the hint is running: Place leaves the tab alone
+void SaveOut(bool out);
+
+}  // namespace
+
+// A new installation: no iOS toolbar settings yet when the app first asked. Kept for the
+// whole run, as the first start writes those settings (here and in overlay_slide.cpp:
+// every bar starts put away, Xander 30 Nov 2026: "alles standaard bij een nieuwe
+// installatie ... weggeklapt").
+bool ocpnios_FreshInstall() {
+  static int fresh = -1;
+  if (fresh < 0 && pConfig) {
+    const wxString old = pConfig->GetPath();
+    pConfig->SetPath(kPath);
+    fresh = pConfig->HasEntry("ToolbarDefaults") ? 0 : 1;
+    if (fresh == 1) {
+      // Every bar on the chart away from the first run, each to its own side (status box
+      // left, the others right), also a bar that first shows later (the route box with
+      // the first active route; review of 13.1, wegklappen B1). overlay_slide.cpp reads
+      // these.
+      for (const char* k : {"CompassBox", "ZoomBar", "StatusBox", "RouteBox"}) {
+        const wxString key(k);
+        if (pConfig->HasEntry(key + "Out")) continue;
+        pConfig->Write(key + "Out", 1L);
+        pConfig->Write(key + "Edge", key == "StatusBox" ? 0L : 1L);  // left 0, right 1
+      }
+      pConfig->Flush();
+    }
+    pConfig->SetPath(old);
+  }
+  return fresh == 1;
+}
+
+namespace {
 
 void LoadSettings() {
   if (s_loaded || !pConfig) return;
+  ocpnios_FreshInstall();  // before anything below writes the settings
   s_loaded = true;
   const wxString old = pConfig->GetPath();
   pConfig->SetPath(kPath);
@@ -91,6 +144,35 @@ void LoadSettings() {
   pConfig->Read("ToolbarHiddenTools", &hidden);
   for (const wxString& k : wxSplit(hidden, '|'))
     if (!k.empty()) s_hidden.insert(k);
+  // Toolbar away or shown at the start: the last state the user left it in. A new
+  // installation (no iOS toolbar settings yet) starts with it away and the tab showing,
+  // so a new user sees at once that it slides (Xander, 27 Nov 2026). An installation
+  // from before this keeps the toolbar shown.
+  long out = -1;
+  pConfig->Read("ToolbarOut", &out, -1L);
+  if (out < 0) {
+    const bool fresh = ocpnios_FreshInstall();
+    out = fresh ? 1 : 0;
+    s_hintTab = fresh;
+    pConfig->Write("ToolbarOut", out);
+    pConfig->Flush();
+  }
+  s_startOut = out == 1;
+  pConfig->SetPath(old);
+}
+
+// The state the user left the toolbar in (a swipe away, a tap on the tab); auto-hide
+// does not count.
+void SaveOut(bool out) {
+  if (!pConfig) return;
+  const wxString old = pConfig->GetPath();
+  pConfig->SetPath(kPath);
+  long cur = -1;
+  pConfig->Read("ToolbarOut", &cur, -1L);
+  if (cur != (out ? 1 : 0)) {
+    pConfig->Write("ToolbarOut", out ? 1L : 0L);
+    pConfig->Flush();
+  }
   pConfig->SetPath(old);
 }
 
@@ -119,6 +201,7 @@ struct Tool {
   bool toggle = false;
   bool on = false;
   bool plugin = false;
+  wxString owner;     // plugin: its common name (Options > Plugins)
 };
 
 ocpnToolBarSimple* CoreToolbar() {
@@ -141,6 +224,8 @@ std::vector<Tool> CoreTools(bool includeHidden) {
     Tool tool;
     tool.id = t->GetId();
     tool.label = Q(tb->GetToolShortHelp(tool.id));
+    // iOS says Settings (options_ios.cpp, ronde 9).
+    if (tool.id == ID_SETTINGS) tool.label = Q(ocpnios_SettingsWord());
     tool.toggle = t->CanBeToggled();
     tool.on = tool.toggle && tb->GetToolState(tool.id);
     // OpenCPN's own icon, recognisable for its users (Xander, 26 nov 2026: "de
@@ -161,6 +246,7 @@ std::vector<Tool> CoreTools(bool includeHidden) {
         if (q->m_pplugin == p->m_pplugin) index++;
       }
       const wxString name = p->m_pplugin->GetCommonName();
+      tool.owner = name;
       // Key from the plugin's file name: the common name is translated
       // (Dashboard is "Instrumentenpaneel" in Dutch).
       wxString file = name;
@@ -174,11 +260,15 @@ std::vector<Tool> CoreTools(bool includeHidden) {
           p->bitmap_day->GetHandle())
         tool.image = p->bitmap_day->GetHandle()->toImage();
     }
-    if (!includeHidden && tool.plugin && s_hidden.count(tool.key)) continue;
+    if (!includeHidden && tool.plugin &&
+        (s_hidden.count(tool.key) || s_hidden.count("owner:" + tool.owner)))
+      continue;
     out.push_back(tool);
   }
   return out;
 }
+
+void AnchorTool(int id);  // below
 
 // Same steps as a tap on OpenCPN's toolbar (ocpnToolBarSimple::OnMouseEvent).
 void Activate(int id) {
@@ -190,6 +280,9 @@ void Activate(int id) {
     for (unsigned i = 0; i < a.GetCount(); i++)
       if (a[i]->id == id) plugin = dynamic_cast<opencpn_plugin_113*>(a[i]->m_pplugin);
   }
+  // A plugin's window may become a popover at its button; the app's own tools (zoom,
+  // settings, route) set no anchor (review 2 of the popovers, K3).
+  if (plugin) AnchorTool(id);
   if (plugin) plugin->OnToolbarToolDownCallback(id);
   wxCommandEvent ev(wxEVT_COMMAND_TOOL_CLICKED, id);
   wxToolBarToolBase* t = tb->FindById(id);
@@ -208,14 +301,26 @@ void Activate(int id) {
 struct Look {
   QColor bar, icon, on, mob;
 };
+int s_barStyle = -1;  // 0 dark bars (default), 1 light; /Settings/iOS/BarStyle
+// Light keeps the dark grey bar: OpenCPN's toolbar icons are drawn for a dark
+// background. Dark mode: iOS's dark material, a shade deeper.
 Look CurrentLook() {
-  switch (global_color_scheme) {
-    case GLOBAL_COLOR_SCHEME_NIGHT:
+  switch (ocpnios_UiLook()) {
+    case kUiNight:
       return {QColor(0, 0, 0, 230), QColor(150, 60, 60), QColor(60, 20, 20), QColor(150, 60, 60)};
-    case GLOBAL_COLOR_SCHEME_DUSK:
-      return {QColor(28, 28, 30, 230), QColor(200, 200, 204), QColor(80, 80, 86),
+    case kUiDusk:
+      // Dusk as night, a little brighter: only red (design review 28 Nov 2026).
+      return {QColor(20, 12, 12, 230), QColor(208, 96, 96), QColor(80, 30, 30),
+              QColor(208, 96, 96)};
+    case kUiDark:
+      return {QColor(22, 22, 24, 235), QColor(255, 255, 255), QColor(72, 72, 74),
               QColor(255, 69, 58)};
     default:
+      // Light bars (Settings > Display > Toolbar) only in the light look; in dark mode,
+      // dusk and night they stay dark so light and dark do not clash.
+      if (ocpnios_BarStyle() == 1)
+        return {QColor(255, 255, 255, 235), QColor(0, 0, 0), QColor(209, 209, 214),
+                QColor(255, 59, 48)};
       return {QColor(40, 40, 42, 225), QColor(255, 255, 255), QColor(110, 110, 116),
               QColor(255, 69, 58)};
   }
@@ -269,6 +374,41 @@ QIcon MakeIcon(const Tool& t, const QColor& c) {
     const int px = std::lround(kIcon * dpr);
     QImage img = WithoutStyleSquare(t.image).scaled(px, px, Qt::KeepAspectRatio,
                                                     Qt::SmoothTransformation);
+    // The grey of OpenCPN's icons in the colour of the other bars' symbols (`c`: white on
+    // a dark bar, black on a light one, the dimmed colours at dusk and night), as bright
+    // as the zoom bar and the compass box (Xander, 28 Nov 2026: the toolbar was greyer).
+    // The brightest grey becomes the full colour, the rest in proportion; coloured parts
+    // (a plugin's logo, the red MOB) stay, dimmed at dusk and night.
+    const int look = ocpnios_UiLook();
+    img = img.convertToFormat(QImage::Format_ARGB32);
+    auto isGrey = [](QRgb v) {
+      const int hi = std::max({qRed(v), qGreen(v), qBlue(v)});
+      const int lo = std::min({qRed(v), qGreen(v), qBlue(v)});
+      return hi - lo <= 48;
+    };
+    int top = 1;
+    for (int y = 0; y < img.height(); y++) {
+      const QRgb* row = reinterpret_cast<const QRgb*>(img.constScanLine(y));
+      for (int x = 0; x < img.width(); x++)
+        if (qAlpha(row[x]) > 128 && isGrey(row[x])) top = std::max(top, qGray(row[x]));
+    }
+    for (int y = 0; y < img.height(); y++) {
+      QRgb* row = reinterpret_cast<QRgb*>(img.scanLine(y));
+      for (int x = 0; x < img.width(); x++) {
+        const QRgb v = row[x];
+        if (qAlpha(v) == 0) continue;
+        if (isGrey(v)) {
+          const int a = std::min(255, qAlpha(v) * std::min(255, qGray(v) * 255 / top) / 255);
+          row[x] = qRgba(c.red(), c.green(), c.blue(), a);
+        } else if (look == kUiDusk) {
+          const int l = qGray(v);  // brightness as red, as at night but brighter
+          row[x] = qRgba(l * 208 / 255, l * 96 / 255, l * 96 / 255, qAlpha(v));
+        } else if (look == kUiNight) {
+          const int l = qGray(v);  // brightness as dimmed red, like the other night symbols
+          row[x] = qRgba(l * 150 / 255, l * 60 / 255, l * 60 / 255, qAlpha(v));
+        }
+      }
+    }
     img.setDevicePixelRatio(dpr);
     return QIcon(QPixmap::fromImage(img));
   }
@@ -295,6 +435,12 @@ class IosToolbar : public QWidget {
     setAttribute(Qt::WA_NoMousePropagation);
     m_hideTimer.setSingleShot(true);
     QObject::connect(&m_hideTimer, &QTimer::timeout, this, [this]() {
+      // Not while a context menu is open: the tap that closes it does not reach the chart,
+      // and the toolbar stayed away (28 Nov 2026). Again when the menu has gone.
+      if (s_menuHold > 0) {
+        m_hideTimer.start(AutoHideMs());
+        return;
+      }
       SlideOut();
       m_autoOut = true;
     });
@@ -306,6 +452,7 @@ class IosToolbar : public QWidget {
   void SlideOut();
   void SlideIn();
   bool IsOut() const { return m_out; }
+  bool AutoOut() const { return m_autoOut; }
   void Touched() {
     if (s_autoHide) {
       m_hideTimer.start(AutoHideMs());
@@ -323,6 +470,7 @@ class IosToolbar : public QWidget {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     p.setPen(Qt::NoPen);
+    if (ocpnios_HasGlass(this)) return;  // the glass below is the background
     p.setBrush(m_look.bar);
     p.drawRoundedRect(rect(), 12, 12);
   }
@@ -333,8 +481,16 @@ class IosToolbar : public QWidget {
     if (std::abs(m_wheelX) > 40) {
       m_wheelX = 0;
       SlideOut();
+      SaveOut(true);
     }
     ev->accept();
+  }
+
+ public:
+  // At the start: away without the slide.
+  void SetOutNow() {
+    m_out = true;
+    m_autoOut = false;
   }
 
  private:
@@ -410,7 +566,7 @@ class Handle : public QToolButton {
 void IosToolbar::Sync(const QRect& area) {
   LoadSettings();
   std::vector<Tool> tools = CoreTools(false);
-  QString sig = QString::number((int)global_color_scheme) + "|" +
+  QString sig = QString::number(ocpnios_UiLook() * 10 + ocpnios_BarStyle()) + "|" +
                 QString::number(area.height()) + "|";
   for (const Tool& t : tools)
     sig += QString::number(t.id) + ":" + QString::number(t.imageKey) + ",";
@@ -461,13 +617,16 @@ void IosToolbar::Sync(const QRect& area) {
       const int id = t.id;
       QObject::connect(b, &QToolButton::clicked, this, [this, id]() {
         Touched();
+        ocpnios_HudUntilWindow();  // a window may take a moment to appear (window_fit.cpp)
         Activate(id);
+        ocpnios_HudIfNoWindow();
       });
     }
     if (!rest.empty()) {
       Tool m;
       m.symbol = "ellipsis.circle";
       QToolButton* b = addButton(MakeIcon(m, m_look.icon), Q(Tr("More", "Meer")));
+      b->setProperty("ocpnios_more", true);
       QObject::connect(b, &QToolButton::clicked, this, [this, rest, b]() {
         Touched();
         auto* menu = new QMenu(b);
@@ -483,7 +642,7 @@ void IosToolbar::Sync(const QRect& area) {
       });
     }
     if (mob) {
-      QToolButton* b = addButton(MakeIcon(*mob, m_look.mob), mob->label);
+      QToolButton* b = addButton(MakeIcon(*mob, mob->image.isNull() ? m_look.mob : m_look.icon), mob->label);
       QObject::connect(b, &QToolButton::clicked, this, [this]() {
         Touched();
         Activate(ID_MOB);
@@ -528,7 +687,7 @@ void IosToolbar::Place(const QRect& area) {
     move(m_out ? area.left() - sz.width() - 4 : left, top);
   }
   m_area = area;
-  if (handle) {
+  if (handle && !s_tabMoving) {
     // Never hidden, only moved off screen while the toolbar is shown: a hidden tab that
     // had just been tapped kept the next tap near it (on the Options button) and the tap
     // was lost (simulator, 26 Nov 2026).
@@ -561,6 +720,7 @@ void IosToolbar::SlideIn() {
   m_out = false;
   m_autoOut = false;
   if (handle) handle->move(-1000, handle->y());
+  SaveOut(false);
   auto* a = new QPropertyAnimation(this, "pos", this);
   a->setDuration(220);
   a->setEndValue(QPoint(m_area.left() + m_inset, pos().y()));
@@ -597,6 +757,7 @@ bool IosToolbar::eventFilter(QObject* obj, QEvent* ev) {
       QCoreApplication::sendEvent(obj, &rel);
       if (auto* b = qobject_cast<QAbstractButton*>(obj)) b->setDown(false);
       SlideOut();
+      SaveOut(true);
       return true;
     }
   }
@@ -604,6 +765,20 @@ bool IosToolbar::eventFilter(QObject* obj, QEvent* ev) {
 }
 
 QPointer<IosToolbar> s_bar;
+
+// The tool's button, or "More" when the tool is in its menu: a window the tool opens is
+// anchored there (a popover on an iPad points at it). Also for the test hook, which
+// activates a tool without a tap.
+void AnchorTool(int id) {
+  if (!s_bar) return;
+  QWidget* at = nullptr;
+  for (QToolButton* b : s_bar->findChildren<QToolButton*>()) {
+    if (!b->isVisible()) continue;
+    if (b->property("ocpnios_toolid").toInt() == id) at = b;
+    else if (!at && b->property("ocpnios_more").toBool()) at = b;
+  }
+  if (at) ocpnios_SetPopoverAnchor(at);
+}
 QTimer* s_timer = nullptr;
 
 QMainWindow* MainWindow() {
@@ -666,6 +841,7 @@ void ApplyDefaultsOnce() {
   if (checked || !pConfig || !g_MainToolbar || !g_MainToolbar->m_FloatingToolbarConfigMenu)
     return;
   checked = true;
+  ocpnios_FreshInstall();  // asked before ToolbarDefaults is written
   const wxString old = pConfig->GetPath();
   pConfig->SetPath(kPath);
   long done = 0;
@@ -707,13 +883,36 @@ void Tick() {
   }
   if (!s_bar) {
     s_bar = new IosToolbar(mw);
+    ocpnios_GlassBehind(s_bar, 12);  // glass_layer.mm
     s_bar->handle = new Handle(mw, s_bar);
     s_bar->handle->move(-1000, 0);
     qApp->installEventFilter(new ChartTap(qApp));
-    s_bar->Touched();
+    if (s_startOut) s_bar->SetOutNow();
+    else s_bar->Touched();
   }
   QWidget* central = mw->centralWidget();
-  s_bar->Sync(central ? central->geometry() : mw->rect());
+  s_bar->Sync(ocpnios_OverlayArea(mw, central ? central->geometry() : mw->rect()));
+  // First start of a new installation: once no window is in front of the chart (licence,
+  // safe start), the tab moves out and back once, so it is seen (no text).
+  if (s_hintTab && s_bar->IsOut() && s_bar->handle && !qApp->activeModalWidget() &&
+      mw->isActiveWindow()) {
+    static int calm = 0;
+    if (++calm < 3) return;  // ~1 s after the chart is free
+    s_hintTab = false;
+    QToolButton* h = s_bar->handle;
+    const QPoint p = h->pos();
+    s_tabMoving = true;
+    auto* a = new QPropertyAnimation(h, "pos", h);
+    a->setDuration(900);
+    a->setStartValue(p);
+    a->setKeyValueAt(0.25, p + QPoint(18, 0));
+    a->setKeyValueAt(0.5, p);
+    a->setKeyValueAt(0.75, p + QPoint(10, 0));
+    a->setEndValue(p);
+    a->setEasingCurve(QEasingCurve::InOutQuad);
+    QObject::connect(a, &QAbstractAnimation::finished, qApp, []() { s_tabMoving = false; });
+    a->start(QAbstractAnimation::DeleteWhenStopped);
+  }
 }
 
 }  // namespace
@@ -731,11 +930,41 @@ void ocpnios_ToolbarInit() {
   Tick();
 }
 
+// The toolbar's tab while the toolbar is away (global coordinates), else empty: the tabs
+// of the other bars keep clear of it (overlay_slide.cpp).
+QRect ocpnios_ToolbarTabRect() {
+  if (!s_bar || !s_bar->handle || !s_bar->handle->isVisible()) return QRect();
+  return QRect(s_bar->handle->mapToGlobal(QPoint(0, 0)), s_bar->handle->size());
+}
+
 // Where the toolbar is on the screen (global points), empty when hidden; for placing a
 // floating panel next to it (window_fit.cpp).
 QRect ocpnios_ToolbarRect() {
   if (!s_bar || !s_bar->isVisible() || s_bar->IsOut()) return QRect();
   return QRect(s_bar->mapToGlobal(QPoint(0, 0)), s_bar->size());
+}
+
+// Own tests only (test_screen_ios.cpp, env OCPNIOS_TEST_SCREEN): press a toolbar button
+// as a tap does. "id:<n>" is OpenCPN's tool id (ID_SETTINGS ...); otherwise the start of a
+// plugin's file name ("weather_routing_pi", "climatology_pi"), its first button.
+bool ocpnios_TestToolbar(const wxString& what) {
+  if (what.StartsWith("id:")) {
+    long id = 0;
+    if (!what.Mid(3).ToLong(&id)) return false;
+    Activate((int)id);
+    return true;
+  }
+  for (const Tool& t : CoreTools(true))
+    if (t.plugin) {
+      wxString file = t.key.BeforeFirst('#');
+      file = file.AfterLast('/').BeforeFirst('.');
+      if (file.StartsWith("lib")) file = file.Mid(3);
+      if (file.StartsWith(what) && t.key.EndsWith("#0")) {
+        Activate(t.id);
+        return true;
+      }
+    }
+  return false;
 }
 
 // Place the toolbar again right away (after rotating, map_controls_ios.cpp).
@@ -747,86 +976,125 @@ void ocpnios_ToolbarRelayout() {
 
 wxString ocpnios_ToolbarPageTitle() { return Tr("Toolbar", "Werkbalk"); }
 
+// Settings > Screen is one page (Xander, 28 Nov 2026): the toolbar is a section of it
+// (options_ios.cpp, IosScreenForm). These build its rows on that page; the card of
+// buttons is made again each time Screen opens, since Settings is built during startup,
+// before OpenCPN's toolbar and the plugin buttons exist.
 namespace {
-wxScrolledWindow* s_page = nullptr;
-void BuildToolbarPageContents(wxScrolledWindow* page);
+wxWindow* s_host = nullptr;          // the Screen page
+wxBoxSizer* s_buttonsHolder = nullptr;  // holds the card of buttons
+void BuildButtonsCard(wxWindow* page, wxSizer* into);
 }  // namespace
 
-void ocpnios_BuildToolbarPage(wxScrolledWindow* page) {
-  s_page = page;
-  page->Bind(wxEVT_DESTROY, [page](wxWindowDestroyEvent& e) {
-    e.Skip();
-    if (e.GetEventObject() == page) s_page = nullptr;
-  });
-  BuildToolbarPageContents(page);
-}
-
-// Options is built during startup, before OpenCPN's toolbar and the plugin buttons
-// exist; fill the page again each time it is opened (options_ios.cpp).
-void ocpnios_RefreshToolbarPage(wxWindow* shownPage) {
-  if (!s_page || !shownPage) return;
-  bool inside = false;
-  for (wxWindow* w = s_page; w; w = w->GetParent())
-    if (w == shownPage) inside = true;
-  if (!inside) return;
-  ocpnios_ForgetPage(s_page);  // fit_width.cpp: card painters point into the page
-  s_page->DestroyChildren();
-  s_page->SetSizer(nullptr);
-  BuildToolbarPageContents(s_page);
-  s_page->Layout();
-  s_page->FitInside();
-}
-
-namespace {
-void BuildToolbarPageContents(wxScrolledWindow* page) {
+// "Show toolbar: Always | Automatically" (radio buttons side by side become a segmented
+// control, fit_width.cpp). The seconds field is enabled with "Automatically".
+void ocpnios_ToolbarModeRow(wxWindow* page, wxSizer* into, wxWindow* secs) {
   LoadSettings();
-  auto* sizer = new wxBoxSizer(wxVERTICAL);
-  page->SetSizer(sizer);
-
-  // Show always / hide automatically: radio buttons side by side become a segmented
-  // control (fit_width.cpp).
-  auto* form = new wxFlexGridSizer(2, 8, 8);
-  form->AddGrowableCol(1);
-  form->Add(new wxStaticText(page, wxID_ANY, Tr("Show toolbar", "Werkbalk tonen")), 0,
-            wxALIGN_CENTER_VERTICAL);
+  // One row: the label on the left, the segments on the right.
+  auto* row = new wxBoxSizer(wxHORIZONTAL);
+  into->Add(row, 0, wxEXPAND | wxALL, 4);
+  row->Add(new wxStaticText(page, wxID_ANY, Tr("Show", "Tonen")), 1, wxALIGN_CENTER_VERTICAL);
   auto* seg = new wxBoxSizer(wxHORIZONTAL);
-  auto* always = new wxRadioButton(page, wxID_ANY, Tr("Always", "Altijd"),
+  auto* always = new wxRadioButton(page, wxID_ANY, ocpnios_TrC("toolbar", "Always", "Altijd"),
                                    wxDefaultPosition, wxDefaultSize, wxRB_GROUP);
-  auto* autoHide = new wxRadioButton(page, wxID_ANY, Tr("Hide automatically",
-                                                        "Automatisch"));
+  auto* autoHide = new wxRadioButton(page, wxID_ANY, Tr("Automatically", "Automatisch"));
   (s_autoHide ? autoHide : always)->SetValue(true);
   seg->Add(always, 0, wxALIGN_CENTER_VERTICAL);
   seg->Add(autoHide, 0, wxALIGN_CENTER_VERTICAL);
-  form->Add(seg, 0, wxALIGN_RIGHT | wxALIGN_CENTER_VERTICAL);
-  sizer->Add(form, 0, wxEXPAND | wxALL, 12);
-  auto onMode = [autoHide](wxCommandEvent& e) {
+  row->Add(seg, 0, wxALIGN_CENTER_VERTICAL);
+  if (secs) secs->Enable(s_autoHide);
+  wxWeakRef<wxWindow> secsRef(secs);
+  auto onMode = [autoHide, secsRef](wxCommandEvent& e) {
     e.Skip();
     s_autoHide = autoHide->GetValue();
-    // Options > User Interface shows the same setting; Done reads it from there.
+    // OpenCPN's own switch (hidden) is what Done reads.
     if (s_autoHideCB) s_autoHideCB->SetValue(s_autoHide);
+    if (secsRef) secsRef->Enable(s_autoHide);
     SaveSettings();
     if (s_bar) s_bar->Touched();
   };
   always->Bind(wxEVT_RADIOBUTTON, onMode);
   autoHide->Bind(wxEVT_RADIOBUTTON, onMode);
+}
 
+void ocpnios_SetBarStyle(int style);  // below
+
+// "Bars: Dark | Light", the style of all bars and boxes on the chart.
+void ocpnios_ToolbarBarsRow(wxWindow* page, wxSizer* into) {
+  // One row: the label on the left, the segments on the right.
+  auto* row = new wxBoxSizer(wxHORIZONTAL);
+  into->Add(row, 0, wxEXPAND | wxALL, 4);
+  row->Add(new wxStaticText(page, wxID_ANY, Tr("Bars", "Balken")), 1, wxALIGN_CENTER_VERTICAL);
+  auto* styleSeg = new wxBoxSizer(wxHORIZONTAL);
+  auto* darkBars = new wxRadioButton(page, wxID_ANY, Tr("Dark", "Donker"), wxDefaultPosition,
+                                     wxDefaultSize, wxRB_GROUP);
+  auto* lightBars = new wxRadioButton(page, wxID_ANY, ocpnios_TrC("toolbar", "Light", "Licht"));
+  (ocpnios_BarStyle() == 1 ? lightBars : darkBars)->SetValue(true);
+  styleSeg->Add(darkBars, 0, wxALIGN_CENTER_VERTICAL);
+  styleSeg->Add(lightBars, 0, wxALIGN_CENTER_VERTICAL);
+  row->Add(styleSeg, 0, wxALIGN_CENTER_VERTICAL);
+  auto onStyle = [lightBars](wxCommandEvent& e) {
+    e.Skip();
+    ocpnios_SetBarStyle(lightBars->GetValue() ? 1 : 0);
+  };
+  darkBars->Bind(wxEVT_RADIOBUTTON, onStyle);
+  lightBars->Bind(wxEVT_RADIOBUTTON, onStyle);
+}
+
+// The card "Buttons", in a holder of its own so it can be made again.
+void ocpnios_ToolbarButtonsCard(wxWindow* page, wxSizer* into, int border) {
+  s_host = page;
+  s_buttonsHolder = new wxBoxSizer(wxVERTICAL);
+  into->Add(s_buttonsHolder, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, border);
+  page->Bind(wxEVT_DESTROY, [page](wxWindowDestroyEvent& e) {
+    e.Skip();
+    if (e.GetEventObject() == page) {
+      s_host = nullptr;
+      s_buttonsHolder = nullptr;
+    }
+  });
+  BuildButtonsCard(page, s_buttonsHolder);
+}
+
+// Fill the card again when the Screen page is opened (options_ios.cpp).
+void ocpnios_RefreshToolbarPage(wxWindow* shownPage) {
+  if (!s_host || !s_buttonsHolder || !shownPage) return;
+  bool inside = false;
+  for (wxWindow* w = s_host; w; w = w->GetParent())
+    if (w == shownPage) inside = true;
+  if (!inside) return;
+  // fit_width.cpp: what points into the card goes; the rest of the page keeps its layout
+  // (forgetting the whole page cut the language value short).
+  ocpnios_ForgetSizer(s_host, s_buttonsHolder);
+  s_buttonsHolder->Clear(true);
+  BuildButtonsCard(s_host, s_buttonsHolder);
+  s_host->Layout();
+  if (auto* sw = dynamic_cast<wxScrolledWindow*>(s_host)) sw->FitInside();
+}
+
+namespace {
+void BuildButtonsCard(wxWindow* page, wxSizer* into) {
   // Built-in buttons: GlobalToolbarConfig. All buttons of OpenCPN's config menu, also
   // the ones switched off now.
-  auto* box = new wxStaticBoxSizer(wxVERTICAL, page, Tr("Buttons", "Knoppen"));
+  auto* box = new wxStaticBoxSizer(wxVERTICAL, page, Tr("Toolbar buttons", "Werkbalkknoppen"));
+  box->GetStaticBox()->Lower();
   if (g_MainToolbar && g_MainToolbar->m_FloatingToolbarConfigMenu) {
     wxMenu* m = g_MainToolbar->m_FloatingToolbarConfigMenu;
     for (size_t pos = 0; pos < m->GetMenuItemCount(); pos++) {
       wxMenuItem* item = m->FindItemByPosition(pos);
       if (!item) continue;
       const int id = item->GetId() - 100;
-      auto* cb = new wxCheckBox(box->GetStaticBox(), wxID_ANY, item->GetItemLabelText());
+      // MOB is always on the bar: no switch (Xander, 27 Nov 2026).
+      if (id == ID_MOB) continue;
+      // The menu's own text: a "&" in a name ("Routen & Waypoint Manager", German) is a
+      // mnemonic in a menu, and GetItemLabelText drops it. Without the shortcut; the "&"
+      // doubled so that the check box shows it.
+      wxString label = id == ID_SETTINGS ? ocpnios_SettingsWord()
+                                         : item->GetItemLabel().BeforeFirst('\t');
+      label.Replace("&", "&&");
+      auto* cb = new wxCheckBox(box->GetStaticBox(), wxID_ANY, label);
       cb->SetValue(item->IsChecked());
       box->Add(cb, 0, wxEXPAND | wxALL, 6);
-      if (id == ID_MOB) {  // never off
-        cb->SetValue(true);
-        cb->Disable();
-        continue;
-      }
       cb->Bind(wxEVT_CHECKBOX, [pos](wxCommandEvent& e) {
         e.Skip();
         while (g_toolbarConfig.Len() <= pos) g_toolbarConfig += 'X';
@@ -837,48 +1105,60 @@ void BuildToolbarPageContents(wxScrolledWindow* page) {
       });
     }
   }
-  // MOB when it is permanent (not in the config menu).
-  {
-    auto* cb = new wxCheckBox(box->GetStaticBox(), wxID_ANY, Tr("MOB", "MOB"));
-    bool listed = false;
-    if (g_MainToolbar && g_MainToolbar->m_FloatingToolbarConfigMenu)
-      listed = g_MainToolbar->m_FloatingToolbarConfigMenu->FindItem(ID_MOB + 100) != nullptr;
-    if (listed) {
-      cb->Destroy();
-    } else {
-      cb->SetValue(true);
-      cb->Disable();
-      box->Add(cb, 0, wxEXPAND | wxALL, 6);
-    }
-  }
-  sizer->Add(box, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 12);
-
-  // Plugin buttons: own iOS key.
-  std::vector<Tool> all = CoreTools(true);
-  bool any = false;
-  for (const Tool& t : all) any = any || t.plugin;
-  if (any) {
-    auto* pbox = new wxStaticBoxSizer(wxVERTICAL, page, Tr("Plugins", "Plugins"));
-    for (const Tool& t : all) {
-      if (!t.plugin) continue;
-      auto* cb = new wxCheckBox(pbox->GetStaticBox(), wxID_ANY,
-                                wxString::FromUTF8(t.label.toUtf8().constData()));
-      cb->SetValue(!s_hidden.count(t.key));
-      pbox->Add(cb, 0, wxEXPAND | wxALL, 6);
-      const wxString key = t.key;
-      cb->Bind(wxEVT_CHECKBOX, [key](wxCommandEvent& e) {
-        e.Skip();
-        if (e.IsChecked()) s_hidden.erase(key);
-        else s_hidden.insert(key);
-        SaveSettings();
-        if (s_bar) Tick();
-      });
-    }
-    sizer->Add(pbox, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 12);
-  }
+  into->Add(box, 0, wxEXPAND);
+  // Plugin buttons: a switch "Toolbar button" in each plugin's row of Options >
+  // Plugins (plugin_list_ios.cpp, Xander 27 Nov 2026).
 }
 
 }  // namespace
+
+// Options > Plugins (plugin_list_ios.cpp): the toolbar buttons of one plugin, by its
+// common name. Shown or not is the iOS key per button (ToolbarHiddenTools); one switch
+// for all buttons of the plugin.
+bool ocpnios_PluginHasToolbarButton(const wxString& commonName) {
+  for (const Tool& t : CoreTools(true))
+    if (t.plugin && t.owner == commonName) return true;
+  return false;
+}
+bool ocpnios_PluginToolbarShown(const wxString& commonName) {
+  LoadSettings();
+  if (s_hidden.count("owner:" + commonName)) return false;
+  bool any = false, shown = false;
+  for (const Tool& t : CoreTools(true))
+    if (t.plugin && t.owner == commonName) {
+      any = true;
+      shown |= !s_hidden.count(t.key);
+    }
+  return !any || shown;
+}
+// Per plugin ("owner:<common name>"), so it also holds for a plugin whose button
+// appears only after Options closes (just switched on).
+// A context menu opens (on) or goes (off): the toolbar does not hide meanwhile, and
+// when the menu has gone its time starts again (or it comes back if it was hidden
+// automatically just before).
+void ocpnios_SlidesMenuEnded();  // overlay_slide.cpp
+bool ocpnios_ToolbarMenuHeld() { return s_menuHold > 0; }
+void ocpnios_ToolbarMenuHold(bool on) {
+  s_menuHold = on ? s_menuHold + 1 : std::max(0, s_menuHold - 1);
+  if (on || s_menuHold > 0 || !s_autoHide) return;
+  ocpnios_SlidesMenuEnded();
+  if (!s_bar) return;
+  if (s_bar->IsOut()) {
+    if (s_bar->AutoOut()) s_bar->SlideIn();
+  } else {
+    s_bar->Touched();
+  }
+}
+
+void ocpnios_SetPluginToolbarShown(const wxString& commonName, bool shown) {
+  LoadSettings();
+  for (const Tool& t : CoreTools(true))
+    if (t.plugin && t.owner == commonName) s_hidden.erase(t.key);
+  if (shown) s_hidden.erase("owner:" + commonName);
+  else s_hidden.insert("owner:" + commonName);
+  SaveSettings();
+  if (s_bar) Tick();
+}
 
 // Options > User Interface: "Hide toolbar after ... seconds" is the same setting as
 // Options > Toolbar > Automatically (options_ios.cpp registers it). Live both ways.
@@ -899,3 +1179,56 @@ void ocpnios_SetAutoHideCheckbox(wxCheckBox* cb) {
 }
 
 #endif  // __OCPN__IOS__
+
+// Style of the bars and boxes on the chart (toolbar, compass box, zoom bar, status and
+// route box): 0 dark (as the toolbar always was), 1 light. Xander, build 11: "Die zijn nu
+// zwart, maar moeten ook door de gebruiker wit in te stellen zijn."
+int ocpnios_BarStyle() {
+  if (s_barStyle < 0) {
+    long v = 0;
+    if (pConfig) {
+      const wxString old = pConfig->GetPath();
+      pConfig->SetPath("/Settings/iOS");
+      pConfig->Read("BarStyle", &v, 0L);
+      pConfig->SetPath(old);
+    }
+    s_barStyle = v == 1 ? 1 : 0;
+  }
+  return s_barStyle;
+}
+
+void ocpnios_StatusPanelRelayout();  // status_panel.cpp
+void ocpnios_MapControlsRestyle();   // map_controls_ios.cpp
+
+void ocpnios_SetBarStyle(int style) {
+  s_barStyle = style == 1 ? 1 : 0;
+  if (pConfig) {
+    const wxString old = pConfig->GetPath();
+    pConfig->SetPath("/Settings/iOS");
+    pConfig->Write("BarStyle", (long)s_barStyle);
+    pConfig->SetPath(old);
+    pConfig->Flush();
+  }
+  ocpnios_ToolbarRelayout();
+  ocpnios_MapControlsRestyle();
+  ocpnios_StatusPanelRelayout();
+  ocpnios_GlassRestyleAll();
+}
+
+// The bar and icon colour of the look now, for the tabs of the other bars
+// (overlay_slide.cpp).
+QColor ocpnios_BarColour() { return CurrentLook().bar; }
+QColor ocpnios_BarIconColour() { return CurrentLook().icon; }
+
+// The drawing of a toolbar button (OpenCPN's icon) in one colour, for the list in
+// Settings ("Routes and Marks" shows the Route Manager's drawing, Xander 28 Nov 2026).
+// Null when the toolbar has no such button.
+QImage ocpnios_ToolDrawing(int id, const QColor& colour, int px) {
+  for (const Tool& t : CoreTools(true)) {
+    if (t.id != id || t.image.isNull()) continue;
+    Tool one = t;
+    QIcon icon = MakeIcon(one, colour);
+    return icon.pixmap(QSize(px, px)).toImage();
+  }
+  return QImage();
+}

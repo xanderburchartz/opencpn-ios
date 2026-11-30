@@ -10,7 +10,7 @@
 # Vooraf: OCPNIOS_BUILD_NUMBER=<n> scripts/build-ocpn-ios.sh device-release all
 # (buildnummer per upload hoger dan het vorige).
 #
-# Aanmelden bij App Store Connect, een van beide:
+# Aanmelden bij App Store Connect (standaard de API-sleutel hieronder), een van beide:
 #   - het Xcode-account (Xcode › Settings › Accounts). Werkt niet als het scherm van de Mac op slot
 #     staat: xcodebuild leest de aanmelding dan niet uit de sleutelhanger ("missing Xcode-Username")
 #     en Xcode raakt het account kwijt (gemeten 24-25 nov 2026, logboek);
@@ -86,6 +86,12 @@ DEST=export
 INTERNAL_ONLY=false
 [ "${OCPNIOS_TF_INTERNAL_ONLY:-0}" = 1 ] && INTERNAL_ONLY=true
 AUTH=()
+# Standaard de App Store Connect API-sleutel van het team (rol Developer, 28 nov 2026):
+# xcodebuild ziet het Xcode-account niet als het scherm op slot is of na een herstart.
+# Alleen Key ID en Issuer ID staan hier; de sleutel zelf staat buiten de repo.
+# OCPNIOS_ASC_KEY_ID= (leeg) gebruikt toch het Xcode-account.
+OCPNIOS_ASC_KEY_ID="${OCPNIOS_ASC_KEY_ID-NJZ94G7947}"
+[ -n "$OCPNIOS_ASC_KEY_ID" ] && OCPNIOS_ASC_ISSUER_ID="${OCPNIOS_ASC_ISSUER_ID:-7ec592f8-379f-4024-acab-45f647f6e34c}"
 if [ -n "${OCPNIOS_ASC_KEY_ID:-}" ]; then
   : "${OCPNIOS_ASC_ISSUER_ID:?zet OCPNIOS_ASC_ISSUER_ID bij OCPNIOS_ASC_KEY_ID}"
   KEY="${OCPNIOS_ASC_KEY_PATH:-$HOME/.appstoreconnect/private_keys/AuthKey_$OCPNIOS_ASC_KEY_ID.p8}"

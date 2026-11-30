@@ -45,6 +45,8 @@
 #include <wx/treectrl.h>
 
 #include <QComboBox>
+#include <QRegularExpression>
+#include <QApplication>
 #include <QCoreApplication>
 #include <QIcon>
 #include <QLabel>
@@ -55,6 +57,7 @@
 #include <QInputMethod>
 #include <QImage>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPixmap>
 #include <QPushButton>
 #include <QRadioButton>
@@ -68,7 +71,11 @@
 #include <QStyle>
 #include <QWidget>
 
+#include "color_scheme.h"
+
 QImage ocpnios_SymbolImage(const char* name, int pointSize);  // ios_look.mm
+void ocpnios_SwipeActionLook(QPushButton* b, const char* symbol, const char* colour);  // glass_nav.cpp
+void ocpnios_KeepColour(QWidget* w, const QColor& c);  // glass_nav.cpp
 
 #include "model/comm_util.h"
 #include "model/config_vars.h"
@@ -88,6 +95,8 @@ using obs::EventVar;
 #include "ocpn_platform.h"
 #include "options.h"
 
+wxString ocpnios_Tr(const char* en, const char* nl);  // ios_tr.cpp
+
 #ifdef __OCPN__IOS__
 
 std::vector<ConnectionParams*> ocpnios_ScanSources(  // app/ios/source_scan.cpp
@@ -100,14 +109,23 @@ std::vector<ConnectionParams*> ocpnios_ScanSources(  // app/ios/source_scan.cpp
 /** iOS: on/off as an iOS switch (same SVGs as the rest of the app). */
 class IosSwitchCellRenderer : public wxGridCellRenderer {
 public:
-  IosSwitchCellRenderer() {
-    const std::string dir =
-        g_Platform->GetSharedDataDir().ToStdString() + "uidata/ios/";
-    m_on = LoadSVG(dir + "switch_on.svg", 51, 31);
-    m_off = LoadSVG(dir + "switch_off.svg", 51, 31);
-  }
+  IosSwitchCellRenderer() = default;
   void Draw(wxGrid& grid, wxGridCellAttr& attr, wxDC& dc, const wxRect& rect,
             int row, int col, bool isSelected) override {
+    // The images of the current look, as the other switches (fit_width.cpp,
+    // ocpnios_DarkSwitchStyle): it was always the green day switch, also at dusk
+    // and night.
+    const int look = ocpnios_UiLook();
+    if (look != m_look || !m_on.IsOk()) {
+      m_look = look;
+      const std::string dir =
+          g_Platform->GetSharedDataDir().ToStdString() + "uidata/ios/";
+      const std::string kind = look >= kUiDusk   ? "_dark"
+                               : look == kUiDark ? "_darkmode"
+                                                 : "";
+      m_on = LoadSVG(dir + "switch_on" + kind + ".svg", 51, 31);
+      m_off = LoadSVG(dir + "switch_off" + kind + ".svg", 51, 31);
+    }
     dc.SetPen(*wxTRANSPARENT_PEN);
     dc.SetBrush(wxBrush(attr.GetBackgroundColour()));
     dc.DrawRectangle(rect);
@@ -125,6 +143,7 @@ public:
 
 private:
   wxBitmap m_on, m_off;
+  int m_look = -1;
 };
 
 wxGridCellRenderer* ocpnios_NewSwitchCellRenderer() {
@@ -248,6 +267,9 @@ wxString StateWord(int row) {
 /** Name on the first line, details and state in grey on the second. */
 class IosRowTextRenderer : public wxGridCellStringRenderer {
 public:
+  // Text 16 pt from the card edge, as the other rows (iOS 26: the large corner
+  // radius made a text at 4 pt hug the corner).
+  static constexpr int kTextX = 16;
   void Draw(wxGrid& grid, wxGridCellAttr& attr, wxDC& dc, const wxRect& rect,
             int row, int col, bool) override {
     dc.SetPen(*wxTRANSPARENT_PEN);
@@ -260,10 +282,15 @@ public:
     dc.SetFont(attr.GetFont());
     const int h1 = dc.GetTextExtent(first).y, h2 = dc.GetTextExtent("Ag").y;
     const int top = rect.y + (rect.height - h1 - h2 - 2) / 2;
+    // Shortened with "..." to the cell: with large text the second line ran under the
+    // switch and was cut off at the edge of the card.
+    const int room = std::max(20, rect.width - 4 - kTextX);
+    first = wxControl::Ellipsize(first, dc, wxELLIPSIZE_END, room);
+    second = wxControl::Ellipsize(second, dc, wxELLIPSIZE_END, room);
     dc.SetTextForeground(attr.GetTextColour());
-    dc.DrawText(first, rect.x + 4, top);
+    dc.DrawText(first, rect.x + kTextX, top);
     dc.SetTextForeground(wxColour(0x8e, 0x8e, 0x93));  // iOS secondary label
-    dc.DrawText(second, rect.x + 4, top + h1 + 2);
+    dc.DrawText(second, rect.x + kTextX, top + h1 + 2);
   }
   IosRowTextRenderer* Clone() const override { return new IosRowTextRenderer(); }
 };
@@ -313,6 +340,7 @@ public:
         "QPushButton { background: #ff3b30; color: white; border: none;"
         " border-radius: 0px; font-weight: 600; padding: 0px; margin: 0px;"
         " min-width: 0px; min-height: 0px; }");
+    ocpnios_SwipeActionLook(m_delete, "trash", "#ff3b30");  // iOS 26 (glass_nav.cpp)
     m_delete->hide();
     QObject::connect(m_delete, &QPushButton::clicked, [this] {
       const int row = m_open;
@@ -454,10 +482,18 @@ protected:
       const int y = Bottom(r);
       p.drawLine(QPointF(kInset, y - 0.5), QPointF(width(), y - 0.5));
     }
+    // iOS 26 card corners at the top of the list (the "Add" row below rounds the
+    // bottom): the page colour outside a rounded rectangle.
+    p.setRenderHint(QPainter::Antialiasing);
+    QPainterPath outside;
+    outside.addRect(QRectF(0, 0, width(), 24));
+    QPainterPath card;
+    card.addRoundedRect(QRectF(0, 0, width(), height() + 24), 24, 24);
+    p.fillPath(outside.subtracted(card), dark ? QColor(0, 0, 0) : QColor(0xf2, 0xf2, 0xf7));
   }
 
 private:
-  static constexpr int kInset = 12;  // where the row text starts
+  static constexpr int kInset = 17;  // where the row text starts (IosRowTextRenderer)
   int Bottom(int row) const {
     int x = 0, y = 0;
     int bottom = 0;  // GetRowBottom is protected
@@ -476,11 +512,18 @@ void WifiList(wxGrid* grid) {
   // A list, not a table: no vertical lines, no blue selected row.
   grid->EnableGridLines(false);
   // The state word follows the driver statistics.
-  auto* timer = new wxTimer(grid);
-  grid->Bind(wxEVT_TIMER, [grid](wxTimerEvent&) {
-    if (grid->IsShownOnScreen()) grid->GetGridWindow()->Refresh();
-  }, timer->GetId());
-  timer->Start(2000);
+  // A Qt timer owned by the grid's widget dies with the grid; a wxTimer only
+  // sends to its owner and kept firing into a deleted grid when Options was
+  // rebuilt (language change).
+  if (grid->GetHandle()) {
+    auto* timer = new QTimer(grid->GetHandle());
+    // The widget can outlive the grid by one event loop round (deleteLater).
+    wxWeakRef<wxGrid> g(grid);
+    QObject::connect(timer, &QTimer::timeout, timer, [g] {
+      if (g && g->IsShownOnScreen()) g->GetGridWindow()->Refresh();
+    });
+    timer->start(2000);
+  }
   IosConnStates();
   grid->SetSelectionBackground(grid->GetDefaultCellBackgroundColour());
   grid->SetSelectionForeground(grid->GetDefaultCellTextColour());
@@ -488,6 +531,22 @@ void WifiList(wxGrid* grid) {
   QPointer<RowLines> lines_guard(lines);
   grid->GetGridWindow()->Bind(wxEVT_PAINT, [grid, lines_guard](wxPaintEvent& ev) {
     ev.Skip();
+    // The cells in the card colours of the present look. wx takes them from the palette
+    // when the grid is made; opened dark and switched back to light the rows stayed
+    // black (iPad, 29 Nov 2026). The selected row the same.
+    const bool dk = QCoreApplication::instance()->property("ocpnios_dark").toBool();
+    const wxColour bg = dk ? wxColour(0x1c, 0x1c, 0x1e) : *wxWHITE;
+    const wxColour fg = dk ? *wxWHITE : *wxBLACK;
+    if (grid->GetDefaultCellBackgroundColour() != bg || grid->GetDefaultCellTextColour() != fg) {
+      grid->SetDefaultCellBackgroundColour(bg);
+      grid->SetDefaultCellTextColour(fg);
+    }
+    if (grid->GetSelectionBackground() != grid->GetDefaultCellBackgroundColour() ||
+        grid->GetSelectionForeground() != grid->GetDefaultCellTextColour()) {
+      grid->SetSelectionBackground(grid->GetDefaultCellBackgroundColour());
+      grid->SetSelectionForeground(grid->GetDefaultCellTextColour());
+      grid->CallAfter([grid] { grid->ForceRefresh(); });
+    }
     WifiColumns(grid);
     if (lines_guard) {
       QPointer<RowLines> g = lines_guard;
@@ -503,7 +562,7 @@ void WifiList(wxGrid* grid) {
 // the right, an action row ("Add new connection") blue text after a "+".
 // Rows of one card share its rounded corners; between them an inset
 // separator, as in the iOS Settings app.
-enum class RowKind { kNav, kAdd, kAction, kDestructive };
+enum class RowKind { kNav, kAdd, kAction, kDestructive, kPlain };
 enum RowPos { kOnly = 0, kFirst = 1, kMiddle = 2, kLast = 3 };
 
 class RowButtonFilter : public QObject {
@@ -530,19 +589,79 @@ public:
     }
     // Children added to a button that is already on screen stay hidden until
     // shown (Data Monitor: the separator was missing).
+    // A value on the right in grey (a status row: "Status   Geen radar").
+    const QString value = button->property("ocpnios_rowvalue").toString();
+    if (!value.isEmpty()) {
+      m_value = new QLabel(value, button);
+      m_value->setStyleSheet(QString("color: %1; background: transparent;")
+                                 .arg(dark ? "#8d8d93" : "#8a8a8e"));
+      m_value->setAttribute(Qt::WA_TransparentForMouseEvents);
+      m_value->show();
+    }
     if (m_chevron) m_chevron->show();
     if (m_line) m_line->show();
     button->installEventFilter(this);
     Place();
   }
 
+  // The value, chevron and line are children of the button, not of this filter: remove
+  // them with it, so a row styled again (a status row, every second) shows one of each.
+  ~RowButtonFilter() override {
+    delete m_value.data();
+    delete m_chevron.data();
+    delete m_line.data();
+  }
+
 protected:
   bool eventFilter(QObject*, QEvent* ev) override {
-    if (ev->type() == QEvent::Resize || ev->type() == QEvent::Show) Place();
+    if (ev->type() == QEvent::Resize || ev->type() == QEvent::Show) {
+      Place();
+      Wrap();
+    }
     return false;
   }
 
 private:
+  // A label wider than its row on two lines, the second under the text after
+  // the "+" (with large text "Nieuwe verbinding toevoegen" ran off the card).
+  void Wrap() {
+    auto* pb = qobject_cast<QPushButton*>(m_button);
+    if (!pb) return;
+    const QString full = pb->property("ocpnios_fulltext").toString();
+    if (full.isEmpty() || pb->width() < 100) return;
+    const QFontMetrics fm(pb->font());
+    const int avail = pb->width() - 32 - (m_chevron ? 30 : 0);
+    QString text = full;
+    if (fm.horizontalAdvance(full) > avail) {
+      const QString lead = full.startsWith("+  ") ? "+  " : "";
+      const QString body = full.mid(lead.size());
+      int cut = -1;
+      for (int i = body.size() - 1; i > 0; i--)
+        if (body[i] == ' ' && fm.horizontalAdvance(lead + body.left(i)) <= avail) {
+          cut = i;
+          break;
+        }
+      if (cut > 0) {
+        QString pad;
+        while (!lead.isEmpty() && fm.horizontalAdvance(pad + " ") <= fm.horizontalAdvance(lead))
+          pad += ' ';
+        text = lead + body.left(cut) + "\n" + pad + body.mid(cut + 1);
+      }
+    }
+    if (pb->text() == text) return;
+    pb->setText(text);
+    const int h = std::max(48, pb->sizeHint().height());
+    if (wxWindow* w = wxWindow::QtRetrieveWindowPointer(pb))
+      if (w->GetMinSize().y != h) {
+        w->SetMinSize(wxSize(-1, h));
+        if (wxWindow* p = w->GetParent())
+          p->CallAfter([p] {
+            p->Layout();
+            if (auto* sw = dynamic_cast<wxScrolledWindow*>(p)) sw->FitInside();
+          });
+      }
+  }
+
   void Place() {
     const QSize s = m_button->size();
     if (m_chevron) {
@@ -551,6 +670,13 @@ private:
                       (s.height() - m_chevron->height()) / 2);
       m_chevron->raise();
     }
+    if (m_value) {
+      m_value->setFont(m_button->font());
+      m_value->adjustSize();
+      const int right = 16 + (m_chevron ? m_chevron->width() + 8 : 0);
+      m_value->move(s.width() - right - m_value->width(), (s.height() - m_value->height()) / 2);
+      m_value->raise();
+    }
     if (m_line) {
       m_line->setGeometry(16, s.height() - 1, s.width() - 16, 1);
       m_line->raise();
@@ -558,9 +684,13 @@ private:
   }
 
   QWidget* m_button;
-  QLabel* m_chevron = nullptr;
-  QWidget* m_line = nullptr;
+  // Guarded: when the button itself is destroyed, Qt may delete these before the filter.
+  QPointer<QLabel> m_value;
+  QPointer<QLabel> m_chevron;
+  QPointer<QWidget> m_line;
 };
+
+void StyleRow(wxButton* b);
 
 void RowButton(wxButton* b, RowKind kind, int pos, bool separator_below = true) {
   QWidget* q = b->GetHandle();
@@ -575,8 +705,35 @@ void RowButton(wxButton* b, RowKind kind, int pos, bool separator_below = true) 
     b->SetName("ocpnios_add_connection");
   }
   b->SetLabel(label);
+  q->setProperty("ocpnios_fulltext", QString::fromUtf8(label.utf8_str().data()));
+  q->setProperty("ocpnios_rowkind", static_cast<int>(kind));
+  q->setProperty("ocpnios_rowpos", pos);
+  q->setProperty("ocpnios_rowsep", separator_below);
+  StyleRow(b);
+}
+
+// Style sheet and filter of a row from its stored kind and place, in the current look.
+// Again after a switch between light and dark (ocpnios_RestyleRows): the colours are in
+// the style sheet. The previous filter (value, chevron, line) is removed first.
+void StyleRow(wxButton* b) {
+  QWidget* q = b->GetHandle();
+  if (!q) return;
+  const RowKind kind = static_cast<RowKind>(q->property("ocpnios_rowkind").toInt());
+  const int pos = q->property("ocpnios_rowpos").toInt();
+  const bool separator_below = q->property("ocpnios_rowsep").toBool();
+  // First collect, then delete: a filter takes its value, chevron and line (siblings in
+  // the same child list) with it, so deleting while walking the list read freed memory.
+  std::vector<RowButtonFilter*> old;
+  for (QObject* c : q->children())
+    if (auto* f = dynamic_cast<RowButtonFilter*>(c)) old.push_back(f);
+  for (RowButtonFilter* f : old) delete f;
   const bool dark = QCoreApplication::instance()->property("ocpnios_dark").toBool();
-  const bool top = pos == kOnly || pos == kFirst;
+  // A row with a value (a status row) is disabled but keeps its label in the text colour;
+  // only the value is grey, as in iOS.
+  const bool has_value = !q->property("ocpnios_rowvalue").toString().isEmpty();
+  // ocpnios_rowtop: rounded top corners set from outside ("Add new connection" as the
+  // whole card when there are no connections, AddTop).
+  const bool top = pos == kOnly || pos == kFirst || q->property("ocpnios_rowtop").toBool();
   const bool bottom = pos == kOnly || pos == kLast;
   q->setStyleSheet(
       QString("QPushButton { background-color: %1; color: %2; border: none;"
@@ -586,12 +743,12 @@ void RowButton(wxButton* b, RowKind kind, int pos, bool separator_below = true) 
               "QPushButton:pressed { background-color: %3; }"
               "QPushButton:disabled { color: %6; }")
           .arg(dark ? "#1c1c1e" : "#ffffff",
-               kind == RowKind::kNav ? (dark ? "#ffffff" : "#000000")
-               : kind == RowKind::kDestructive ? "#ff3b30" : "#007aff",
+               kind == RowKind::kNav || kind == RowKind::kPlain ? (dark ? "#ffffff" : "#000000")
+               : kind == RowKind::kDestructive ? ocpnios_Destructive() : ocpnios_ButtonText(),
                dark ? "#3a3a3c" : "#d1d1d6")
-          .arg(top ? 10 : 0)
-          .arg(bottom ? 10 : 0)
-          .arg(dark ? "#636366" : "#a0a0a5"));
+          .arg(top ? 24 : 0)  // iOS 26 card corners
+          .arg(bottom ? 24 : 0)
+          .arg(has_value ? (dark ? "#ffffff" : "#000000") : (dark ? "#636366" : "#a0a0a5")));
   q->setProperty("ocpnios_rowbutton", true);
   new RowButtonFilter(q, kind == RowKind::kNav, !bottom && separator_below);
   b->InvalidateBestSize();
@@ -620,6 +777,37 @@ wxButton* FindButton(wxWindow* w, const wxString& label) {
 
 }  // namespace
 
+// For plugin windows on iOS (radar_pi: its small window as an iOS list, build 13): a wx
+// button as a row of an inset grouped list, the same rows as Settings > Connections.
+// kind: 0 a row that opens a next page (black text, chevron), 1 an action in the text
+// colour (black; white in the dark), 2 an action in blue, 3 a destructive action (red).
+// pos: 0 the only row of its card, 1 the first, 2 a middle one, 3 the last.
+// value: shown on the right in grey (a status row; the button then usually disabled).
+// After a switch between light and dark (fit_width.cpp, ocpnios_RefreshSheetLooks): every
+// list row again in the colours of the new look; a window made once (radar_pi) kept the
+// card colour of the old one.
+void ocpnios_RestyleRows() {
+  for (QWidget* top : QApplication::topLevelWidgets())
+    for (QPushButton* pb : top->findChildren<QPushButton*>())
+      if (pb->property("ocpnios_rowbutton").toBool())
+        if (auto* b = dynamic_cast<wxButton*>(wxWindow::QtRetrieveWindowPointer(pb)))
+          StyleRow(b);
+}
+
+void ocpnios_ListRow(wxButton* b, int kind, int pos, const wxString& value) {
+  if (!b) return;
+  const RowKind k = kind == 0   ? RowKind::kNav
+                    : kind == 1 ? RowKind::kPlain
+                    : kind == 2 ? RowKind::kAction
+                                : RowKind::kDestructive;
+  // Set or clear: a row that had a value and now has none shows no stale value.
+  if (b->GetHandle())
+    b->GetHandle()->setProperty(
+        "ocpnios_rowvalue",
+        value.empty() ? QVariant() : QVariant(QString::fromUtf8(value.utf8_str().data())));
+  RowButton(b, k, pos);
+}
+
 namespace {
 
 // The "General" and "Advanced" boxes of the Connections page hold settings
@@ -631,6 +819,195 @@ namespace {
 //   - then the COG/SOG filter, the netmask and the source priorities.
 // No "Advanced" toggle: everything is shown. Only places and labels change;
 // the controls and what they store are OpenCPN's.
+// Keeps a widget d pt wider on both sides than its sizer places it (see
+// TalkerAlign): wx sets the geometry again on every layout.
+class ShiftOnLayout : public QObject {
+public:
+  explicit ShiftOnLayout(QWidget* w) : QObject(w) {
+    w->installEventFilter(this);
+    Apply(w);
+  }
+
+protected:
+  bool eventFilter(QObject* obj, QEvent* ev) override {
+    if (ev->type() == QEvent::Move || ev->type() == QEvent::Resize)
+      if (auto* w = qobject_cast<QWidget*>(obj)) Apply(w);
+    return false;
+  }
+
+private:
+  QRect m_set;
+  void Apply(QWidget* w) {
+    if (w->geometry() == m_set) return;  // our own change
+    const int d = w->property("ocpnios_shift").toInt();
+    m_set = QRect(w->x() - d, w->y(), w->width() + 2 * d, w->height());
+    w->setGeometry(m_set);
+  }
+};
+
+// Cards and page as high as their rows now: the cards' and the page's heights
+// were fixed once, and rows that grew later (the RMB/RMC text on two lines,
+// aligned rows) pushed "Adjust Nav data priorities" below the end of the page.
+// Lays out again only when a height changed (or when asked, the first time): with a
+// Layout() on every pass HeightWatch was busy without end (iPad, 28 Nov 2026: 100 % CPU
+// while Connections was open).
+static void FitGeneralHeights(wxWindow* panel, wxWindow* general, wxWindow* advanced,
+                              bool force = false) {
+  bool changed = force;
+  for (wxWindow* w : {general, advanced})
+    if (w && w->GetSizer()) {
+      w->InvalidateBestSize();
+      const int need = w->GetSizer()->CalcMin().y;
+      const bool grew = w->GetMinSize().y != need;
+      if (grew) w->SetMinSize(wxSize(-1, need));
+      if (grew || force) w->Layout();
+      changed = changed || grew;
+    }
+  if (!panel->GetSizer()) return;
+  if (changed) panel->Layout();
+  const int h = panel->GetSizer()->CalcMin().y;
+  // Only make room: the sheet makes the page at least as high as itself, and pulling
+  // it back to the rows' height here was undone at once, again without end.
+  if (panel->GetMinSize().y != h) panel->SetMinSize(wxSize(-1, h));
+  if (panel->GetSize().y < h) panel->SetSize(panel->GetSize().x, h);
+  if (auto* sw = dynamic_cast<wxScrolledWindow*>(panel->GetParent()))
+    if (sw->GetVirtualSize().y < h) sw->SetVirtualSize(sw->GetVirtualSize().x, h);
+}
+
+// Measures the Connections page again when it shows or one of its two cards
+// changes size (see FitGeneralHeights). One pass per event loop turn.
+class HeightWatch : public QObject {
+public:
+  HeightWatch(QWidget* page, wxWindow* panel, wxWindow* general, wxWindow* advanced)
+      : QObject(page), m_panel(panel), m_general(general), m_advanced(advanced) {
+    page->installEventFilter(this);
+  }
+
+protected:
+  bool eventFilter(QObject*, QEvent* ev) override {
+    if ((ev->type() == QEvent::Show || ev->type() == QEvent::Resize ||
+         ev->type() == QEvent::LayoutRequest) && !m_pending) {
+      m_pending = true;
+      QTimer::singleShot(0, this, [this] {
+        m_pending = false;
+        if (m_panel && m_general && m_advanced)
+          FitGeneralHeights(m_panel.get(), m_general.get(), m_advanced.get());
+      });
+    }
+    return false;
+  }
+
+private:
+  wxWeakRef<wxWindow> m_panel, m_general, m_advanced;
+  bool m_pending = false;
+};
+
+// Keeps the talker ID row in line with the "magnetic bearing" switch above it
+// (see IosGeneralGroups).
+class TalkerAlign : public QObject {
+public:
+  TalkerAlign(QWidget* row, wxWindow* ref, wxWindow* talker)
+      : QObject(row), m_ref(ref), m_talker(talker) {
+    row->installEventFilter(this);
+  }
+
+protected:
+  bool eventFilter(QObject*, QEvent* ev) override {
+    if ((ev->type() == QEvent::Show || ev->type() == QEvent::Resize) && !m_pending) {
+      m_pending = true;
+      QTimer::singleShot(0, this, [this] {
+        m_pending = false;
+        Align();
+      });
+    }
+    return false;
+  }
+
+private:
+  wxWindow* m_ref;
+  wxWindow* m_talker;
+  bool m_pending = false;
+
+  void Align() {
+    QWidget* rq = m_ref->GetHandle();
+    if (!rq || !rq->isVisible()) return;
+    QWidget* top = rq->window();
+    const int refLeft = rq->mapTo(top, QPoint(0, 0)).x();
+    const int refRight = rq->mapTo(top, QPoint(rq->width(), 0)).x() - 6;  // RowSwitch
+    bool moved = false;
+    QWidget* rowq = m_talker->GetHandle();
+    const int rowLeft = rowq ? rowq->mapTo(top, QPoint(0, 0)).x() : 0;
+    const int rowW = rowq ? rowq->width() : 0;
+    for (wxWindow* c : m_talker->GetChildren()) {
+      QWidget* q = c->GetHandle();
+      wxSizerItem* it = c->GetContainingSizer() ? c->GetContainingSizer()->GetItem(c) : nullptr;
+      if (!q || !it || !q->isVisible()) continue;
+      const int x = q->mapTo(top, QPoint(0, 0)).x() - rowLeft;
+      const bool left = x < rowW / 3;
+      // A value text on the right (netmask) as a field: right edge on the switches.
+      const bool rightValue =
+          !left && (dynamic_cast<wxStaticText*>(c) || dynamic_cast<wxTextCtrl*>(c) ||
+                    dynamic_cast<wxSpinCtrl*>(c));
+      if (rightValue) {
+        const int d = refRight - q->mapTo(top, QPoint(q->width(), 0)).x();
+        if (d != 0 && it->GetBorder() - d >= 0) {
+          it->SetFlag(it->GetFlag() | wxRIGHT);
+          it->SetBorder(it->GetBorder() - d);
+          moved = true;
+        }
+        continue;
+      }
+      // A switch row (filter): its text on the switch texts; the same border on the
+      // right puts its switch under the others.
+      if (left && dynamic_cast<wxCheckBox*>(c)) {
+        const int d = q->mapTo(top, QPoint(0, 0)).x() - refLeft;
+        if (d == 0) {
+          // Text in line: the switch under the others too (it stood 5 pt to their
+          // right: the row is wider than the reference row).
+          const int dr = q->mapTo(top, QPoint(q->width(), 0)).x() - (refRight + 6);
+          if (dr != 0 && q->width() - dr > 100) {
+            c->SetMaxSize(wxSize(q->width() - dr, -1));
+            moved = true;
+          }
+        } else if (it->GetBorder() - d >= 0 && (it->GetFlag() & wxLEFT)) {
+          it->SetBorder(it->GetBorder() - d);
+          moved = true;
+        } else if (d > 0 && !q->property("ocpnios_shift").isValid()) {
+          // No border to take it from (the filter row on a Mac: its panel starts
+          // further right in its card). Wider by d on both sides, so the text and
+          // the switch line up with the others; kept after each layout.
+          q->setProperty("ocpnios_shift", d);
+          new ShiftOnLayout(q);
+        }
+        continue;
+      }
+      if (left && dynamic_cast<wxStaticText*>(c)) {
+        // Never lower than its text (the netmask row got lower once the field's
+        // border shrank, and "lengte" lost the bottom of its g).
+        const int need = QFontMetrics(q->font()).lineSpacing() *
+                             (static_cast<int>(c->GetLabel().Freq('\n')) + 1) + 12;
+        if (c->GetMinSize().y < need) {
+          c->SetMinSize(wxSize(c->GetMinSize().x, need));
+          if (auto* ql = qobject_cast<QLabel*>(q)) ql->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+          moved = true;
+        }
+        const int d = q->mapTo(top, QPoint(0, 0)).x() - refLeft;
+        if (d != 0 && it->GetBorder() - d >= 0) {
+          // The border also holds the space above and below: keep the row height.
+          const int vb = (it->GetFlag() & wxTOP ? 1 : 0) + (it->GetFlag() & wxBOTTOM ? 1 : 0);
+          const int h = q->height() + vb * it->GetBorder();
+          it->SetFlag(it->GetFlag() | wxLEFT);
+          it->SetBorder(it->GetBorder() - d);
+          c->SetMinSize(wxSize(c->GetMinSize().x, h - vb * it->GetBorder()));
+          if (auto* ql = qobject_cast<QLabel*>(q)) ql->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+          moved = true;
+        }
+      }
+    }
+    if (moved) m_talker->Layout();
+  }
+};
+
 void IosGeneralGroups(wxWindow* panel) {
   if (!panel->GetSizer() || panel->GetHandle()->property("ocpnios_general").toBool()) return;
   wxPanel* general = nullptr;
@@ -678,6 +1055,7 @@ void IosGeneralGroups(wxWindow* panel) {
   // 0 bearings, 1 RMB/RMC, 2 COG/SOG filter, 3 talker ID, 4 netmask
   if (rows.size() < 5) return;
   wxButton* prio = nullptr;
+  wxWindow* prioRow = nullptr;
   for (wxSizerItem* it : gs->GetChildren())
     if (auto* b = dynamic_cast<wxButton*>(it->GetWindow())) prio = b;
   int at = 1;  // after the radio box
@@ -701,7 +1079,10 @@ void IosGeneralGroups(wxWindow* panel) {
       if (it->GetWindow() == advanced) break;
       ++ai;
     }
-    page->Insert(ai + 1, row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 15);
+    page->Insert(ai + 1, 0, 15);  // room above it (its side margins follow the cards)
+    page->Insert(ai + 2, row, 0, wxEXPAND | wxLEFT | wxRIGHT, 15);
+    prioRow = row;
+    page->Insert(ai + 3, 0, 16);  // room under the last row, as on the other pages
     RowButton(row, RowKind::kNav, kOnly);
   }
   // The space under "Furuno GP4X": the radio box keeps no bottom margin.
@@ -710,6 +1091,14 @@ void IosGeneralGroups(wxWindow* panel) {
 
   gs->GetStaticBox()->SetLabel(_("Output to GPS or autopilot"));
   as->GetStaticBox()->SetLabel(wxEmptyString);
+  // wxQt keeps a text line free at the top of a box for its heading, also when it has
+  // none: a blank band above the filter row. The box's own font sets that line; its
+  // rows are not its children and keep theirs.
+  {
+    wxFont tiny = as->GetStaticBox()->GetFont();
+    tiny.SetPointSize(1);
+    as->GetStaticBox()->SetFont(tiny);
+  }
   // The second card has no heading: no room for one above its rows.
   if (QWidget* q = as->GetStaticBox()->GetHandle())
     q->setStyleSheet(q->styleSheet() + "QGroupBox { margin-top: 0px; padding-top: 0px; }");
@@ -756,6 +1145,7 @@ void IosGeneralGroups(wxWindow* panel) {
   footer->SetFont(ff);
   const bool dark = QCoreApplication::instance()->property("ocpnios_dark").toBool();
   footer->SetForegroundColour(dark ? wxColour(0x8d, 0x8d, 0x93) : wxColour(0x6d, 0x6d, 0x72));
+  ocpnios_KeepColour(footer->GetHandle(), dark ? QColor(0x8d, 0x8d, 0x93) : QColor(0x6d, 0x6d, 0x72));
   page->Insert(gi + 2, footer, 0, wxLEFT | wxRIGHT | wxBOTTOM, 30);
 
   general->Layout();
@@ -766,7 +1156,7 @@ void IosGeneralGroups(wxWindow* panel) {
   // (the talker ID and filter rows are panels with their own margins).
   wxWindow* ref = rows[0];
   std::vector<wxWindow*> align = {rows[2], rows[3], rows[4]};
-  panel->CallAfter([panel, ref, align, general, advanced] {
+  panel->CallAfter([panel, ref, align, general, advanced, prioRow] {
     for (wxWindow* row : align) {
       // Each text on the left of a row (the netmask row has two).
       std::vector<wxWindow*> texts;
@@ -791,6 +1181,13 @@ void IosGeneralGroups(wxWindow* panel) {
       row->InvalidateBestSize();
       row->Layout();
     }
+    // Again each time the row is shown or resized, after the page fit (with
+    // large text the talker ID text stood 12 pt right of the switch texts and
+    // its field left of the switches): text on the switch text, the field's
+    // right edge on the switches'.
+    for (wxWindow* row : align)
+      if (QWidget* tq = row->GetHandle()) new TalkerAlign(tq, ref, row);
+
     // Both cards as wide as the page (master adds "Advanced" without wxEXPAND,
     // the card had the width of its rows).
     for (wxWindow* w : {(wxWindow*)general, (wxWindow*)advanced})
@@ -800,18 +1197,34 @@ void IosGeneralGroups(wxWindow* panel) {
         if (w == advanced)
           if (wxSizerItem* g = panel->GetSizer()->GetItem(general)) it->SetBorder(g->GetBorder());
       }
+    // The priorities row as wide as the cards above it (iPad: 5 pt narrower on
+    // each side).
+    if (prioRow)
+      if (wxSizerItem* it = panel->GetSizer()->GetItem(prioRow))
+        if (wxSizerItem* g = panel->GetSizer()->GetItem(general)) {
+          const int d = (g->GetFlag() & wxLEFT ? g->GetBorder() : 0);
+          it->SetBorder(d);
+        }
     for (wxWindow* w : {(wxWindow*)general, (wxWindow*)advanced}) {
       w->InvalidateBestSize();
       w->Layout();
+      // As high as its rows after the page was fitted (rows got taller when
+      // their text wrapped): the talker ID row was cut off at the bottom.
+      if (w->GetSizer()) w->SetMinSize(wxSize(-1, w->GetSizer()->CalcMin().y));
     }
+    panel->Layout();
     // The page panel grows with the new rows (heading, footer, priorities
     // row); its height was fixed by OpenCPN's Fit() and the last row had
-    // no room (0 pt high).
-    const int h = panel->GetSizer()->CalcMin().y;
-    panel->SetMinSize(wxSize(-1, h));
-    panel->SetSize(panel->GetSize().x, h);
-    if (auto* sw = dynamic_cast<wxScrolledWindow*>(panel->GetParent()))
-      sw->SetVirtualSize(sw->GetVirtualSize().x, h);
+    // no room (0 pt high). Again whenever the page shows or a card changes
+    // height (rows that wrap or get aligned later).
+    FitGeneralHeights(panel, general, advanced, true);
+    if (QWidget* pq = panel->GetHandle())
+      if (!pq->property("ocpnios_heightwatch").toBool()) {
+        pq->setProperty("ocpnios_heightwatch", true);
+        auto* watch = new HeightWatch(pq, panel, general, advanced);
+        for (wxWindow* w : {(wxWindow*)general, (wxWindow*)advanced})
+          if (w->GetHandle()) w->GetHandle()->installEventFilter(watch);
+      }
     // Qt had the filter period field hidden while wx had it shown (after the
     // rows moved): show what wx shows.
     std::function<void(wxWindow*)> sync = [&](wxWindow* w) {
@@ -1440,14 +1853,16 @@ void ocpnios_ListButtons(wxWindow* top) {
         if (outer) {
           auto* edit = new wxButton(top, wxID_ANY, _("Reorder"));
           edit->GetHandle()->setStyleSheet(
-              "QPushButton { background: transparent; color: #007aff; border: none;"
-              " font-size: 17px; padding: 6px 16px; }");
+              QString("QPushButton { background: transparent; color: %1; border: none;"
+                      " font-size: 17px; padding: 6px 16px; }")
+                  .arg(ocpnios_ButtonText()));
           {  // room for the bold "Done" as well
             QFont bf = edit->GetHandle()->font();
             bf.setBold(true);
             bf.setPixelSize(17);
             auto qs = [](const wxString& t) { return QString::fromUtf8(t.utf8_str().data()); };
-            const int w = std::max(QFontMetrics(bf).horizontalAdvance(qs(_("Done"))),
+            const QString done = qs(wxGetTranslation("Done", "opencpn"));
+            const int w = std::max(QFontMetrics(bf).horizontalAdvance(done),
                                    QFontMetrics(bf).horizontalAdvance(qs(_("Reorder")))) + 36;
             edit->SetMinSize(wxSize(w, 40));
           }
@@ -1465,7 +1880,7 @@ void ocpnios_ListButtons(wxWindow* top) {
           edit->Bind(wxEVT_BUTTON, [edit, drag, guard](wxCommandEvent&) {
             if (!guard) return;
             drag->SetEdit(!drag->Edit());
-            edit->SetLabel(drag->Edit() ? _("Done") : _("Reorder"));
+            edit->SetLabel(drag->Edit() ? wxGetTranslation("Done", "opencpn") : _("Reorder"));
             QFont f = edit->GetHandle()->font();
             f.setBold(drag->Edit());
             edit->GetHandle()->setFont(f);
@@ -1531,11 +1946,37 @@ void ocpnios_ListButtons(wxWindow* top) {
   top->Layout();
 }
 
+// Measure again from w up to the sheet, so every page that scrolls (the connections
+// panel sits in a scrolled window inside the Settings page) scrolls over the new height.
+static void FitScrollUp(wxWindow* w) {
+  for (; w && !w->IsTopLevel(); w = w->GetParent()) {
+    w->InvalidateBestSize();
+    w->Layout();
+    if (auto* sw = dynamic_cast<wxScrolledWindow*>(w)) sw->FitInside();
+  }
+}
+
+// The connections page of the Settings sheet and its "connection added" event,
+// for connections the app adds itself (the default device GPS).
+static wxWeakRef<wxWindow> s_conn_panel;
+static EventVar* s_conn_added = nullptr;
+
+// Called after the app added a connection outside Settings: the Settings sheet
+// is created at startup (ocpn_frame.cpp, init step 8), before the default device
+// GPS is added, and its list stayed empty until the next start.
+void ocpnios_ConnectionsChanged() {
+  if (!s_conn_panel || !s_conn_added) return;
+  s_conn_added->Notify();
+  FitScrollUp(s_conn_panel.get());
+}
+
 // iOS: scan for sources (the 5.14 first-start wizard does not run on iOS) and
 // open the Data Monitor (it lives in the menu bar, which iOS hides).
 // panel is the TopPanel, evt_add_connection its m_evt_add_connection.
 void ocpnios_AddSourceButtons(wxWindow* panel, wxSizer* vbox,
                               EventVar& evt_add_connection) {
+  s_conn_panel = panel;
+  s_conn_added = &evt_add_connection;
   for (wxWindow* c : panel->GetChildren())
     if (auto* grid = dynamic_cast<wxGrid*>(c)) WifiList(grid);
 #ifdef OCPNIOS_OCPN_MASTER
@@ -1575,6 +2016,7 @@ void ocpnios_AddSourceButtons(wxWindow* panel, wxSizer* vbox,
   });
   // "Find sources" and "Data Monitor" as two rows of one card.
   auto* card = new wxBoxSizer(wxVERTICAL);
+  scan->SetName("ocpnios_find_sources");  // the "Add" row lines up with this card
   card->Add(scan, wxSizerFlags().Expand());
   card->Add(monitor, wxSizerFlags().Expand());
   vbox->AddSpacer(panel->GetCharHeight());
@@ -1591,11 +2033,51 @@ void ocpnios_AddSourceButtons(wxWindow* panel, wxSizer* vbox,
     wxSizerItem* list_item = list ? FindItem(vbox, list) : nullptr;
     if (wxSizerItem* it = FindItem(vbox, add)) {
       it->SetFlag(wxEXPAND | wxLEFT | wxRIGHT);
-      if (list_item) it->SetBorder(list_item->GetBorder());
+      // The same edges as the "Find sources" card below (without connections the row
+      // was 4 pt wider than it, Mac).
+      int border = list_item ? list_item->GetBorder() : it->GetBorder();
+      for (wxSizerItem* c : vbox->GetChildren())
+        if (c->IsSizer() && c->GetSizer()->GetItemCount() == 2 &&
+            c->GetSizer()->GetItem((size_t)0)->GetWindow() &&
+            c->GetSizer()->GetItem((size_t)0)->GetWindow()->GetName() == "ocpnios_find_sources")
+          border = c->GetBorder();
+      it->SetBorder(border);
+      if (list_item) list_item->SetBorder(border);
     }
     if (list_item) list_item->SetFlag(wxEXPAND | wxLEFT | wxRIGHT | wxTOP);
-    // Square corners under the list, which has square corners itself.
-    RowButton(add, RowKind::kAdd, list ? kMiddle : kOnly, !list);
+    // The bottom of the card the list starts (iOS 26 corners, RowLines rounds the top).
+    RowButton(add, RowKind::kAdd, list ? kLast : kOnly, !list);
+    // With no connections (Mac, first start) the row is the whole card: its top
+    // corners round too. Checked whenever the row is painted; the style changes only
+    // when the number of connections goes to or from zero.
+    if (list && add->GetHandle()) {
+      struct AddTop : QObject {
+        wxWeakRef<wxGrid> grid;
+        int state = -1;
+        AddTop(QObject* p, wxGrid* g) : QObject(p), grid(g) {}
+        bool eventFilter(QObject* obj, QEvent* ev) override {
+          if (ev->type() != QEvent::Paint || !grid) return false;
+          const int want = grid->GetNumberRows() == 0 ? 1 : 0;
+          if (want == state) return false;
+          state = want;
+          auto* w = static_cast<QWidget*>(obj);
+          QPointer<QWidget> wq(w);
+          // Kept on the button: StyleRow (a restyle after a switch between light and
+          // dark) rounds the top corners from it.
+          w->setProperty("ocpnios_rowtop", want == 1);
+          QTimer::singleShot(0, w, [wq, want] {
+            if (!wq) return;
+            QString ss = wq->styleSheet();
+            ss.replace(QRegularExpression("border-top-left-radius: \\d+px; border-top-right-radius: \\d+px;"),
+                       QString("border-top-left-radius: %1px; border-top-right-radius: %1px;")
+                           .arg(want ? 24 : 0));
+            wq->setStyleSheet(ss);
+          });
+          return false;
+        }
+      };
+      add->GetHandle()->installEventFilter(new AddTop(add->GetHandle(), list));
+    }
   }
   // "Adjust Nav data priorities" in the General card: created after this
   // function returns.
@@ -1888,8 +2370,8 @@ void ConnectionEditDialog::IosAddNavButtons() {
   if (!m_btnSizerBox) {
     m_btnSizerBox = new wxBoxSizer(wxHORIZONTAL);
 #endif
-    m_btnCancel = new wxButton(this, wxID_CANCEL, _("Cancel"));
-    m_btnOK = new wxButton(this, wxID_OK, _("Done"));
+    m_btnCancel = new wxButton(this, wxID_CANCEL, wxGetTranslation("Cancel", "opencpn"));
+    m_btnOK = new wxButton(this, wxID_OK, wxGetTranslation("Done", "opencpn"));
     wxFont bf = m_btnOK->GetFont();
     bf.SetWeight(wxFONTWEIGHT_BOLD);
     m_btnOK->SetFont(bf);
@@ -1918,7 +2400,61 @@ void ConnectionEditDialog::IosAddNavButtons() {
                        wxALIGN_CENTER_VERTICAL | wxLEFT | wxRIGHT, 4);
     m_btnSizerBox->Add(m_btnOK, 0, wxALIGN_CENTER_VERTICAL);
     GetSizer()->Insert(0, m_btnSizerBox, 0, wxALL | wxEXPAND, 5);
+    // One row, always: the title takes the room between the buttons and is shortened
+    // with "..." (wxST_ELLIPSIZE_END). Its minimum is small, so no width pass finds the
+    // row too wide and stacks it; with a long Dutch title on a narrow iPhone Cancel,
+    // title and Done stood under each other. Kept horizontal after every layout as well.
+    m_iosNavTitle->SetMinSize(wxSize(40, -1));
+    {
+      wxBoxSizer* bar = m_btnSizerBox;
+      wxWindow* title = m_iosNavTitle;
+      Bind(wxEVT_SIZE, [this, bar, title](wxSizeEvent& ev) {
+        ev.Skip();
+        if (bar->GetOrientation() != wxHORIZONTAL) {
+          bar->SetOrientation(wxHORIZONTAL);
+          for (wxSizerItem* it : bar->GetChildren())
+            it->SetFlag((it->GetFlag() & ~(wxEXPAND | wxALIGN_CENTER_HORIZONTAL)) |
+                        wxALIGN_CENTER_VERTICAL);
+          if (wxSizerItem* it = bar->GetItem(title)) it->SetProportion(1);
+          CallAfter([this] { Layout(); });
+        }
+      });
+    }
 #ifndef OCPNIOS_OCPN_MASTER
+    // The built-in GPS has no settings: a short line under the type, so the sheet does
+    // not look empty (28 Nov 2026).
+    if (m_rbTypeInternalGPS) {
+      auto* note = new wxStaticText(
+          this, wxID_ANY, ocpnios_Tr("Uses the GPS of this device.", "Gebruikt de GPS van dit apparaat."));
+      // Grey through a style sheet: DimeControl resets the wx colour when shown.
+      note->SetForegroundColour(wxColour(0x8e, 0x8e, 0x93));
+      if (QWidget* q = note->GetHandle())
+        q->setStyleSheet("QLabel { color: #8e8e93; background: transparent; }");
+      size_t at = 0, i = 0;
+      for (wxSizerItem* it : sbSizerConnectionProps->GetChildren()) {
+        ++i;
+        if (it->GetWindow() == m_rbTypeInternalGPS ||
+            (it->IsSizer() && it->GetSizer()->GetItem(m_rbTypeInternalGPS)))
+          at = i;
+      }
+      sbSizerConnectionProps->Insert(at, note, 0, wxLEFT | wxRIGHT | wxTOP | wxBOTTOM, 10);
+      auto sync = [this, note]() {
+        const bool gps = m_rbTypeInternalGPS && m_rbTypeInternalGPS->GetValue();
+        if (note->IsShown() != gps) {
+          note->Show(gps);
+          Layout();
+        }
+      };
+      sync();
+      Bind(wxEVT_RADIOBUTTON, [sync](wxCommandEvent& e) {
+        e.Skip();
+        sync();
+      });
+      Bind(wxEVT_SHOW, [this, sync](wxShowEvent& e) {
+        e.Skip();
+        CallAfter(sync);
+      });
+    }
     IosOneProtocolRow(this, m_stNetProto, m_rbNetProtoTCP, m_rbNetProtoUDP,
                       m_rbNetProtoGPSD, m_rbNetProtoSignalK, gSizerNetProps,
                       sbSizerConnectionProps, m_stNetDataProtocol);
@@ -2528,7 +3064,7 @@ void ocpnios_ConnEditLayout(wxWindow* dlg) {
       box->SetLabel(wxEmptyString);
       break;
     }
-  ok->SetLabel(_("Done"));
+  ok->SetLabel(wxGetTranslation("Done", "opencpn"));
   wxFont bf = ok->GetFont();
   bf.SetWeight(wxFONTWEIGHT_BOLD);
   ok->SetFont(bf);
@@ -2688,7 +3224,7 @@ bool ocpnios_ShowNavWarning(wxWindow* parent, const wxString& message) {
   vbox->Add(html, 1, wxALL | wxEXPAND, 10);
   auto* buttons = new wxStdDialogButtonSizer();
   buttons->AddButton(new wxButton(&dlg, wxID_OK, _("Agree")));
-  buttons->AddButton(new wxButton(&dlg, wxID_CANCEL, _("Cancel")));
+  buttons->AddButton(new wxButton(&dlg, wxID_CANCEL, wxGetTranslation("Cancel", "opencpn")));
   buttons->Realize();
   vbox->Add(buttons, 0, wxALL | wxEXPAND, 10);
   dlg.SetSizerAndFit(vbox);

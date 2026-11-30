@@ -16,8 +16,10 @@
 #include <cmath>
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 #include <wx/wx.h>
+#include <wx/statline.h>
 
 #include <QApplication>
 #include <QMainWindow>
@@ -40,6 +42,7 @@
 #include "model/notification_manager.h"
 #include "notification_manager_gui.h"  // NotificationsList
 #include "model/idents.h"       // ID_ZOOMIN, ID_ZOOMOUT, ID_FOLLOW
+#include "model/ios_hooks.h"    // ocpnios_ScaleBarColour, declared for the core
 #include "model/own_ship.h"     // bGPSValid
 #include "canvas_options.h"
 #include "chartdb.h"  // ChartData
@@ -49,22 +52,31 @@
 #include "navutil.h"  // pConfig
 #include "ocpn_frame.h"
 #include "viewport.h"  // global_color_scheme
+#include "color_scheme.h"  // ocpnios_UiLook, ocpnios_Accent
 
 #ifdef __OCPN__IOS__
 
+int ocpnios_BarStyle();  // toolbar_ios.cpp
 QImage ocpnios_SymbolImage(const char* name, int pointSize);         // ios_look.mm
 int ocpnios_OverlayInsetLeft(wxWindow* canvas, int top, int bottom);   // window_fit.cpp
 int ocpnios_OverlayInsetRight(wxWindow* canvas, int top, int bottom);  // window_fit.cpp
 void ocpnios_ToolbarRelayout();      // toolbar_ios.cpp
 void ocpnios_StatusPanelRelayout();  // status_panel.cpp
+int ocpnios_ChartBarBand();  // below
+void ocpnios_GlassBehind(QWidget* w, int radius);  // glass_layer.mm
+bool ocpnios_HasGlass(QWidget* w);                 // glass_layer.mm
+int ocpnios_ChartBarInsetBottom(wxWindow* canvas);  // window_fit.cpp
+QRect ocpnios_SlidePlace(QWidget* w, const char* key, bool swipe, const QRect& inPlace,
+                         const QRect& area, std::function<void()> refresh);  // overlay_slide.cpp
+bool ocpnios_SlideIsOut(QWidget* w);  // overlay_slide.cpp
+QRect ocpnios_ToolbarRect();  // toolbar_ios.cpp
+
+QRect ocpnios_OverlayArea(QWidget* mw, const QRect& area);  // window_fit.cpp
+wxString ocpnios_Tr(const char* en, const char* nl);  // ios_tr.cpp
 
 namespace {
 
-wxString Tr(const char* en, const char* nl) {
-  const wxLocale* l = wxGetLocale();
-  if (l && l->GetCanonicalName().StartsWith("nl")) return wxString::FromUTF8(nl);
-  return wxString::FromUTF8(en);
-}
+wxString Tr(const char* en, const char* nl) { return ocpnios_Tr(en, nl); }
 QString Q(const wxString& s) { return QString::fromUtf8(s.utf8_str().data()); }
 
 constexpr int kButton = 44;
@@ -73,13 +85,18 @@ constexpr int kPad = 4;
 struct Look {
   QColor bar, icon, on;
 };
+// Same looks as the toolbar (toolbar_ios.cpp).
 Look CurrentLook() {
-  switch (global_color_scheme) {
-    case GLOBAL_COLOR_SCHEME_NIGHT:
+  switch (ocpnios_UiLook()) {
+    case kUiNight:
       return {QColor(0, 0, 0, 230), QColor(150, 60, 60), QColor(60, 20, 20)};
-    case GLOBAL_COLOR_SCHEME_DUSK:
-      return {QColor(28, 28, 30, 230), QColor(200, 200, 204), QColor(80, 80, 86)};
+    case kUiDusk:  // red only, as at night but brighter (toolbar_ios.cpp)
+      return {QColor(20, 12, 12, 230), QColor(208, 96, 96), QColor(80, 30, 30)};
+    case kUiDark:
+      return {QColor(22, 22, 24, 235), QColor(255, 255, 255), QColor(72, 72, 74)};
     default:
+      if (ocpnios_BarStyle() == 1)  // light bars (toolbar_ios.cpp)
+        return {QColor(255, 255, 255, 235), QColor(0, 0, 0), QColor(209, 209, 214)};
       return {QColor(40, 40, 42, 225), QColor(255, 255, 255), QColor(110, 110, 116)};
   }
 }
@@ -175,6 +192,7 @@ class Capsule : public QWidget {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     p.setPen(Qt::NoPen);
+    if (ocpnios_HasGlass(this)) return;  // the glass below is the background
     p.setBrush(m_look.bar);
     p.drawRoundedRect(rect(), 12, 12);
   }
@@ -244,6 +262,29 @@ void OpenChartOptions() {
       e.Skip();
       if (e.GetEventObject() == s_options) s_options = nullptr;
     });
+    // Its title is a line of text with a rule under it at the top of the panel
+    // (canvas_options.cpp); on iOS the title belongs in the header (review point 11).
+    const wxString title = _("Chart Panel Options");
+    std::function<bool(wxWindow*)> move = [&](wxWindow* w) {
+      for (wxWindow* c : w->GetChildren()) {
+        if (auto* st = dynamic_cast<wxStaticText*>(c)) {
+          if (st->GetLabel() != title) continue;
+          st->Hide();
+          if (wxSizer* sz = st->GetContainingSizer())
+            for (wxSizerItem* it : sz->GetChildren())
+              if (auto* line = dynamic_cast<wxStaticLine*>(it->GetWindow())) {
+                line->Hide();
+                break;
+              }
+          s_options->SetTitle(title);
+          return true;
+        }
+        if (move(c)) return true;
+      }
+      return false;
+    };
+    move(s_options);
+    s_options->Layout();
   }
   // As the MUIBar: ENC options only when the chart group holds ENCs.
   s_options->SetENCAvailable(ChartData && ChartData->IsENCInGroup(cc->m_groupIndex));
@@ -417,6 +458,11 @@ void HideCore() {
     // rotating in the middle of the screen (Xander, iPhone, 26 nov 2026).
     if (ocpnCompass* c = cc->GetCompass())
       if (c->IsShown()) c->Show(false);
+    // Also the canvas's own switch for it: both drawing paths test it with
+    // g_bShowCompassWin, so OpenCPN's compass rose and satellite box are not drawn either
+    // in the moment that Settings set g_bShowCompassWin again (a flash of the old box on
+    // leaving Settings, iPhone 17 Pro Max, 28 Nov 2026).
+    if (cc->GetShowGPSCompassWindow()) cc->SetShowGPSCompassWindow(false);
   }
 }
 
@@ -445,6 +491,7 @@ void Update() {
   }
   if (!s_zoom) {
     s_zoom = new Capsule(mw, Qt::Vertical);
+    ocpnios_GlassBehind(s_zoom, 12);  // glass_layer.mm
     s_zin = s_zoom->Add();
     s_zout = s_zoom->Add();
     s_follow = s_zoom->Add();
@@ -464,6 +511,7 @@ void Update() {
     QObject::connect(s_follow, &QToolButton::clicked, s_zoom, []() { Post(ID_FOLLOW); });
     QObject::connect(s_menu, &QToolButton::clicked, s_zoom, []() { OpenChartOptions(); });
     s_compass = new Capsule(mw, Qt::Horizontal);
+    ocpnios_GlassBehind(s_compass, 12);
     s_bell = s_compass->Add();
     s_rose = s_compass->Add();
     s_gps = s_compass->Add();
@@ -494,9 +542,10 @@ void Update() {
   const int notes = (int)noteman.GetNotificationCount();
   const int severity = notes ? (int)noteman.GetMaxSeverity() : -1;
   const QString state = QString("%1|%2|%3|%4|%5|%6|%7|%8")
-                            .arg((int)global_color_scheme)
+                            .arg((int)global_color_scheme * 100 + ocpnios_UiLook() * 10 +
+                                 ocpnios_BarStyle())
                             .arg(rot)
-                            .arg(cc->GetUpMode())
+                            .arg(UpModeWord(cc->GetUpMode()))  // also after a language change
                             .arg(gpsSym)
                             .arg(gpsColor.name())
                             .arg(cc->GetbFollow())
@@ -557,7 +606,7 @@ void Update() {
 
   // Positions: zoom bar bottom right, compass top right, clear of island and corners.
   QWidget* central = mw->centralWidget();
-  const QRect area = central ? central->geometry() : mw->rect();
+  const QRect area = ocpnios_OverlayArea(mw, central ? central->geometry() : mw->rect());
   QWidget* cw = cc->GetHandle();
   auto insetRight = [&](int top, int h) {
     if (!cw) return 0;
@@ -568,15 +617,21 @@ void Update() {
     const QSize sz = s_compass->size();
     const int top = area.top() + 8;
     const int x = area.right() - std::max(8, insetRight(top, sz.height())) - sz.width();
-    s_compass->move(x, top);
+    // Slides away with a swipe (overlay_slide.cpp, build 11).
+    s_compass->move(ocpnios_SlidePlace(s_compass, "CompassBox", true, QRect(QPoint(x, top), sz),
+                                       area, []() { Update(); })
+                        .topLeft());
     s_compass->setVisible(s_compassWanted != 0);
     s_compass->raise();
   }
   {
     const QSize sz = s_zoom->size();
-    const int top = area.bottom() - 8 - sz.height();
+    // Above the chart bar when it shows (its keys run under the bar otherwise).
+    const int top = area.bottom() - 8 - sz.height() - ocpnios_ChartBarBand();
     const int x = area.right() - std::max(8, insetRight(top, sz.height())) - sz.width();
-    s_zoom->move(x, top);
+    s_zoom->move(ocpnios_SlidePlace(s_zoom, "ZoomBar", true, QRect(QPoint(x, top), sz), area,
+                                    []() { Update(); })
+                     .topLeft());
     s_zoom->show();
     s_zoom->raise();
   }
@@ -585,22 +640,34 @@ void Update() {
   // portrait (Xander 26 nov 2026: "na kantelen en weer terug valt op de iphone de
   // zoomfactor weg").
   {
-    if (!s_scale) s_scale = new QLabel(mw);
+    if (!s_scale) {
+      s_scale = new QLabel(mw);
+      ocpnios_GlassBehind(s_scale, 12);
+    }
     {
-      const int scale = (int)cc->GetScaleValue();
+      // The chart's own scale (true since the core counts physical pixels on a Retina
+      // screen, chcanv.cpp SetDisplaySizeMM, #3117), to three figures: OpenCPN rounds
+      // 1:13479 to 1:13000, 3.6% off.
+      const double exact = cc->GetVP().chart_scale;
+      const double round =
+          exact > 0 ? std::max(1.0, std::pow(10.0, std::floor(std::log10(exact)) - 2)) : 1;
+      const int scale = (int)(std::lround(exact / round) * round);
       const QString text = scale < 1000000 ? QString("1:%1").arg(scale)
                                             : QString("1:%1 M").arg(scale / 1e6, 0, 'f', 1);
       const Look l = s_zoom->look();
       const QString style = QString("QLabel { background: %1; color: %2; border-radius: 12px;"
                                     " padding: 0 12px; font-size: 15px; font-weight: 600; }")
-                                .arg(l.bar.name(QColor::HexArgb), l.icon.name());
+                                .arg(ocpnios_HasGlass(s_scale) ? QString("transparent")
+                                                               : l.bar.name(QColor::HexArgb),
+                                     l.icon.name());
       if (s_scale->styleSheet() != style) s_scale->setStyleSheet(style);
       if (s_scale->text() != text) s_scale->setText(text);
       s_scale->adjustSize();
       const int h = kButton + 2 * kPad;
       s_scale->resize(s_scale->width(), h);
       s_scale->move(s_zoom->x() - 8 - s_scale->width(), s_zoom->y() + s_zoom->height() - h);
-      s_scale->show();
+      // Goes with the zoom bar.
+      s_scale->setVisible(!ocpnios_SlideIsOut(s_zoom));
       s_scale->raise();
     }
   }
@@ -686,6 +753,9 @@ void ocpnios_CoreOverlaysOff() {
 
 int ocpnios_CompassWanted() { return s_compassWanted; }
 
+// Own tests only (test_screen_ios.cpp): the sheet of the layers button, as a tap opens it.
+void ocpnios_TestChartOptions() { OpenChartOptions(); }
+
 void ocpnios_SetCompassWanted(bool wanted) {
   s_compassWanted = wanted ? 1 : 0;
   SaveCompassWanted();
@@ -693,3 +763,43 @@ void ocpnios_SetCompassWanted(bool wanted) {
 }
 
 #endif  // __OCPN__IOS__
+
+// Height of the chart bar (piano) at the bottom of the chart while it shows, in points;
+// 0 when hidden. The bars and boxes on the chart keep clear of it (build 11).
+int ocpnios_ChartBarBand() {
+  ChartCanvas* cc = gFrame ? gFrame->GetPrimaryCanvas() : nullptr;
+  if (!cc || !g_bShowChartBar || !cc->GetPiano()) return 0;
+  // Without the home indicator strip the chart bar keeps below it (piano.cpp): the area
+  // for the overlays already ends above that strip (ocpnios_OverlayArea).
+  return std::max(0, cc->GetPianoHeight() - ocpnios_ChartBarInsetBottom(cc));
+}
+
+// The controls on the chart that a floating box must not cover, in main window
+// coordinates: compass box, zoom bar, scale and the toolbar.
+std::vector<QRect> ocpnios_OverlayObstacles() {
+  std::vector<QRect> out;
+  QMainWindow* mw = MainWindow();
+  if (!mw) return out;
+  for (QWidget* w : {(QWidget*)s_compass.data(), (QWidget*)s_zoom.data(), (QWidget*)s_scale.data()})
+    if (w && w->isVisible()) out.push_back(QRect(w->mapTo(mw, QPoint(0, 0)), w->size()));
+  const QRect tb = ocpnios_ToolbarRect();
+  if (tb.isValid()) out.push_back(QRect(mw->mapFromGlobal(tb.topLeft()), tb.size()));
+  return out;
+}
+
+// The bar style changed (toolbar_ios.cpp): restyle at once.
+void ocpnios_MapControlsRestyle() { Update(); }
+
+// The scale bar on the chart (ChartCanvas::ScaleBarDraw): OpenCPN draws it in universal
+// black in every colour scheme, which is lost on the dark chart at dusk and night (visual
+// review build 13 r2, D5). There in the red of the status box's figures (status_panel.cpp).
+wxColour ocpnios_ScaleBarColour(const wxColour& colour) {
+  switch (ocpnios_UiLook()) {
+    case kUiNight:
+      return wxColour(170, 70, 70);
+    case kUiDusk:
+      return wxColour(208, 96, 96);
+    default:
+      return colour;
+  }
+}

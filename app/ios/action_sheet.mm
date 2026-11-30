@@ -10,6 +10,7 @@
 #import <UIKit/UIKit.h>
 
 #include <QAction>
+#include "color_scheme.h"  // ocpnios_UiNight
 #include <QMenu>
 #include <QPointer>
 #include <QTimer>
@@ -49,6 +50,10 @@ void Present(UIAlertController* ac, QWidget* anchor) {
     ac.popoverPresentationController.sourceRect =
         CGRectMake(g.x(), g.y(), anchor->width(), anchor->height());
   }
+  // Dusk and night: the lines in the dimmed red, not white or blue (design review 28 Nov).
+  if (ocpnios_UiNight())
+    ac.view.tintColor = [UIColor colorWithRed:0xd0 / 255.0 green:0x60 / 255.0 blue:0x60 / 255.0
+                                        alpha:1];
   [vc presentViewController:ac animated:YES completion:nil];
 }
 
@@ -107,6 +112,21 @@ void ocpnios_ShowMenuSheet(const QList<QAction*>& menus, QWidget* anchor, const 
                                           message:nil
                                    preferredStyle:UIAlertControllerStyleActionSheet];
   NSString* cancelText = cancel.toNSString();
+  // Plain actions first (a window's own actions that moved into this menu, e.g. Weather
+  // Routing's Compute and Export, wr_ios.cpp), then the menus.
+  for (QAction* a : menus) {
+    if (!a->isVisible() || a->menu() || a->isSeparator()) continue;
+    QPointer<QAction> pa(a);
+    UIAlertAction* act = [UIAlertAction actionWithTitle:Plain(a->text())
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction*) {
+                                                  QTimer::singleShot(350, [pa] {
+                                                    if (pa && pa->isEnabled()) pa->trigger();
+                                                  });
+                                                }];
+    act.enabled = a->isEnabled();
+    [ac addAction:act];
+  }
   for (QAction* top : menus) {
     if (!top->isVisible() || !top->menu()) continue;
     QPointer<QMenu> pm(top->menu());
