@@ -31,7 +31,6 @@ OpenCPN 5.14.2. The format follows [Keep a Changelog](https://keepachangelog.com
   catalogue gets (Documents/Kaarten/ENC/NL_INLAND, for example) at the next start.
 - iPad: sheets such as Get forecast keep their height at dusk and night; they grew
   taller when the status bar was hidden.
-- VoiceOver: the escape gesture (two-finger scrub) closes a popover on iPad.
 - A window closed during a switch between day, dusk and night (or light and dark) opens
   again fully in the new look; Weather Routing came back half dark, half light.
 - Open sheets turn red at once on a switch to dusk or night, without a white flash; the
