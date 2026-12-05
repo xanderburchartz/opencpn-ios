@@ -37,11 +37,34 @@ BUILD="$("$PB" -c 'Print :CFBundleVersion' "$SRC/Info.plist")"
 NAME="$("$PB" -c 'Print :CFBundleName' "$SRC/Info.plist")"
 echo "app $BID $VER ($BUILD)"
 
+# De dSYM moet erbij (zie onder): zonder passende dSYM met regelinformatie stopt het script,
+# voordat er iets is leeggemaakt; een build zonder blijft bij een crash onleesbaar.
+DSYM="$SRC.dSYM"
+DSYM_UUID=""; APP_UUID=""; DSYM_INFO=0
+if [ -d "$DSYM" ]; then
+  DSYM_UUID=$(xcrun dwarfdump --uuid "$DSYM" | awk '{print $2}') || DSYM_UUID=""
+  APP_UUID=$(xcrun dwarfdump --uuid "$SRC/opencpn" | awk '{print $2}') || APP_UUID=""
+  DSYM_INFO=$(xcrun size -m "$DSYM/Contents/Resources/DWARF/opencpn" |
+    awk '/Section __debug_info:/{n=$3} END{print n+0}') || DSYM_INFO=0
+fi
+if [ -z "$DSYM_UUID" ] || [ "$DSYM_UUID" != "$APP_UUID" ] || [ "$DSYM_INFO" -le 0 ]; then
+  echo "gestopt: geen passende dSYM met regelinformatie ($DSYM); eerst device-release opnieuw bouwen" >&2
+  exit 1
+fi
+
 # Een archief zoals Xcode het maakt: Products/Applications/<app> plus Info.plist.
 ARCH="$OUT/OpenCPN.xcarchive"
 rm -rf "$OUT"
 mkdir -p "$ARCH/Products/Applications" "$ARCH/dSYMs"
 rsync -a "$SRC/" "$ARCH/Products/Applications/opencpn.app/"
+# dSYM (gemaakt door build-ocpn-ios.sh device-release) mee in het archief en de upload, zodat
+# Xcode Organizer en App Store Connect de crashlogs zelf symboliseren. UUID en regelinformatie
+# (__debug_info) zijn boven gecontroleerd. Een kopie per buildnummer blijft in
+# build/testflight-dsyms (de map $OUT wordt bij elke run leeggemaakt).
+rsync -a "$DSYM" "$ARCH/dSYMs/"
+mkdir -p "$ROOT/build/testflight-dsyms$SFX/$BUILD"
+rsync -a "$DSYM" "$ROOT/build/testflight-dsyms$SFX/$BUILD/"
+echo "dSYM in archief: $DSYM_UUID"
 # Eventuele ontwikkelondertekening en profiel eruit; Xcode tekent opnieuw.
 rm -f "$ARCH/Products/Applications/opencpn.app/embedded.mobileprovision"
 # Entitlements meegeven zoals een Xcode-archief dat doet: de export neemt ze over uit de
@@ -113,7 +136,7 @@ cat > "$OUT/ExportOptions.plist" <<EOF
 	<key>teamID</key>
 	<string>$OCPNIOS_TEAM_ID</string>
 	<key>uploadSymbols</key>
-	<false/>
+	<true/>
 	<key>manageAppVersionAndBuildNumber</key>
 	<false/>
 	<key>testFlightInternalTestingOnly</key>

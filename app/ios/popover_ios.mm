@@ -5,8 +5,12 @@
 // Copyright (C) 2026 the OpenCPN for iOS contributors. GPL-2.0-or-later.
 
 #import <UIKit/UIKit.h>
+#import <objc/runtime.h>
 
+#include <QApplication>
 #include <QColor>
+#include <QMetaObject>
+#include <QPushButton>
 #include <QPoint>
 #include <QWidget>
 #include <QWindow>
@@ -31,6 +35,31 @@ UIView* ViewOf(QWidget* w) {
   return reinterpret_cast<UIView*>(w->windowHandle()->winId());
 }
 
+// VoiceOver's escape (two-finger scrub) on a popover: closed as by a tap beside it, which
+// a VoiceOver user cannot aim at (review of the popovers, K5). Qt's view of the window does
+// not handle the escape itself; it gets this method once, and it acts only for a popover
+// (window_fit.cpp: ocpnios_sheet 5) that has its Done button.
+BOOL PopoverEscape(id self, SEL) {
+  for (QWidget* top : QApplication::topLevelWidgets()) {
+    if (!top->isVisible() || top->property("ocpnios_sheet").toInt() != 5) continue;
+    if (!top->windowHandle() || reinterpret_cast<UIView*>(top->windowHandle()->winId()) != self)
+      continue;
+    auto* done = top->findChild<QPushButton*>("ocpnios_sheet_done");
+    if (!done) return NO;
+    // Queued: the click closes the window that VoiceOver is asking.
+    QMetaObject::invokeMethod(done, "click", Qt::QueuedConnection);
+    return YES;
+  }
+  return NO;
+}
+
+void AddEscape(UIView* v) {
+  static bool added = false;
+  if (added || !v) return;
+  added = class_addMethod([v class], @selector(accessibilityPerformEscape),
+                          reinterpret_cast<IMP>(PopoverEscape), "B@:");
+}
+
 }  // namespace
 
 void ocpnios_PopoverArrowHide(QWidget* w) { Drop(w); }
@@ -38,6 +67,7 @@ void ocpnios_PopoverArrowHide(QWidget* w) { Drop(w); }
 void ocpnios_PopoverArrow(QWidget* w, int side, const QPoint& tip, const QColor& fill,
                           bool edge) {
   UIView* v = ViewOf(w);
+  AddEscape(v);
   if (!v || !v.superview) return;
   // From Qt's global coordinates to those of the superview: the window's view stands
   // where Qt put the window.
@@ -121,4 +151,13 @@ void ocpnios_PopoverArrow(QWidget* w, int side, const QPoint& tip, const QColor&
   // Just above the window's view: under windows raised later.
   if (a.superview != v.superview) [a removeFromSuperview];
   [v.superview insertSubview:a aboveSubview:v];
+}
+
+// Own tests only (test_screen_ios.cpp, "popover/escape"): VoiceOver's escape on the open
+// popover's window, as VoiceOver sends it to the view that holds the focused element.
+bool ocpnios_TestPopoverEscape() {
+  for (QWidget* top : QApplication::topLevelWidgets())
+    if (top->isVisible() && top->property("ocpnios_sheet").toInt() == 5 && top->windowHandle())
+      return [reinterpret_cast<UIView*>(top->windowHandle()->winId()) accessibilityPerformEscape];
+  return false;
 }

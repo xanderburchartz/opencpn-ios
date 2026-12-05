@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Fri, 04 Dec 2026 06:39:32 +0100
+Subject: [PATCH] Waypoint icons: dim the SVG mark icons at dusk and night
+
+ReloadAllIcons() dims the iconImage of every mark icon for dusk and night,
+but ProcessExtendedIcon() already made piconBitmap from the undimmed image,
+and GetIconBitmap() returns that bitmap. So the SVG mark icons (the
+extended set, which many waypoints use) stayed at full brightness at
+night, while the legacy icons and the other chart symbols were dimmed.
+
+Drop the bitmap after dimming the image, so that GetIconBitmap() makes a
+new one from the dimmed image. Before the first bitmap is dropped, advance
+the icon generation once, so that no RoutePoint keeps a deleted bitmap.
+Day is unchanged.
+
+All platforms.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/src/waypointman_gui.cpp | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/gui/src/waypointman_gui.cpp b/gui/src/waypointman_gui.cpp
+--- a/gui/src/waypointman_gui.cpp
++++ b/gui/src/waypointman_gui.cpp
+@@ -488,6 +488,7 @@ void WayPointmanGui::ProcessDefaultIcons(double displayDPmm) {
+ void WayPointmanGui::ReloadAllIcons(double displayDPmm) {
+   ProcessIcons(g_StyleManager->GetCurrentStyle(), displayDPmm);
+ 
++  bool bitmaps_dropped = false;
+   for (unsigned int i = 0; i < m_waypoint_man.m_pIconArray->GetCount(); i++) {
+     MarkIcon *pmi = (MarkIcon *)m_waypoint_man.m_pIconArray->Item(i);
+     wxImage dim_image;
+@@ -497,6 +498,17 @@ void WayPointmanGui::ReloadAllIcons(double displayDPmm) {
+     } else if (m_waypoint_man.m_cs == GLOBAL_COLOR_SCHEME_NIGHT) {
+       dim_image = m_waypoint_man.CreateDimImage(pmi->iconImage, .20);
+       pmi->iconImage = dim_image;
++    } else {
++      continue;
++    }
++    // ProcessExtendedIcon() already made the bitmap from the undimmed image:
++    // drop it, GetIconBitmap() makes a new one from the dimmed image.
++    if (pmi->piconBitmap) {
++      if (!bitmaps_dropped) m_waypoint_man.m_icon_generation++;
++      bitmaps_dropped = true;
++      delete pmi->piconBitmap;
++      pmi->piconBitmap = NULL;
++      pmi->icon_texture = 0;
+     }
+   }
+   ReloadRoutepointIcons();
+-- 
+2.50.1
+

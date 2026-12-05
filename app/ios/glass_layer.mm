@@ -45,8 +45,10 @@ UIVisualEffect* GlassEffect(bool overChart) {
     // follows the content below by itself. Dark mode on the chart: the same dark tint. The
     // chart keeps its day colours there, and the plain glass over them turned light blue
     // with the white figures on it (visual review build 13 r2, B10).
+    // At 55 % the yellow land of the dusk and night chart showed through as olive, with
+    // the red figures on it hard to read (review 13.1, R3): as dense as the dark tint.
     if (ocpnios_UiNight())
-      g.tintColor = [UIColor colorWithRed:0.10 green:0.02 blue:0.02 alpha:0.55];
+      g.tintColor = [UIColor colorWithRed:0.06 green:0.01 blue:0.01 alpha:0.72];
     else if (overChart && (ocpnios_UiLook() == kUiDark ||
                            (ocpnios_UiLook() == kUiLight && BarStyleNow() == 0)))
       g.tintColor = [UIColor colorWithWhite:0.08 alpha:0.62];

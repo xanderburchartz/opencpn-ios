@@ -153,9 +153,15 @@ UIView* HostView() {
       if (w.isKeyWindow) key = w;
     if (!key && ((UIWindowScene*)sc).windows.count) key = ((UIWindowScene*)sc).windows.firstObject;
   }
+  // The topmost controller whose view is in a window: one still being presented (an
+  // alert for the question a long press's left up asked) has none yet, and UIKit stops
+  // the app when a menu is shown from there (opencpn-ios issue 7).
   UIViewController* vc = key.rootViewController;
-  while (vc.presentedViewController) vc = vc.presentedViewController;
-  return vc ? vc.view : key;
+  // viewIfLoaded: asking for the view would load it.
+  UIView* host = vc.viewIfLoaded.window ? vc.viewIfLoaded : key;
+  for (vc = vc.presentedViewController; vc; vc = vc.presentedViewController)
+    if (vc.viewIfLoaded.window) host = vc.viewIfLoaded;
+  return host;
 }
 
 // A menu never brings the keyboard. A text field that had the focus (Route Manager's

@@ -80,6 +80,35 @@ copy_fetched() {
   done
 }
 
+# device-release: met regelinformatie (-g), zodat na het bouwen een dSYM gemaakt kan worden.
+# Zonder dSYM bleven de crashlogs van TestFlight onleesbaar in Xcode Organizer (crashes van
+# 2 dec 2026, build 13.1.1). De optimalisatie blijft -O3.
+DEBUGINFO_ARG=()
+[ "$TARGET" = device-release ] && DEBUGINFO_ARG=(
+  -DCMAKE_C_FLAGS_RELEASE="-O3 -DNDEBUG -g"
+  -DCMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG -g"
+  -DCMAKE_OBJC_FLAGS_RELEASE="-O3 -DNDEBUG -g"
+  -DCMAKE_OBJCXX_FLAGS_RELEASE="-O3 -DNDEBUG -g")
+
+# dSYM naast de app (build/device-release/ocpn/opencpn.app.dSYM), daarna de debugverwijzingen
+# uit de binary (strip -S: geen paden van de bouwmachine in de app; de UUID blijft gelijk).
+# Alleen als de binary nog debugverwijzingen (OSO) heeft: na een build zonder nieuwe link is hij
+# al gestript, en dsymutil zou dan een lege dSYM met dezelfde UUID maken. De bestaande blijft dan.
+# package-testflight.sh neemt de dSYM mee in het archief en de upload.
+make_dsym() {
+  local app="$BLD/opencpn.app" dsym="$BLD/opencpn.app.dSYM" oso
+  [ -f "$app/opencpn" ] || return 0
+  oso=$(xcrun nm -ap "$app/opencpn" | awk '/ OSO /{n++} END{print n+0}')
+  if [ "$oso" -eq 0 ]; then
+    echo "dSYM: binary zonder debugverwijzingen (al gestript of zonder -g); $dsym niet vernieuwd" >&2
+    return 0
+  fi
+  rm -rf "$dsym"
+  xcrun dsymutil "$app/opencpn" -o "$dsym" || return 1
+  xcrun strip -S "$app/opencpn" || return 1
+  echo "dSYM: $dsym ($(xcrun dwarfdump --uuid "$dsym" | awk '{print $2}'))" >&2
+}
+
 configure() {
   make_farm
   copy_fetched
@@ -91,6 +120,7 @@ configure() {
     -DFETCHCONTENT_SOURCE_DIR_RAPIDJSON_SRC="$ROOT/build/$TARGET/fetched-src/rapidjson" \
     ${OCPNIOS_JSON_SRC:+-DFETCHCONTENT_SOURCE_DIR_JSON="$OCPNIOS_JSON_SRC"} \
     -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+    ${DEBUGINFO_ARG[@]+"${DEBUGINFO_ARG[@]}"} \
     -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0 \
     -DOCPNIOS_ROOT="$ROOT" \
     -DOCPNIOS_DEPS="$ROOT/build/$DEPS_TARGET/deps-install" \
@@ -112,7 +142,10 @@ build() {
   echo "bouwen met -j$n (kernen $cores, load ${load:-?})" >&2
   local jobs=("-j$n")
   for a in "$@"; do case "$a" in -j*) jobs=() ;; esac; done
-  nice -n 19 cmake --build "$BLD" -- -k 0 ${jobs[@]+"${jobs[@]}"} "$@"
+  nice -n 19 cmake --build "$BLD" -- -k 0 ${jobs[@]+"${jobs[@]}"} "$@" || return 1
+  if [ "$TARGET" = device-release ]; then
+    make_dsym || return 1
+  fi
 }
 
 case "$STEP" in

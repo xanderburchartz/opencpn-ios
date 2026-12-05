@@ -17,6 +17,10 @@ msgstr "%1 sjökort"
 msgid "%d charts"
 msgstr "%d sjökort"
 
+#: window_fit.cpp
+msgid "%d of %d"
+msgstr "%d av %d"
+
 #: options_ios.cpp, plugin_list_ios.cpp
 msgid "1 chart"
 msgstr "1 sjökort"
@@ -149,6 +153,10 @@ msgstr "Kurs över grund (COG)"
 msgid "Course-up damping"
 msgstr "Dämpning kurs upp"
 
+#: crash_report.mm
+msgid "Crash report"
+msgstr "Kraschrapport"
+
 #: options_ios.cpp
 msgid "Daily tracks"
 msgstr "Dagliga spår"
@@ -224,6 +232,10 @@ msgstr "GPS-status"
 #: plugin_rows_ios.cpp
 msgid "GRIB"
 msgstr "GRIB"
+
+#: crash_report.mm
+msgid "GitHub issues are public."
+msgstr "GitHub-ärenden är offentliga."
 
 #: options_ios.cpp
 msgid "Group"
@@ -349,6 +361,10 @@ msgstr "Inga navigationskällor hittades."
 msgid "North"
 msgstr "Norr"
 
+#: crash_report.mm
+msgid "Not now"
+msgstr "Inte nu"
+
 #: map_controls_ios.cpp
 msgid "Notifications"
 msgstr "Notiser"
@@ -369,9 +385,17 @@ msgstr "På"
 msgid "Only for a connection with output."
 msgstr "Endast för en anslutning med utdata."
 
+#: crash_report.mm
+msgid "Open as GitHub issue"
+msgstr "Öppna som GitHub-ärende"
+
 #: plugin_rows_ios.cpp
 msgid "Open source autopilot"
 msgstr "Autopilot med öppen källkod"
+
+#: crash_report.mm
+msgid "OpenCPN stopped unexpectedly last time. Send a report?"
+msgstr "OpenCPN avslutades oväntat förra gången. Skicka en rapport?"
 
 #: options_ios.cpp
 msgid "Other"
@@ -469,7 +493,7 @@ msgstr "Sök"
 msgid "Select the sources to add (receive only):"
 msgstr "Lägg till, endast mottagning:"
 
-#: route_manager_ios.cpp
+#: crash_report.mm, route_manager_ios.cpp
 msgid "Share"
 msgstr "Dela"
 

@@ -56,7 +56,8 @@ constexpr qint64 kLongPressMs = 500;      // long press: the menu opens while st
 // Het event gaat naar het diepste wx-venster onder de vinger. Let op: de kaart
 // (ChartCanvas) koppelt met gebaar-events geen dubbelklik in zijn event-tabel; de
 // OpenCPN-patch koppelt wxEVT_LEFT_DCLICK daarom apart (chcanv.cpp).
-void PostMouse(QWidget* target, const QPointF& global, wxEventType type) {
+// Queued, or with now == true handled here and now (it may run a dialog's event loop).
+void PostMouse(QWidget* target, const QPointF& global, wxEventType type, bool now = false) {
   QWidget* at = QApplication::widgetAt(global.toPoint());
   if (!at) at = target;
   wxWindow* win = nullptr;
@@ -72,7 +73,12 @@ void PostMouse(QWidget* target, const QPointF& global, wxEventType type) {
   ev->SetId(win->GetId());
   ev->m_x = local.x();
   ev->m_y = local.y();
-  win->GetEventHandler()->QueueEvent(ev);
+  if (now) {
+    win->GetEventHandler()->ProcessEvent(*ev);
+    delete ev;
+  } else {
+    win->GetEventHandler()->QueueEvent(ev);
+  }
 }
 
 // The chart (ChartCanvas or a window inside it). A long press opens the chart's menu
@@ -238,16 +244,27 @@ class PinchFilter : public QObject {
     if (!m_tapDown || m_tapMoved || m_tapMulti || !m_tapTarget || m_active) return;
     m_lastTapValid = false;
     m_longPending = true;
+    // The left button up ends the touch on the chart, so its rest is swallowed from here,
+    // not only once the menu is open: lifting the finger before that came as a second left
+    // up, which asked a question again inside the first (making a route: "Use nearby
+    // waypoint?") and Qt stopped the app.
+    m_longFired = true;
+    m_staleId = m_tapId;
     // As ChartCanvas::OnLongPress on the desktop: the left button up first, so that the
-    // chart does not stay in a drag (m_leftdown), then the right button down.
-    PostMouse(m_tapTarget, m_tapStart, wxEVT_LEFT_UP);
-    PostMouse(m_tapTarget, m_tapStart, wxEVT_RIGHT_DOWN);
+    // chart does not stay in a drag (m_leftdown), then the right button down. The left up
+    // is handled before the right down is queued: a question it asks is answered before the
+    // menu opens. With both queued, the question's event loop opened the menu over it, and
+    // a choice there (End Route, Drop Mark) changed the route under the question, which
+    // went on with it after the answer (opencpn-ios issue 7).
+    const QPointer<QWidget> target(m_tapTarget);
+    const QPointF at = m_tapStart;
+    PostMouse(target, at, wxEVT_LEFT_UP, true);
+    if (target) PostMouse(target, at, wxEVT_RIGHT_DOWN);
   }
 
  public:
-  // The iOS menu opens (context_menu_ios.mm). After a long press: the haptic tap, and
-  // the rest of the touch is swallowed, since UIKit now has it. Without a menu (no menu
-  // for that place) nothing of the touch is taken away.
+  // The iOS menu opens (context_menu_ios.mm). After a long press: the haptic tap; the
+  // rest of the touch is swallowed already (LongPressNow), and UIKit now has it.
   void MenuOpened() {
     if (!m_longPending) return;
     m_longPending = false;
@@ -361,7 +378,7 @@ class PinchFilter : public QObject {
   QElapsedTimer m_tapTimer;
   QTimer* m_longTimer = nullptr;
   bool m_longPending = false;  // a long press asked for the menu; not open yet
-  bool m_longFired = false;  // the menu is open; the rest of this touch is swallowed
+  bool m_longFired = false;  // a long press fired; the rest of this touch is swallowed
   int m_tapId = -1;          // touch point of the present tap
   int m_staleId = -1;        // the point UIKit took over for the menu (see Live)
   bool m_lastTapValid = false;

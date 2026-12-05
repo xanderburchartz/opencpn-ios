@@ -5,6 +5,50 @@ OpenCPN 5.14.2. The format follows [Keep a Changelog](https://keepachangelog.com
 
 ## [Unreleased]
 
+## [Build 13.2] - 2026-12-05
+
+### Added
+- Weather Routing: each routing shows its state at the right of its name, with a symbol:
+  progress and distance to go while computing, done, failed or waiting.
+- Weather Routing: while computing, the window becomes a half-height sheet over the chart
+  (on a phone in landscape almost full height, at the left), so the routes can be seen
+  growing; drag the grabber to full height or back. A bar at the top shows the progress
+  of the whole run, then done, or how many were stopped or failed.
+- After an unexpected stop, the next start offers a crash report in a sheet: app and iOS
+  version, device model, the cause and stack where known, and the last actions in the app.
+  Share it, open it as a GitHub issue, or choose Not now. Nothing is sent without a tap.
+
+### Fixed
+- Weather Routing no longer crashes when the GRIB panel is open without a valid GRIB file.
+- No more crash while drawing waypoints after the mark icons were reloaded.
+- Waypoint icons are dimmed at dusk and night, like the other chart symbols.
+- No more crash when a route is finished from the chart menu while the app asks whether to use a nearby waypoint.
+- Weather Routing: "Compute all" with nothing left to compute no longer leaves an endless
+  busy bar under the list.
+- Download Charts: after Done the chart update is quicker, and preparing ENC charts counts
+  up ("3 of 20") instead of showing a distance under the title. Charts and catalogues that
+  an earlier build downloaded into the app's own data folder move to the folder a new
+  catalogue gets (Documents/Kaarten/ENC/NL_INLAND, for example) at the next start.
+- iPad: sheets such as Get forecast keep their height at dusk and night; they grew
+  taller when the status bar was hidden.
+- VoiceOver: the escape gesture (two-finger scrub) closes a popover on iPad.
+- A window closed during a switch between day, dusk and night (or light and dark) opens
+  again fully in the new look; Weather Routing came back half dark, half light.
+- Open sheets turn red at once on a switch to dusk or night, without a white flash; the
+  GRIB forecast sheet on iPhone stayed in day colours.
+- Segment bars and tab pickers in open sheets (such as World in the GRIB forecast sheet)
+  follow a switch to dark mode; they stayed light.
+- Tactics laylines, wind barb and current on the chart are dimmed at dusk and night, as
+  other chart colours; they were the brightest lines on the screen.
+- Glass boxes on the chart (scale) at dusk and night stay dark over land; the land showed
+  through as olive behind the red figures.
+- Dashboard compass at dusk: the rose and its letters are readable; they were almost black.
+- At dusk and night the world background chart is dark: black water and dark land, as
+  on vector charts. The water was a large blue-grey area and the land kept its day colour.
+- CM93: outside the areas the CM93 set covers, the chart shows the world map instead of a
+  large grey area (seen in North America and Asia).
+- CM93: charts on screen are drawn also when the centre of the view lies outside the CM93 set.
+
 ## [Build 13.1] - 2026-11-30
 
 ### Changed

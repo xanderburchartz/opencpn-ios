@@ -40,6 +40,11 @@
 
 int ocpnios_TextPx(int px);  // ios_look.mm (Dynamic Type)
 QImage ocpnios_SymbolImage(const char* name, int pointSize);  // ios_look.mm
+// Weather Routing's State column (wr_progress_ios.cpp, opencpn-ios #8).
+bool ocpnios_WrStateColumn(const QString& head);
+int ocpnios_WrState(const QString& v, int* pct, QString* label);
+QColor ocpnios_WrStateColour(int kind);
+void ocpnios_WrDrawState(QPainter* p, const QRectF& r, int kind, int pct, const QColor& c);
 
 // A date as a list gives it ("2026-11-12 20:01", Download Charts) in the order and form of
 // the iOS region and in the time zone chosen under Units (testers, build 13); anything else
@@ -134,13 +139,58 @@ class TwoLineRows : public QStyledItemDelegate {
       const QColor c = qvariant_cast<QBrush>(fv).color();
       if (c.isValid() && c.saturation() > 80) fg = c;
     }
-    p->setPen(fg);
-    p->drawText(r, Qt::AlignLeft | Qt::AlignTop,
-                QFontMetrics(f).elidedText(t.data().toString(), Qt::ElideRight, r.width()));
-    QStringList parts;
+    // Weather Routing: the routing's state on the title line, at the right, with a symbol;
+    // while computing its progress and a thin bar at the bottom of the row (opencpn-ios #8:
+    // the state was the last grey item and ran off the iPhone).
     const QAbstractItemModel* m = i.model();
+    int stateCol = -1, kind = 0, pct = 0;
+    QString stateText, stateLabel;
+    for (int c = 0; m && c < m->columnCount(); c++)
+      if (c != m_title && c != m_icon &&
+          ocpnios_WrStateColumn(m->headerData(c, Qt::Horizontal).toString())) {
+        stateCol = c;
+        stateText = i.sibling(i.row(), c).data().toString().trimmed();
+        kind = ocpnios_WrState(stateText, &pct, &stateLabel);
+        break;
+      }
+    QRect titleRect = r;
+    if (kind) {
+      QFont sf = f;
+      sf.setPixelSize(ocpnios_TextPx(15));
+      sf.setWeight(kind == 4 ? QFont::Normal : QFont::DemiBold);
+      const QColor sc = ocpnios_WrStateColour(kind);
+      const QFontMetrics sm(sf);
+      const int lineH = QFontMetrics(f).height();
+      const int sym = ocpnios_TextPx(15);
+      const int tw = sm.horizontalAdvance(stateLabel);
+      const int x = r.right() - tw;
+      p->setFont(sf);
+      p->setPen(sc);
+      p->drawText(QRect(x, r.top(), tw + 1, lineH), Qt::AlignRight | Qt::AlignVCenter, stateLabel);
+      ocpnios_WrDrawState(p, QRectF(x - sym - ocpnios_TextPx(5), r.top() + (lineH - sym) / 2.0, sym, sym),
+                          kind, pct, sc);
+      titleRect.setRight(x - sym - ocpnios_TextPx(12));
+      if (kind == 1) {
+        const qreal h = std::max(2, ocpnios_TextPx(3));
+        const QRectF track(r.left(), o.rect.bottom() - h - 1, r.width(), h);
+        p->setRenderHint(QPainter::Antialiasing);
+        p->setPen(Qt::NoPen);
+        p->setBrush(Dark() ? QColor(0x3a, 0x3a, 0x3c) : QColor(0xe5, 0xe5, 0xea));
+        p->drawRoundedRect(track, h / 2, h / 2);
+        p->setBrush(sc);
+        p->drawRoundedRect(QRectF(track.left(), track.top(), track.width() * std::max(pct, 2) / 100.0, h),
+                           h / 2, h / 2);
+      }
+      p->setFont(f);
+    }
+    p->setPen(fg);
+    p->drawText(titleRect, Qt::AlignLeft | Qt::AlignTop,
+                QFontMetrics(f).elidedText(t.data().toString(), Qt::ElideRight, titleRect.width()));
+    QStringList parts;
+    // A failure keeps its reason ("Land: Failed"), first in the grey line.
+    if (kind == 3) parts << stateText;
     for (int c = 0; m && c < m->columnCount(); c++) {
-      if (c == m_title || c == m_icon) continue;
+      if (c == m_title || c == m_icon || (kind && c == stateCol)) continue;
       QString v = i.sibling(i.row(), c).data().toString().trimmed();
       v = ocpnios_ListDate(v);
       if (!v.isEmpty()) parts << v;

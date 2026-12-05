@@ -1,0 +1,220 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Fri, 04 Dec 2026 06:23:31 +0100
+Subject: [PATCH] RoutePoint: reload a cached icon after the icon set changed
+
+RoutePoint caches a pointer to its icon bitmap in m_pbmIcon. The bitmaps
+are owned by WayPointman and deleted by WayPointmanGui::ProcessIcons()
+(colour scheme change, icon reload) and when an icon is replaced
+(ProcessIcon() with an existing key, e.g. AddCustomWaypointIcon() from a
+plugin). Only the points in the waypoint list are told to reload, and
+only after ProcessIcons(); replacing a single icon tells no point at all.
+A point that is not in that list, or any point after an icon was
+replaced, keeps a pointer to a deleted bitmap. A crash report from iOS
+shows a crash in DrawGL(); calling ProcessIcons() without the reload
+reproduces the same stack.
+
+Add an icon generation counter to WayPointman. It is incremented before
+any icon bitmap is deleted and when a new icon set is complete.
+ReLoadIcon() records the generation; Draw(), DrawGL() and GetIconBitmap()
+reload the icon when it no longer matches: one integer comparison per
+point per frame, no search. EnableDragHandle() now takes the icon through
+GetIconBitmap(). WayPointman::GetIconBitmap() returns NULL for an empty
+icon array instead of reading item 0, Draw() returns early without an
+icon as DrawGL() already does, and m_pbmIcon is initialised for every
+constructor (the copy constructor left it unset).
+
+All platforms; no visible change.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+  gui/include/gui/route_point_gui.h |  4 +++-
+  gui/src/route_point_gui.cpp       | 15 ++++++++++++---
+  gui/src/waypointman_gui.cpp       |  7 +++++++
+  model/include/model/route_point.h |  4 +++-
+  model/include/model/routeman.h    |  6 ++++++
+  model/src/routeman.cpp            |  2 ++
+  6 files changed, 33 insertions(+), 5 deletions(-)
+
+diff --git a/gui/include/gui/route_point_gui.h b/gui/include/gui/route_point_gui.h
+index 13e0649dc..8b7c2d3e1 100644
+--- a/gui/include/gui/route_point_gui.h
++++ b/gui/include/gui/route_point_gui.h
+@@ -55,7 +55,7 @@ public:
+   void EnableDragHandle(bool bEnable);
+   int GetIconImageIndex();
+   wxBitmap *GetIconBitmap() {
+-    if (m_point.m_IconIsDirty) ReLoadIcon();
++    if (IconNeedsReload()) ReLoadIcon();
+     return m_point.m_pbmIcon;
+   }
+ 
+@@ -65,6 +65,8 @@ public:
+ #endif
+ 
+ private:
++  /** True if the cached icon is dirty or from an older icon generation. */
++  bool IconNeedsReload() const;
+   wxPoint2DDouble computeDragHandlePoint(ChartCanvas *canvas);
+   RoutePoint &m_point;
+ };
+diff --git a/gui/src/route_point_gui.cpp b/gui/src/route_point_gui.cpp
+index 5a89d6c2f..687d1c555 100644
+--- a/gui/src/route_point_gui.cpp
++++ b/gui/src/route_point_gui.cpp
+@@ -86,12 +86,13 @@ void RoutePointGui::Draw(ocpnDC &dc, ChartCanvas *canvas, wxPoint *rpn,
+     pen = g_pRouteMan->GetRoutePointPen();
+ 
+   //  Substitue icon?
+-  if (m_point.m_IconIsDirty) ReLoadIcon();
++  if (IconNeedsReload()) ReLoadIcon();
+   wxBitmap *pbm;
+   if ((m_point.m_bIsActive) && (m_point.m_IconName != "mob"))
+     pbm = pWayPointMan->GetIconBitmap("activepoint");
+   else
+     pbm = m_point.m_pbmIcon;
++  if (!pbm) return;
+ 
+   wxBitmap *pbms = NULL;
+   if ((g_MarkScaleFactorExp > 1.0) && !m_point.m_bPreScaled) {
+@@ -274,7 +275,7 @@ void RoutePointGui::DrawGL(ViewPort &vp, ChartCanvas *canvas, ocpnDC &dc,
+   if (r.x == INVALID_COORD) return;
+ 
+   //    Substitute icon?
+-  if (m_point.m_IconIsDirty) ReLoadIcon();
++  if (IconNeedsReload()) ReLoadIcon();
+   wxBitmap *pbm;
+   if ((m_point.m_bIsActive) && (m_point.m_IconName != "mob"))
+     pbm = pWayPointMan->GetIconBitmap("activepoint");
+@@ -791,7 +792,7 @@ void RoutePointGui::EnableDragHandle(bool bEnable) {
+                               wxFileName::GetPathSeparator();
+ 
+       m_point.m_dragIcon = LoadSVG(UserIconPath + "DragHandle.svg", bm_size,
+-                                   bm_size, m_point.m_pbmIcon);
++                                   bm_size, GetIconBitmap());
+ 
+       // build a texture
+ #ifdef ocpnUSE_GL
+@@ -856,6 +857,13 @@ void RoutePointGui::EnableDragHandle(bool bEnable) {
+   }
+ }
+ 
++bool RoutePointGui::IconNeedsReload() const {
++  if (m_point.m_IconIsDirty) return true;
++  // The icon bitmap may have been deleted since it was cached.
++  return pWayPointMan &&
++         m_point.m_icon_generation != pWayPointMan->GetIconGeneration();
++}
++
+ void RoutePointGui::ReLoadIcon() {
+   if (!pWayPointMan) return;
+   bool icon_exists = pWayPointMan->DoesIconExist(m_point.m_IconName);
+@@ -889,6 +897,7 @@ void RoutePointGui::ReLoadIcon() {
+   }
+ 
+   m_point.m_pbmIcon = pWayPointMan->GetIconBitmap(iconUse);
++  m_point.m_icon_generation = pWayPointMan->GetIconGeneration();
+   m_point.m_bPreScaled = pWayPointMan->GetIconPrescaled(iconUse);
+ 
+ #ifdef ocpnUSE_GL
+diff --git a/gui/src/waypointman_gui.cpp b/gui/src/waypointman_gui.cpp
+index 0ccb8e0cb..7adaf60d9 100644
+--- a/gui/src/waypointman_gui.cpp
++++ b/gui/src/waypointman_gui.cpp
+@@ -136,6 +136,7 @@ MarkIcon *WayPointmanGui::ProcessIcon(wxImage image, const wxString &key,
+     pmi = (MarkIcon *)m_waypoint_man.m_pIconArray->Item(i);
+     if (pmi->icon_name.IsSameAs(key)) {
+       newIcon = false;
++      m_waypoint_man.m_icon_generation++;
+       delete pmi->piconBitmap;
+       break;
+     }
+@@ -165,6 +166,9 @@ MarkIcon *WayPointmanGui::ProcessIcon(wxImage image, const wxString &key,
+ }
+ 
+ void WayPointmanGui::ProcessIcons(ocpnStyle::Style *style, double displayDPmm) {
++  // Cached RoutePoint icons become invalid now, and again once the new set
++  // is complete (a paint in between may cache an icon of the partial set).
++  m_waypoint_man.m_icon_generation++;
+   for (unsigned int i = 0; i < m_waypoint_man.m_pIconArray->GetCount(); i++) {
+     MarkIcon *pmi = (MarkIcon *)m_waypoint_man.m_pIconArray->Item(i);
+     delete pmi->piconBitmap;
+@@ -200,6 +204,7 @@ void WayPointmanGui::ProcessIcons(ocpnStyle::Style *style, double displayDPmm) {
+   m_waypoint_man.m_bitmapSizeForList = wxMax(w, h);
+   m_waypoint_man.m_bitmapSizeForList =
+       wxMin(100, m_waypoint_man.m_bitmapSizeForList);
++  m_waypoint_man.m_icon_generation++;
+ }
+ 
+ void WayPointmanGui::ProcessDefaultIcons(double displayDPmm) {
+@@ -560,6 +565,7 @@ MarkIcon *WayPointmanGui::ProcessLegacyIcon(wxString fileName,
+     pmi = (MarkIcon *)m_waypoint_man.m_pLegacyIconArray->Item(i);
+     if (pmi->icon_name.IsSameAs(key)) {
+       newIcon = false;
++      m_waypoint_man.m_icon_generation++;
+       delete pmi->piconBitmap;
+       break;
+     }
+@@ -595,6 +601,7 @@ MarkIcon *WayPointmanGui::ProcessExtendedIcon(wxImage &image,
+     pmi = (MarkIcon *)m_waypoint_man.m_pExtendedIconArray->Item(i);
+     if (pmi->icon_name.IsSameAs(key)) {
+       newIcon = false;
++      m_waypoint_man.m_icon_generation++;
+       delete pmi->piconBitmap;
+       break;
+     }
+diff --git a/model/include/model/route_point.h b/model/include/model/route_point.h
+index ffc82ad2e..3169c9660 100644
+--- a/model/include/model/route_point.h
++++ b/model/include/model/route_point.h
+@@ -558,7 +558,9 @@ private:
+    * Name of the waypoint.
+    */
+   wxString m_MarkName;
+-  wxBitmap *m_pbmIcon;
++  wxBitmap *m_pbmIcon = nullptr;
++  /** WayPointman icon generation m_pbmIcon belongs to, see ReLoadIcon(). */
++  unsigned m_icon_generation = 0;
+   wxString m_IconName;
+ 
+   void *m_SelectNode;
+diff --git a/model/include/model/routeman.h b/model/include/model/routeman.h
+index 541bb1a63..5afafbdac 100644
+--- a/model/include/model/routeman.h
++++ b/model/include/model/routeman.h
+@@ -328,6 +328,11 @@ public:
+   int GetFIconImageListIndex(const wxBitmap *pbm) const;
+ 
+   int GetNumIcons(void) { return m_pIconArray->Count(); }
++  /**
++   * Changes whenever icon bitmaps may have been deleted. A RoutePoint whose
++   * cached icon belongs to an older generation must reload it.
++   */
++  unsigned GetIconGeneration() const { return m_icon_generation; }
+   wxString CreateGUID(RoutePoint *pRP);
+   RoutePoint *FindWaypointByGuid(const std::string &guid);
+   RoutePoint *GetNearbyWaypoint(double lat, double lon, double radius_meters);
+@@ -375,6 +380,7 @@ private:
+                                       // colorscheme change
+   int m_markicon_image_list_base_count;
+   ArrayOfMarkIcon *m_pIconArray;
++  unsigned m_icon_generation = 0;
+ 
+   int m_nGUID;
+   double m_iconListScale;
+diff --git a/model/src/routeman.cpp b/model/src/routeman.cpp
+index 1655979a4..7a0e0b0e8 100644
+--- a/model/src/routeman.cpp
++++ b/model/src/routeman.cpp
+@@ -1122,6 +1122,8 @@ wxBitmap *WayPointman::GetIconBitmap(const wxString &icon_key) const {
+   MarkIcon *pmi = NULL;
+   unsigned int i;
+ 
++  if (m_pIconArray->IsEmpty()) return NULL;
++
+   for (i = 0; i < m_pIconArray->GetCount(); i++) {
+     pmi = (MarkIcon *)m_pIconArray->Item(i);
+     if (pmi->icon_name.IsSameAs(icon_key)) break;
+-- 
+2.50.1
+

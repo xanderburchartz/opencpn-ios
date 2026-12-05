@@ -1,0 +1,81 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sat, 05 Dec 2026 00:18:25 +0100
+Subject: [PATCH] chcanv: no crash when the route is finished during a
+ route-create message box
+
+While a route is made by touch, a left up near an existing waypoint asks
+"Use nearby waypoint?", and a Great Circle leg asks whether to insert
+Great Circle points. Both message boxes run an event loop, and events
+queued before the box opened are handled in it. When a right down was
+queued after the left up that asks, it opens the chart's context menu
+over the box. If the route is finished or cancelled from that menu,
+m_pMouseRoute is NULL and m_routeState is 0 when the box returns, and
+the code goes on to add the point to the route and crashes. Seen on iOS,
+where a long press queued both events (the port now handles the left up
+first); the check keeps the code safe whatever ends the route while a
+box is open.
+
+Check the route state after each of these message boxes. If the route
+is gone, cancel the pending undo action, delete a point that was just
+made for it, and return.
+
+Only the touch path changes (g_btouch); the mouse path does not crash
+here. No change when the route is still being made. All platforms with
+touch input; seen on iOS.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+  gui/src/chcanv.cpp |   19 +++++++++++++++++++
+  1 file changed, 19 insertions(+)
+
+diff --git a/gui/src/chcanv.cpp b/gui/src/chcanv.cpp
+--- a/gui/src/chcanv.cpp
++++ b/gui/src/chcanv.cpp
+@@ -9431,6 +9431,9 @@
+               this, _("Use nearby waypoint?"), _("OpenCPN Route Create"),
+               (long)wxYES_NO | wxCANCEL | wxYES_DEFAULT);
+           m_FinishRouteOnKillFocus = true;
++          // The message box runs an event loop, in which the route may have
++          // been finished or cancelled (e.g. from the chart's context menu).
++          if (!m_routeState || !m_pMouseRoute) return true;
+ #else
+           dlg_return = wxID_YES;
+ #endif
+@@ -9506,10 +9509,17 @@
+           }
+         }
+ 
++        if (!m_routeState || !m_pMouseRoute) {  // finished in a message box
++          undo->CancelUndoableAction(true);
++          return true;
++        }
++
++        bool new_point = false;
+         if (NULL == pMousePoint) {  // need a new point
+           pMousePoint = new RoutePoint(rlat, rlon, g_default_routepoint_icon,
+                                        "", wxEmptyString);
+           pMousePoint->SetNameShown(false);
++          new_point = true;
+ 
+           pSelect->AddSelectableRoutePoint(rlat, rlon, pMousePoint);
+ 
+@@ -9548,6 +9558,15 @@
+             int answer = OCPNMessageBox(this, msg, _("OpenCPN Route Create"),
+                                         wxYES_NO | wxNO_DEFAULT);
+             m_FinishRouteOnKillFocus = true;
++            if (!m_routeState || !m_pMouseRoute) {  // as above
++              undo->CancelUndoableAction(true);
++              // Not in a route yet; the cancelled undo action does not free it.
++              if (new_point) {
++                pWayPointMan->DestroyWaypoint(pMousePoint, false);
++                delete pMousePoint;
++              }
++              return true;
++            }
+ #else
+             int answer = wxID_NO;
+ #endif
+-- 
+2.50.1
+

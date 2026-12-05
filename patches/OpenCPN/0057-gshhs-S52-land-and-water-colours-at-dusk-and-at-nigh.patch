@@ -1,0 +1,122 @@
+From 5cedcef63f72eb0e110055b1be1e2b36d0fe5b3d Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 13:19:02 +0100
+Subject: [PATCH] gshhs: S52 land and water colours at dusk and at night
+
+At dusk and at night the world background chart took its fixed day colours
+dimmed to a half or a quarter: water 85,97,120 (steel blue) at dusk and
+42,48,60 at night, a large blue-grey area where no vector chart covers the
+screen. The shapefile basemap drew the land over it in the day colour
+170,175,80 in every scheme.
+
+At dusk and at night (the high-contrast night scheme included) GSHHSChart
+now takes the S52 land (LANDA) and deep water (DEPDW) colours of the current
+scheme, as vector charts do, and the shapefile basemap uses the same land
+colour (set in SetColorScheme and SetColorsDirect). The day colours are
+unchanged.
+
+The S52 colours exist only once the presentation library is loaded, which
+can be after the first colour scheme is set at start-up. Until then the
+old dimmed day colours are used, and LoadS57() sets the scheme of the world
+background chart again when the library is ready.
+
+All platforms are affected (no platform hook): the world background at dusk
+and at night follows the S52 palette on desktop as well.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/src/gshhs.cpp    | 25 ++++++++++++++++++++-----
+ gui/src/s57_load.cpp |  9 +++++++++
+ 2 files changed, 29 insertions(+), 5 deletions(-)
+
+diff --git a/gui/src/gshhs.cpp b/gui/src/gshhs.cpp
+index 7480c099e..5ab7357e4 100644
+--- a/gui/src/gshhs.cpp
++++ b/gui/src/gshhs.cpp
+@@ -46,10 +46,13 @@
+ #include "model/config_vars.h"
+ 
+ #include "chartbase.h"  // for projections
++#include "color_handler.h"
+ #include "dychart.h"
+ #include "gshhs.h"
+ #include "linmath.h"
+ #include "ocpndc.h"
++#include "s52plib.h"
++#include "shapefile_basemap.h"
+ 
+ #ifdef ocpnUSE_GL
+ #include "shaders.h"
+@@ -115,25 +118,37 @@ void GSHHSChart::SetColorScheme(ColorScheme scheme) {
+   water = wxColor(170, 195, 240);
+ 
+   float dim = 1.0;
+-
+   switch (scheme) {
+     case GLOBAL_COLOR_SCHEME_DUSK:
+       dim = 0.5;
+       break;
+     case GLOBAL_COLOR_SCHEME_NIGHT:
++    case GLOBAL_COLOR_SCHEME_NIGHT_HICON:
+       dim = 0.25;
+       break;
+     default:
+-      return;
++      break;
+   }
+-
+-  land.Set(land.Red() * dim, land.Green() * dim, land.Blue() * dim);
+-  water.Set(water.Red() * dim, water.Green() * dim, water.Blue() * dim);
++  if (dim < 1.0 && ps52plib) {
++    // Use the land and deep water colours of the S52 scheme, as vector charts
++    // do. The day colours dimmed to a half or a quarter left a large
++    // blue-grey area on the screen at dusk and at night. Until the library
++    // is loaded the dimmed day colours stay; LoadS57() then sets the scheme
++    // again.
++    land = GetGlobalColor("LANDA");
++    water = GetGlobalColor("DEPDW");
++  } else if (dim < 1.0) {
++    land.Set(land.Red() * dim, land.Green() * dim, land.Blue() * dim);
++    water.Set(water.Red() * dim, water.Green() * dim, water.Blue() * dim);
++  }
++  // The shapefile basemap draws the land over this chart: same colour.
++  gShapeBasemap.SetBasemapLandColor(land);
+ }
+ 
+ void GSHHSChart::SetColorsDirect(wxColour newLand, wxColour newWater) {
+   land = newLand;
+   water = newWater;
++  gShapeBasemap.SetBasemapLandColor(land);
+ }
+ 
+ void GSHHSChart::Reset() {
+diff --git a/gui/src/s57_load.cpp b/gui/src/s57_load.cpp
+index 85e9dd7be..981050d49 100644
+--- a/gui/src/s57_load.cpp
++++ b/gui/src/s57_load.cpp
+@@ -21,6 +21,7 @@
+ #include "model/gui_vars.h"
+ 
+ #include "chart_ctx_factory.h"
++#include "chcanv.h"
+ #include "displays.h"
+ #include "navutil.h"
+ #include "ocpn_platform.h"
+@@ -160,6 +161,14 @@ void LoadS57() {
+     pConfig->LoadS57Config();
+     ps52plib->SetPLIBColorScheme(global_color_scheme, ChartCtxFactory());
+ 
++    // The world background chart takes its dusk and night colours from this
++    // library. Set them now in case the scheme was set before it was loaded.
++    for (unsigned int i = 0; i < g_canvasArray.GetCount(); i++) {
++      ChartCanvas *cc = g_canvasArray.Item(i);
++      if (cc && cc->GetWorldBackgroundChart())
++        cc->GetWorldBackgroundChart()->SetColorScheme(global_color_scheme);
++    }
++
+     if (wxTheApp->GetTopWindow()) {
+       ps52plib->SetDisplayWidth(g_monitor_info[g_current_monitor].width);
+       ps52plib->SetPPMM(g_BasePlatform->GetDisplayDPmm());
+-- 
+2.54.0 (Apple Git-157)
+

@@ -466,6 +466,14 @@ ocpnios_ext_plugin(tactics_pi GLCOMPAT
     # Laylines, wind barb and current on the chart: the overlay projection and OpenCPN's
     # vertex buffers unbound, as for Weather Routing; without it nothing was drawn.
     "src/tactics_pi.cpp@@        glPushAttrib(GL_COLOR_BUFFER_BIT | GL_LINE_BIT | GL_ENABLE_BIT | GL_POLYGON_BIT | GL_HINT_BIT)%SEMI%@@        ocpnios_glcompat_begin_overlay()%SEMI%\n        glBindBuffer(GL_ARRAY_BUFFER, 0)%SEMI%\n        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0)%SEMI%\n        glPushAttrib(GL_COLOR_BUFFER_BIT | GL_LINE_BIT | GL_ENABLE_BIT | GL_POLYGON_BIT | GL_HINT_BIT)%SEMI%"
+    # Laylines, wind barb and current in fixed colours (full red, green, blue): at dusk and
+    # night they were the brightest thing on the dimmed chart. Dimmed as OpenCPN dims its
+    # user colours (user_colors.cpp: half at dusk, a quarter at night). The scheme from the
+    # dashboard background colour, read once per overlay (SetColorScheme may come late).
+    # The thresholds 200 and 40 lie between DASHB's red in user_colors.cpp: 255 by day,
+    # 77 at dusk, 0 at night.
+    "src/tactics_pi.cpp@@PlugIn_Route *m_pRoute = NULL%SEMI%@@PlugIn_Route *m_pRoute = NULL%SEMI%\nstatic int ocpnios_tactics_dim = 256%SEMI%\nstatic void OcpniosTacticsSetDim() {\n  wxColour c%SEMI%\n  const bool ok = GetGlobalColor(_T(\"DASHB\"), &c)%SEMI%\n  ocpnios_tactics_dim = !ok || c.Red() > 200 ? 256 : c.Red() > 40 ? 128 : 64%SEMI%\n}\nstatic void OcpniosTacticsColor(GLubyte r, GLubyte g, GLubyte b, GLubyte a) {\n  glColor4ub(r * ocpnios_tactics_dim >> 8, g * ocpnios_tactics_dim >> 8, b * ocpnios_tactics_dim >> 8, a)%SEMI%\n}\n#define glColor4ub(r, g, b, a) OcpniosTacticsColor(r, g, b, a)"
+    "src/tactics_pi.cpp@@        ocpnios_glcompat_begin_overlay()%SEMI%@@        ocpnios_glcompat_begin_overlay()%SEMI%\n        OcpniosTacticsSetDim()%SEMI%"
     # The current arrow is 100 canvas pixels: on a Retina screen half as large, hidden under
     # the ship symbol. In points as on the desktop.
     "src/tactics_pi.cpp@@        double m_radius = 100%SEMI%@@        double m_radius = 100 * GetOCPNCanvasWindow()->GetContentScaleFactor()%SEMI%"
@@ -601,6 +609,18 @@ ocpnios_ext_plugin(weather_routing_pi GLCOMPAT COMMON weatherrouting
     "src/weather_routing_pi.cpp@@  SetCanvasMenuItemViz(m_position_menu_id, false)%SEMI%@@  SetCanvasMenuItemViz(m_position_menu_id, true)%SEMI%"
     "src/weather_routing_pi.cpp@@  SetCanvasMenuItemViz(m_waypoint_menu_id, false, \"Waypoint\")%SEMI%@@  SetCanvasMenuItemViz(m_waypoint_menu_id, true, \"Waypoint\")%SEMI%"
     "src/weather_routing_pi.cpp@@  SetCanvasMenuItemViz(m_position_menu_id, show)%SEMI%\n  SetCanvasMenuItemViz(m_waypoint_menu_id, show, \"Waypoint\")%SEMI%@@  SetCanvasMenuItemViz(m_position_menu_id, true)%SEMI%\n  SetCanvasMenuItemViz(m_waypoint_menu_id, true, \"Waypoint\")%SEMI%"
+    # Progress while routings compute (opencpn-ios #8, Quinton): the State column only said
+    # "Computing..." and the list ran off the iPhone. iOS: the share of the great circle done
+    # and the shortest distance from the isochrones to the destination so far, refreshed with
+    # the chart. app/ios/list_rows_ios.cpp and wr_progress_ios.cpp read it back.
+    "src/WeatherRouting.cpp@@  } else if (routemapoverlay->Running())\n    State = _(\"Computing...\")%SEMI%@@  } else if (routemapoverlay->Running()) {\n    State = _(\"Computing...\")%SEMI%\n#ifdef __OCPN__IOS__\n    {\n      RouteMapConfiguration c = routemapoverlay->GetConfiguration()%SEMI%\n      // Read without the lock, as the chart overlay reads it while the thread runs.\n      Position* p = routemapoverlay->GetLastDestination()%SEMI%\n      const double total = DistGreatCircle_Plugin(c.StartLat, c.StartLon, c.EndLat, c.EndLon)%SEMI%\n      if (p && total > 0) {\n        const double left = DistGreatCircle_Plugin(p->lat, p->lon, c.EndLat, c.EndLon)%SEMI%\n        const int pct = wxMax(0, wxMin(99, (int)(100 * (1 - left / total))))%SEMI%\n        State += wxString::Format(\" %d%%, %.0f \", pct, toUsrDistance_Plugin(left)) +\n                 getUsrDistanceUnit_Plugin()%SEMI%\n      }\n    }\n#endif\n  }"
+    # A routing that stopped short of the destination with no reason had an empty State;
+    # iOS shows it as failed in the list and the progress block (#8).
+    "src/WeatherRouting.cpp@@          State += _(\"Failed\")%SEMI%\n        }\n      }\n    } else {@@          State += _(\"Failed\")%SEMI%\n        }\n#ifdef __OCPN__IOS__\n        if (State.IsEmpty()) State = _(\"Failed\")%SEMI%\n#endif\n      }\n    } else {"
+    # "Compute all" with nothing left to compute set the bar's range to 0, which Qt draws as
+    # an endless busy animation under a finished list (#8). iOS: at least 1.
+    "src/WeatherRouting.cpp@@  m_panel->m_gProgress->SetRange(m_RoutesToRun)%SEMI%@@#ifdef __OCPN__IOS__\n  m_panel->m_gProgress->SetRange(wxMax(1, m_RoutesToRun))%SEMI%\n#else\n  m_panel->m_gProgress->SetRange(m_RoutesToRun)%SEMI%\n#endif"
+    "src/WeatherRouting.cpp@@  if (++cycles > 50 || !m_RunningRouteMaps.size()) {\n    cycles = 0%SEMI%@@  if (++cycles > 50 || !m_RunningRouteMaps.size()) {\n    cycles = 0%SEMI%\n#ifdef __OCPN__IOS__\n    for (int i = 0%SEMI% i < m_panel->m_lWeatherRoutes->GetItemCount()%SEMI% i++) {\n      WeatherRoute* w = reinterpret_cast<WeatherRoute*>(\n          wxUIntToPtr(m_panel->m_lWeatherRoutes->GetItemData(i)))%SEMI%\n      if (w && w->routemapoverlay->Running()) {\n        w->Update(this, true)%SEMI%\n        UpdateItem(i, true)%SEMI%\n      }\n    }\n#endif"
     # Upstream-telfout: 7 rijen x 2 kolommen, maar 16 items; wx 3.3 gaf bij elke start
     # "too many items (15 > 2*7)". Rijen automatisch (12 nov 2026).
     "src/WeatherRoutingUI.cpp@@new wxFlexGridSizer(7, 2, 3, 10)@@new wxFlexGridSizer(0, 2, 3, 10)"

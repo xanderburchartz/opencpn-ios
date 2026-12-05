@@ -204,6 +204,7 @@ qt_add_executable(opencpn MACOSX_BUNDLE ${GUI_SRC}
   "${OCPNIOS_ROOT}/app/ios/pinch_zoom.cpp"
   "${OCPNIOS_ROOT}/app/ios/trackpad_pinch.mm"
   "${OCPNIOS_ROOT}/app/ios/data_safety.mm"
+  "${OCPNIOS_ROOT}/app/ios/chart_source_move.mm"
   "${OCPNIOS_ROOT}/app/ios/share_sheet.mm"
   "${OCPNIOS_ROOT}/app/ios/color_scheme.mm"
   "${OCPNIOS_ROOT}/app/ios/display_mm.mm"
@@ -233,6 +234,7 @@ qt_add_executable(opencpn MACOSX_BUNDLE ${GUI_SRC}
   "${OCPNIOS_ROOT}/app/ios/context_menu_ios.mm"
   "${OCPNIOS_ROOT}/app/ios/context_menu_items.cpp"
   "${OCPNIOS_ROOT}/app/ios/alert_ios.mm"
+  "${OCPNIOS_ROOT}/app/ios/crash_report.mm"
   "${OCPNIOS_ROOT}/app/ios/file_picker.mm"
   "${OCPNIOS_ROOT}/app/ios/display_path.cpp"
   "${OCPNIOS_ROOT}/app/ios/plugins_ios.cpp"
@@ -244,6 +246,7 @@ qt_add_executable(opencpn MACOSX_BUNDLE ${GUI_SRC}
   "${OCPNIOS_ROOT}/app/ios/vdr_ios.cpp"
   "${OCPNIOS_ROOT}/app/ios/polar_ios.cpp"
   "${OCPNIOS_ROOT}/app/ios/wr_ios.cpp"
+  "${OCPNIOS_ROOT}/app/ios/wr_progress_ios.cpp"
   "${OCPNIOS_ROOT}/app/ios/ios_tr.cpp"
   "${OCPNIOS_ROOT}/app/ios/test_screen_ios.cpp"
   "${OCPNIOS_ROOT}/app/ios/test_actions_ios.cpp"
@@ -344,7 +347,7 @@ target_link_libraries(opencpn PRIVATE
   Qt6::Widgets Qt6::OpenGLWidgets Qt6::PrintSupport Qt6::Test
   "-framework OpenGLES" "-framework QuartzCore"
   "-framework CoreLocation" "-framework CoreMotion" "-framework AVFoundation"
-  "-framework UniformTypeIdentifiers" z bz2 iconv)
+  "-framework UniformTypeIdentifiers" "-framework MetricKit" z bz2 iconv)
 
 include("${OCPNIOS_ROOT}/app/cmake/ios-bundle-data.cmake")
 ocpnios_bundle_data(opencpn)

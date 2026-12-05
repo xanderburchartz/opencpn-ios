@@ -16,6 +16,7 @@
 #include "color_scheme.h"  // ocpnios_UiNight
 
 #include <wx/intl.h>
+#include <wx/log.h>
 #include <wx/translation.h>
 
 #include <QDir>
@@ -320,6 +321,8 @@ static OcpniosSoundList* PresentSoundList(const QString& dir, NSMutableArray<NSS
     for (NSUInteger i = 0; cur.length && i < files.count; i++)
       if ([files[i].lastPathComponent isEqualToString:cur]) list.current = (NSInteger)i;
   }
+  wxLogMessage("ocpnios sound list: current \"%s\", row %d of %d",
+               current.toUtf8().constData(), (int)list.current, (int)files.count);
   UINavigationController* nav =
       [[[UINavigationController alloc] initWithRootViewController:list] autorelease];
   nav.modalPresentationStyle = UIModalPresentationFormSheet;

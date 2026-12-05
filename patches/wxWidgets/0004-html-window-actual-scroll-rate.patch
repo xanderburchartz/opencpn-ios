@@ -1,37 +1,123 @@
-wxHtmlWindow assumed a scroll rate of wxHTML_SCROLL_STEP when drawing and when
-scrolling to an anchor. If the rate is changed (the iOS layer scrolls by pixels with a
-finger), the visible part was drawn for a position 16 times further down and the page
-went blank while scrolling (About > Authors, TestFlight build 12). Use the actual rate.
-Only src/html/htmlwin.cpp.
+wxHtmlWindow assumed a scroll rate of wxHTML_SCROLL_STEP when drawing, when scrolling
+to an anchor, when auto-scrolling a selection and when placing embedded widgets. If the
+rate is changed (the iOS layer scrolls by pixels with a finger), the visible part was
+drawn for a position 16 times further down and the page went blank while scrolling
+(About > Authors, TestFlight build 12). Use the actual rate.
+Upstream: wxWidgets commit 814cd2161d82db6e3b9b19905a8c2ab5400b52bf (master, from
+wxWidgets#27435, with Vadim's change: no scrolling when there is no scroll unit).
+src/html/htmlcell.cpp and src/html/htmlwin.cpp.
 
+diff --git a/src/html/htmlcell.cpp b/src/html/htmlcell.cpp
+index 84f1aab423..c60e41bb89 100644
+--- a/src/html/htmlcell.cpp
++++ b/src/html/htmlcell.cpp
+@@ -1619,7 +1619,7 @@ void wxHtmlWidgetCell::Draw(wxDC& WXUNUSED(dc),
+                             int WXUNUSED(view_y1), int WXUNUSED(view_y2),
+                             wxHtmlRenderingInfo& WXUNUSED(info))
+ {
+-    int absx = 0, absy = 0, stx, sty;
++    int absx = 0, absy = 0, scrx, scry;
+     wxHtmlCell *c = this;
+ 
+     while (c)
+@@ -1634,10 +1634,8 @@ void wxHtmlWidgetCell::Draw(wxDC& WXUNUSED(dc),
+     wxCHECK_RET( scrolwin,
+                  wxT("widget cells can only be placed in wxHtmlWindow") );
+ 
+-    scrolwin->GetViewStart(&stx, &sty);
+-    m_Wnd->SetSize(absx - wxHTML_SCROLL_STEP * stx,
+-                   absy  - wxHTML_SCROLL_STEP * sty,
+-                   m_Width, m_Height);
++    scrolwin->CalcScrolledPosition(absx, absy, &scrx, &scry);
++    m_Wnd->SetSize(scrx, scry, m_Width, m_Height);
+ }
+ 
+ 
+@@ -1646,7 +1644,7 @@ void wxHtmlWidgetCell::DrawInvisible(wxDC& WXUNUSED(dc),
+                                      int WXUNUSED(x), int WXUNUSED(y),
+                                      wxHtmlRenderingInfo& WXUNUSED(info))
+ {
+-    int absx = 0, absy = 0, stx, sty;
++    int absx = 0, absy = 0, scrx, scry;
+     wxHtmlCell *c = this;
+ 
+     while (c)
+@@ -1656,8 +1654,8 @@ void wxHtmlWidgetCell::DrawInvisible(wxDC& WXUNUSED(dc),
+         c = c->GetParent();
+     }
+ 
+-    ((wxScrolledWindow*)(m_Wnd->GetParent()))->GetViewStart(&stx, &sty);
+-    m_Wnd->SetSize(absx - wxHTML_SCROLL_STEP * stx, absy  - wxHTML_SCROLL_STEP * sty, m_Width, m_Height);
++    ((wxScrolledWindow*)(m_Wnd->GetParent()))->CalcScrolledPosition(absx, absy, &scrx, &scry);
++    m_Wnd->SetSize(scrx, scry, m_Width, m_Height);
+ }
+ 
+ 
 diff --git a/src/html/htmlwin.cpp b/src/html/htmlwin.cpp
+index 59d1d8e522..939b4dfb69 100644
 --- a/src/html/htmlwin.cpp
 +++ b/src/html/htmlwin.cpp
-@@ -736,7 +736,9 @@
+@@ -736,7 +736,11 @@ bool wxHtmlWindow::ScrollToAnchor(const wxString& anchor)
          int y;
  
          for (y = 0; c != nullptr; c = c->GetParent()) y += c->GetPosY();
 -        Scroll(-1, y / wxHTML_SCROLL_STEP);
-+        int ux, uy;
-+        GetScrollPixelsPerUnit(&ux, &uy);
-+        Scroll(-1, y / (uy > 0 ? uy : wxHTML_SCROLL_STEP));
++
++        int xUnit, yUnit;
++        GetScrollPixelsPerUnit(&xUnit, &yUnit);
++        if ( yUnit )
++            Scroll(-1, y / yUnit);
          m_OpenedAnchor = anchor;
          return true;
      }
-@@ -1183,9 +1185,14 @@
-     wxDefaultHtmlRenderingStyle rstyle(this);
+@@ -1126,8 +1130,9 @@ void wxHtmlWindow::OnPaint(wxPaintEvent& WXUNUSED(event))
+     if (m_tmpCanDrawLocks > 0 || m_Cell == nullptr)
+         return;
+ 
+-    int x, y;
+-    GetViewStart(&x, &y);
++    // The first visible line in pixels, whatever the scroll rate is.
++    int yOrigin;
++    CalcUnscrolledPosition(0, 0, nullptr, &yOrigin);
+     const wxRect rect = GetUpdateRegion().GetBox();
+     const wxSize sz = GetClientSize();
+ 
+@@ -1184,8 +1189,8 @@ void wxHtmlWindow::OnPaint(wxPaintEvent& WXUNUSED(event))
      rinfo.SetSelection(m_selection);
      rinfo.SetStyle(&rstyle);
-+    // The scroll rate may have been changed from wxHTML_SCROLL_STEP (e.g. to
-+    // scroll by pixels with a finger), so use the actual one.
-+    int ux, uy;
-+    GetScrollPixelsPerUnit(&ux, &uy);
-+    const int yPix = y * (uy > 0 ? uy : wxHTML_SCROLL_STEP);
      m_Cell->Draw(*dc, 0, 0,
 -                 y * wxHTML_SCROLL_STEP + rect.GetTop(),
 -                 y * wxHTML_SCROLL_STEP + rect.GetBottom(),
-+                 yPix + rect.GetTop(),
-+                 yPix + rect.GetBottom(),
++                 yOrigin + rect.GetTop(),
++                 yOrigin + rect.GetBottom(),
                   rinfo);
  
      if ( HasFocus() )
+@@ -1626,18 +1631,22 @@ void wxHtmlWindow::OnMouseLeave(wxMouseEvent& event)
+         else // we're lower or to the right of the window
+         {
+             wxSize size = GetClientSize();
+-            if ( pt.x > size.x )
++            int xUnit, yUnit;
++            GetScrollPixelsPerUnit(&xUnit, &yUnit);
++            if ( pt.x > size.x && xUnit > 0)
+             {
+                 orient = wxHORIZONTAL;
+-                pos = GetVirtualSize().x / wxHTML_SCROLL_STEP;
++                pos = GetVirtualSize().x / xUnit;
+             }
+-            else if ( pt.y > size.y )
++            else if ( pt.y > size.y && yUnit > 0 )
+             {
+                 orient = wxVERTICAL;
+-                pos = GetVirtualSize().y / wxHTML_SCROLL_STEP;
++                pos = GetVirtualSize().y / yUnit;
+             }
+-            else // this should be impossible
++            else
+             {
++                // either we can't scroll at all in this direction or the mouse
++                // is still inside the window, which should be impossible
+                 // but seems to happen sometimes under wxMSW - maybe it's a bug
+                 // there but for now just ignore it
+ 

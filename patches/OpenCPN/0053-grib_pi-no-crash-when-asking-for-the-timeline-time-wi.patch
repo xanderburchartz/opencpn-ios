@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Fri, 04 Dec 2026 05:45:15 +0100
+Subject: [PATCH] grib_pi: no crash when asking for the timeline time without a valid file
+
+TimelineTime() and MinTime() used m_bGRIBActiveFile without a check. It is
+NULL while the GRIB dialog is open without a valid file: none loaded yet,
+"No valid GRIB file", or a file without data. Weather Routing asks for the
+timeline time with GRIB_TIMELINE_REQUEST when a new routing is made, and
+grib_pi answers with m_pGribCtrlBar->TimelineTime(): SIGSEGV (seen on iOS,
+the same code runs on all platforms).
+
+Return the current time, as both functions already do when the file has no
+record sets. All platforms; no change once a valid file is loaded.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+  plugins/grib_pi/src/GribUIDialog.cpp | 4 ++++
+  1 file changed, 4 insertions(+)
+
+diff --git a/plugins/grib_pi/src/GribUIDialog.cpp b/plugins/grib_pi/src/GribUIDialog.cpp
+index 3db3bfb75..48055bb6c 100644
+--- a/plugins/grib_pi/src/GribUIDialog.cpp
++++ b/plugins/grib_pi/src/GribUIDialog.cpp
+@@ -1594,6 +1594,9 @@ wxDateTime GRIBUICtrlBar::TimelineTime() {
+     return MinTime() + wxTimeSpan(tl * stepmin / 60, (tl * stepmin) % 60);
+   }
+ 
++  // No valid file (none loaded yet, or it held no data): a plugin such as
++  // Weather Routing can still ask for the timeline time.
++  if (!m_bGRIBActiveFile) return wxDateTime::Now();
+   ArrayOfGribRecordSets *rsa = m_bGRIBActiveFile->GetRecordSetArrayPtr();
+   unsigned int index = m_cRecordForecast->GetCurrentSelection() < 1
+                            ? 0
+@@ -1604,6 +1607,7 @@ wxDateTime GRIBUICtrlBar::TimelineTime() {
+ }
+ 
+ wxDateTime GRIBUICtrlBar::MinTime() {
++  if (!m_bGRIBActiveFile) return wxDateTime::Now();
+   ArrayOfGribRecordSets *rsa = m_bGRIBActiveFile->GetRecordSetArrayPtr();
+   if (rsa && rsa->GetCount()) {
+     GribRecordSet &first = rsa->Item(0);
+-- 
+2.50.1
+

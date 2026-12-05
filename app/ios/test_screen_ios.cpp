@@ -14,6 +14,8 @@
 //   aislijst                            the AIS target list
 //   contextmenu                         the chart's menu (long press) in the middle
 //   getij                               the tide window of the nearest tide station
+//   popover/escape                      the same popover, then VoiceOver's escape on its
+//                                       window: in the log whether it closed it
 //   popover/modal                       a small dialog as popover from a toolbar button,
 //                                       shown, hidden, then with ShowModal, with a text field
 //                                       (iPad: a popover with Done)
@@ -52,6 +54,7 @@
 #include <QApplication>
 #include <QScrollBar>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QInputMethod>
 #include <QProgressBar>
@@ -61,6 +64,7 @@
 #include <QPushButton>
 #include <QFontMetrics>
 #include <QMainWindow>
+#include <QMouseEvent>
 #include <QTimer>
 #include <QToolButton>
 #include <QWidget>
@@ -70,6 +74,7 @@
 #include <wx/datetime.h>
 #include <wx/dialog.h>
 #include <wx/html/htmlwin.h>
+#include <wx/hyperlink.h>
 #include <wx/msgdlg.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
@@ -102,6 +107,8 @@ extern TCMgr* ptcmgr;
 bool ocpnios_TestAction(const wxString& name, std::function<void(bool)> log,
                         std::function<void(const wxString&, std::function<void()>)> openSettings);
 extern options* g_options;
+
+bool ocpnios_TestPopoverEscape();  // popover_ios.mm
 
 namespace {
 
@@ -248,6 +255,16 @@ Hyperlink* LongLink() {
   return h;
 }
 
+// The HTML window shown in `w`, searched depth first.
+wxHtmlWindow* VisibleHtml(wxWindow* w) {
+  for (wxWindow* c : w->GetChildren()) {
+    auto* h = dynamic_cast<wxHtmlWindow*>(c);
+    if (h && h->IsShownOnScreen()) return h;
+    if (wxHtmlWindow* r = VisibleHtml(c)) return r;
+  }
+  return nullptr;
+}
+
 void Open(const wxString& name) {
   ChartCanvas* cc = gFrame ? gFrame->GetPrimaryCanvas() : nullptr;
   if (name == "instellingen") return OpenSettings(name, "");
@@ -263,6 +280,26 @@ void Open(const wxString& name) {
             wxCommandEvent ev(wxEVT_BUTTON, b->GetId());
             ev.SetEventObject(b);
             b->GetEventHandler()->ProcessEvent(ev);
+            return true;
+          },
+          [name](bool ok) { Log(name, ok); });
+    });
+  // The list of alarm sounds, as from the first "Sound" row in Alerts and Sounds: the
+  // log says which sound it marks (file_picker.mm).
+  if (name == "geluid/kies")
+    return OpenSettings(name, "meldingen", [name]() {
+      Retry(
+          10,
+          [] {
+            wxWindow* b = g_options ? g_options->FindWindow(9341) : nullptr;
+            if (!b || !b->IsShownOnScreen()) return false;
+            QTimer::singleShot(0, qApp, [] {
+              wxWindow* w = g_options ? g_options->FindWindow(9341) : nullptr;
+              if (!w) return;
+              wxCommandEvent ev(wxEVT_BUTTON, w->GetId());
+              ev.SetEventObject(w);
+              w->GetEventHandler()->ProcessEvent(ev);
+            });
             return true;
           },
           [name](bool ok) { Log(name, ok); });
@@ -304,15 +341,53 @@ void Open(const wxString& name) {
     });
     return;
   }
-  if (name == "over") {  // About OpenCPN, as from its toolbar button
+  if (name == "over" || name == "over/scroll") {  // About OpenCPN, as from its toolbar button
     if (!ocpnios_TestToolbar(wxString::Format("id:%d", ID_ABOUT))) return Log(name, false);
     // Opened only when the About window is there (review 13.1, B8).
     QTimer::singleShot(1500, qApp, [name]() {
-      bool shown = false;
+      wxWindow* about = nullptr;
       for (wxWindow* w : wxTopLevelWindows)
         if (w->IsShown() && std::string(typeid(*w).name()).find("AboutFrame") != std::string::npos)
-          shown = true;
-      Log(name, shown);
+          about = w;
+      // over/scroll: its page scrolled down by 600 pixels, as a finger would (wx patch
+      // 0004: the scroll rate is not wxHTML_SCROLL_STEP).
+      if (about && name == "over/scroll") {
+        // The licence: a long page (its link in the About sheet).
+        std::function<wxHyperlinkCtrl*(wxWindow*)> link = [&](wxWindow* w) -> wxHyperlinkCtrl* {
+          for (wxWindow* c : w->GetChildren()) {
+            auto* l = dynamic_cast<wxHyperlinkCtrl*>(c);
+            if (l && l->GetLabel().Lower().Contains("licen")) return l;  // License, Licentie
+            if (wxHyperlinkCtrl* r = link(c)) return r;
+          }
+          return nullptr;
+        };
+        // The scroll first: the licence opens as a modal sheet, which waits here.
+        QTimer::singleShot(1500, qApp, [] {
+          wxHtmlWindow* h = nullptr;
+          for (wxWindow* w : wxTopLevelWindows)
+            if (!h && w->IsShown()) h = VisibleHtml(w);
+          if (!h) {
+            wxLogMessage("ocpnios test: about html not found");
+            return;
+          }
+          // In pixels, as touch_ui.cpp sets it when a finger scrolls (PixelScrollUnits).
+          h->SetScrollRate(0, 1);
+          int ux, uy, x, y;
+          h->GetScrollPixelsPerUnit(&ux, &uy);
+          h->Scroll(-1, 600 / (uy > 0 ? uy : 1));
+          h->GetViewStart(&x, &y);
+          wxLogMessage("ocpnios test: about html unit %d, view start %d", uy, y);
+        });
+        if (wxHyperlinkCtrl* l = link(about)) {
+          wxWeakRef<wxHyperlinkCtrl> wl(l);
+          QTimer::singleShot(0, qApp, [wl]() {
+            if (!wl) return;
+            wxHyperlinkEvent ev(wl.get(), wl->GetId(), wl->GetURL());
+            wl->GetEventHandler()->ProcessEvent(ev);
+          });
+        }
+      }
+      Log(name, about != nullptr);
     });
     return;
   }
@@ -344,10 +419,11 @@ void Open(const wxString& name) {
         });
     return;
   }
-  if (name == "popover/modal") {
+  if (name == "popover/modal" || name == "popover/escape") {
     // ShowModal waits until the dialog closes: "opened" first.
     Log(name, true);
-    QTimer::singleShot(0, qApp, [] {
+    const bool escape = name == "popover/escape";
+    QTimer::singleShot(0, qApp, [escape] {
       if (!gFrame) return;
       // The first button of the toolbar is the anchor, as a tap on it would be.
       for (QToolButton* b : gFrame->GetHandle()->findChildren<QToolButton*>())
@@ -366,7 +442,13 @@ void Open(const wxString& name) {
       if (dlg.GetHandle()) dlg.GetHandle()->setProperty("ocpnios_popover", true);
       dlg.Show();
       dlg.Hide();
-      dlg.ShowModal();
+      if (escape)
+        QTimer::singleShot(1500, qApp, [] {
+          wxLogMessage("ocpnios test: popover escape handled %d",
+                       ocpnios_TestPopoverEscape() ? 1 : 0);
+        });
+      const int r = dlg.ShowModal();
+      if (escape) wxLogMessage("ocpnios test: popover closed, return %d (ok %d)", r, wxID_OK);
     });
     return;
   }
@@ -631,6 +713,10 @@ void RunSeries(std::shared_ptr<std::vector<wxString>> names, size_t i) {
 // Called once the app has started (frame_ios.cpp, ocpnios_OnStartupDone). Not a Qt startup
 // function: that runs inside the QApplication constructor, before the event dispatcher exists,
 // and crashed the app on start.
+void ocpnios_TestRotate(bool landscape);  // app_window.mm
+extern int ocpnios_wr_ticks;               // wr_progress_ios.cpp
+extern qint64 ocpnios_wr_tick_ns;          // wr_progress_ios.cpp
+
 void ocpnios_TestScreenStart() {
   static bool started = false;
   if (started) return;
@@ -659,6 +745,83 @@ void ocpnios_TestScreenStart() {
       if (!gFrame || cs < 1 || cs > 3) return;
       gFrame->SetAndApplyColorScheme(static_cast<ColorScheme>(cs));
       wxLogMessage("ocpnios test scheme: %d", cs);
+    });
+    poll->start();
+  }
+  // A drag with one finger, as a finger moves (panels, the grabber): the script writes
+  // "x1,y1,x2,y2" in points into Documents/ocpnios_test_drag. Press at the first point,
+  // 30 moves one frame (16 ms) apart through the event loop, release at the second. Logs
+  // the longest and mean time the app took per move and the Weather Routing ticks meanwhile.
+  {
+    const QString dragFile = QDir::homePath() + "/Documents/ocpnios_test_drag";
+    QFile::remove(dragFile);
+    auto* poll = new QTimer(qApp);
+    poll->setInterval(500);
+    QObject::connect(poll, &QTimer::timeout, qApp, [dragFile]() {
+      QFile f(dragFile);
+      if (!f.exists() || !f.open(QIODevice::ReadOnly)) return;
+      const QStringList v = QString::fromUtf8(f.readAll()).trimmed().split(',');
+      f.close();
+      QFile::remove(dragFile);
+      if (v.size() != 4) return;
+      const QPoint a(v[0].toInt(), v[1].toInt()), b(v[2].toInt(), v[3].toInt());
+      QPointer<QWidget> hit = QApplication::widgetAt(a);
+      if (!hit) return;
+      auto send = [hit](QEvent::Type t, QPoint at, Qt::MouseButtons buttons) {
+        if (!hit) return;
+        QMouseEvent ev(t, hit->mapFromGlobal(QPointF(at)), QPointF(at), Qt::LeftButton, buttons,
+                       Qt::NoModifier);
+        QApplication::sendEvent(hit, &ev);
+      };
+      struct Drag { int step = 0; qint64 maxNs = 0, sumNs = 0, tickNs0 = 0; int ticks0 = 0; };
+      auto d = std::make_shared<Drag>();
+      d->ticks0 = ocpnios_wr_ticks;
+      d->tickNs0 = ocpnios_wr_tick_ns;
+      send(QEvent::MouseButtonPress, a, Qt::LeftButton);
+      auto* t = new QTimer(qApp);
+      t->setInterval(16);
+      QObject::connect(t, &QTimer::timeout, qApp, [t, d, a, b, hit, send]() {
+        constexpr int kSteps = 30;
+        if (++d->step <= kSteps) {
+          QElapsedTimer el;
+          el.start();
+          send(QEvent::MouseMove, a + (b - a) * d->step / kSteps, Qt::LeftButton);
+          QCoreApplication::processEvents();  // the layout and paint of this frame
+          const qint64 ns = el.nsecsElapsed();
+          d->maxNs = std::max(d->maxNs, ns);
+          d->sumNs += ns;
+          return;
+        }
+        t->stop();
+        t->deleteLater();
+        send(QEvent::MouseButtonRelease, b, Qt::NoButton);
+        QWidget* top = hit ? hit->window() : nullptr;
+        wxLogMessage("ocpnios test drag: (%d,%d) to (%d,%d), window at y %d height %d, per move "
+                     "max %.1f ms mean %.1f ms, wr ticks %d taking %.1f ms",
+                     a.x(), a.y(), b.x(), b.y(), top ? top->y() : -1, top ? top->height() : -1,
+                     d->maxNs / 1e6, d->sumNs / 1e6 / kSteps, ocpnios_wr_ticks - d->ticks0,
+                     (ocpnios_wr_tick_ns - d->tickNs0) / 1e6);
+      });
+      t->start();
+    });
+    poll->start();
+  }
+  // A turn of the device (panels on a phone and an iPad): "l" landscape, "p" portrait in
+  // Documents/ocpnios_test_rotate. On an iPad only with a test copy of the app with
+  // UIRequiresFullScreen (in its windowing modes iPadOS refuses the turn).
+  {
+    const QString rotateFile = QDir::homePath() + "/Documents/ocpnios_test_rotate";
+    QFile::remove(rotateFile);
+    auto* poll = new QTimer(qApp);
+    poll->setInterval(500);
+    QObject::connect(poll, &QTimer::timeout, qApp, [rotateFile]() {
+      QFile f(rotateFile);
+      if (!f.exists() || !f.open(QIODevice::ReadOnly)) return;
+      const QString v = QString::fromUtf8(f.readAll()).trimmed();
+      f.close();
+      QFile::remove(rotateFile);
+      ocpnios_TestRotate(v == "l");
+      wxLogMessage("ocpnios test rotate: %s", v.toUtf8().constData());
     });
     poll->start();
   }

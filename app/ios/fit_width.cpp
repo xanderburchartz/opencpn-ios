@@ -5333,9 +5333,14 @@ static bool InCard(wxWindow* w) {
 void ocpnios_VdrLook(wxWindow* root);    // vdr_ios.cpp
 void ocpnios_PolarLook(wxWindow* root);  // polar_ios.cpp
 void ocpnios_WeatherRoutingLook(wxWindow* root);  // wr_ios.cpp
+// How often the look changed (ocpnios_RefreshSheetLooks). A window remembers the count of
+// the look it was last styled in; one shown again in an older look is styled again.
+static int g_lookGen = 0;
+
 void ocpnios_SheetLook(wxWindow* root) {
   QWidget* q = root ? root->GetHandle() : nullptr;
   if (!q) return;
+  if (QWidget* top = q->window()) top->setProperty("ocpnios_look_gen", g_lookGen);
   ocpnios_VdrLook(root);    // the VDR playback window (a wxWindow in the dialog colour)
   ocpnios_PolarLook(root);  // Polar: the diagram over the window, settings in a "..." menu
   ocpnios_WeatherRoutingLook(root);  // Weather Routing: its actions in the "..." menu
@@ -6016,7 +6021,27 @@ void ocpnios_RefreshOptionsLook();  // options_ios.cpp
 void ocpnios_NightFilterAll();  // night_filter.cpp
 void ocpnios_RefitSheet(QWidget* w);  // window_fit.cpp
 void ocpnios_RestyleRows();     // connections_ios.cpp
+void ocpnios_RetintTabPickers(QWidget* top);  // window_fit.cpp
 namespace {
+// A tab bar in a page as an iOS segmented control, in the colours of the look now. Again
+// after each switch: the bar kept the light grey it was opened in (GRIB's "World / Local
+// models" in dark mode, review 13.1, B2).
+void SegmentBarLook(QTabBar* bar) {
+  const bool dark = QCoreApplication::instance() &&
+                    QCoreApplication::instance()->property("ocpnios_dark").toBool();
+  bar->setStyleSheet(
+      QString("QTabBar::tab { background: %1; color: %2; border: 2px solid %1;"
+              " padding: 6px 12px; margin: 0px; }"
+              "QTabBar::tab:first { border-top-left-radius: 9px;"
+              " border-bottom-left-radius: 9px; }"
+              "QTabBar::tab:last { border-top-right-radius: 9px;"
+              " border-bottom-right-radius: 9px; }"
+              "QTabBar::tab:selected { background: %3; border-radius: 8px;"
+              " font-weight: 600; }")
+          .arg(dark ? "#2c2c2e" : "#e3e3e8", dark ? "#ffffff" : "#000000",
+               dark ? "#636366" : "#ffffff"));
+}
+
 // Text that kept the colour of the look it was drawn in: after a switch to dark while a
 // sheet was open, "Ondiep" and "CM93 detailniveau" stayed black on the dark cards
 // (build 13). The sheet's style sheet fixes the palette of each part at its last
@@ -6044,13 +6069,47 @@ void FlipSheetText() {
 }
 }  // namespace
 
+void ocpnios_RefreshSheetLooks();
+
+namespace {
+// A sheet hidden during a change of look and shown again (Weather Routing closed at
+// night and opened by day): the refresh below passes only open windows, and it came back
+// half in the old look, dark header and frame round light lists (layout session, 5 Dec
+// 2026). Once shown: the whole refresh again, as for a switch with it open.
+class StaleLookFilter : public QObject {
+ public:
+  using QObject::QObject;
+  bool eventFilter(QObject* obj, QEvent* ev) override {
+    if (ev->type() != QEvent::Show || !obj->isWidgetType()) return false;
+    auto* w = static_cast<QWidget*>(obj);
+    if (!w->isWindow() || !w->property("ocpnios_look_dark").isValid() ||
+        w->property("ocpnios_look_gen").toInt() == g_lookGen)
+      return false;
+    w->setProperty("ocpnios_look_gen", g_lookGen);
+    QTimer::singleShot(0, qApp, [] { ocpnios_RefreshSheetLooks(); });
+    return false;
+  }
+};
+}  // namespace
+
 void ocpnios_RefreshSheetLooks() {
+  static StaleLookFilter* stale = nullptr;
+  if (!stale && qApp) qApp->installEventFilter(stale = new StaleLookFilter(qApp));
+  ++g_lookGen;
   ocpnios_RefreshOptionsLook();
   ocpnios_NightFilterAll();  // dusk and night: every window above the chart in red
   for (QWidget* top : QApplication::topLevelWidgets()) {
     if (!top->property("ocpnios_look_dark").isValid() || !top->isVisible()) continue;
     if (wxWindow* ww = wxWindow::QtRetrieveWindowPointer(top)) ocpnios_SheetLook(ww);
+    for (QTabBar* bar : top->findChildren<QTabBar*>())
+      if (bar->property("ocpnios_segment").toBool()) SegmentBarLook(bar);
+    ocpnios_RetintTabPickers(top);
     for (QWidget* c : top->findChildren<QWidget*>()) c->update();
+    // The strip under a panel's content (window_fit.cpp, FitToScreen) in the new ground
+    // colour: it stayed light at night, a bright red band under Weather Routing (#8).
+    if (QWidget* fill = top->findChild<QWidget*>("ocpnios_homefill", Qt::FindDirectChildrenOnly))
+      fill->setStyleSheet(QString("background-color: %1;")
+                              .arg(ocpnios_UiLook() == kUiLight ? "#f2f2f7" : "#000000"));
     // A popover's arrow in the new sheet colour (window_fit.cpp).
     if (top->property("ocpnios_sheet").toInt() == 5) ocpnios_RefitSheet(top);
   }
@@ -6058,6 +6117,12 @@ void ocpnios_RefreshSheetLooks() {
   ocpnios_RestyleRows();  // list rows: colours are in their style sheets
   FlipSheetText();
   QTimer::singleShot(500, [] { FlipSheetText(); });  // after Qt's own theme change
+  // The open sheets painted in their new look now. Queued, their paint came after the
+  // chart had been drawn again in the new scheme: for about a second a white sheet over
+  // the dark chart at dusk, with its header buttons already red (review 13.1).
+  for (QWidget* top : QApplication::topLevelWidgets())
+    if (top->isVisible() && top->property("ocpnios_look_dark").isValid())
+      QCoreApplication::sendPostedEvents(top, QEvent::UpdateRequest);
 }
 
 // Na de iOS-opmaak (grotere opvulling van knoppen, vaste breedtes uit de desktopversie):
@@ -6926,19 +6991,7 @@ void ocpnios_FixControls(wxWindow* root) {
         bar->property("ocpnios_segment").toBool())
       continue;
     bar->setProperty("ocpnios_segment", true);
-    const bool dark = QCoreApplication::instance() &&
-                      QCoreApplication::instance()->property("ocpnios_dark").toBool();
-    bar->setStyleSheet(
-        QString("QTabBar::tab { background: %1; color: %2; border: 2px solid %1;"
-                " padding: 6px 12px; margin: 0px; }"
-                "QTabBar::tab:first { border-top-left-radius: 9px;"
-                " border-bottom-left-radius: 9px; }"
-                "QTabBar::tab:last { border-top-right-radius: 9px;"
-                " border-bottom-right-radius: 9px; }"
-                "QTabBar::tab:selected { background: %3; border-radius: 8px;"
-                " font-weight: 600; }")
-            .arg(dark ? "#2c2c2e" : "#e3e3e8", dark ? "#ffffff" : "#000000",
-                 dark ? "#636366" : "#ffffff"));
+    SegmentBarLook(bar);
     tw->setStyleSheet(tw->styleSheet() +
                       "QTabWidget::pane { border: none; } QTabWidget::tab-bar { alignment: center; }");
     // Segments share the width as on iOS; with large text a name is shortened instead of

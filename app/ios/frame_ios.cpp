@@ -375,8 +375,10 @@ void ocpnios_DataSafetyReport();
 
 void ocpnios_TrEnsure();         // ios_tr.cpp
 void ocpnios_TestScreenStart();  // test_screen_ios.cpp, only with OCPNIOS_TEST_SCREEN
+void ocpnios_CrashReportStart();  // crash_report.mm: actions, and the report after a crash
 void ocpnios_OnStartupDone() {
   ocpnios_TrEnsure();  // the iOS layer's catalogue, also for its _() texts
+  ocpnios_CrashReportStart();
   ocpnios_TestScreenStart();
   // iOS: iOS never quits an app cleanly (it is suspended and later killed), so
   // the safe mode check file remained and every start offered "Safe Restart".

@@ -80,6 +80,12 @@ void ocpnios_HideStartupBusy() {
 static UIWindow* s_hudWindow = nil;
 static const double kHudDelay = 0.5;
 static const double kHudFade = 0.2;
+// Over a progress window the box is small, without text, under the window (see
+// ocpnios_ShowBusyHud); these change it.
+static UILabel* s_hudLabel = nil;
+static NSLayoutConstraint* s_hudW = nil;
+static NSLayoutConstraint* s_hudH = nil;
+static NSLayoutConstraint* s_hudY = nil;
 
 static UIWindow* MakeHudWindow() {
   UIWindowScene* scene = nil;
@@ -121,14 +127,15 @@ static UIWindow* MakeHudWindow() {
 
   [NSLayoutConstraint activateConstraints:@[
     [box.centerXAnchor constraintEqualToAnchor:root.centerXAnchor],
-    [box.centerYAnchor constraintEqualToAnchor:root.centerYAnchor],
-    [box.widthAnchor constraintEqualToConstant:140],
-    [box.heightAnchor constraintEqualToConstant:120],
+    s_hudY = [box.centerYAnchor constraintEqualToAnchor:root.centerYAnchor],
+    s_hudW = [box.widthAnchor constraintEqualToConstant:140],
+    s_hudH = [box.heightAnchor constraintEqualToConstant:120],
     [spin.centerXAnchor constraintEqualToAnchor:box.centerXAnchor],
     [spin.topAnchor constraintEqualToAnchor:box.topAnchor constant:28],
     [label.centerXAnchor constraintEqualToAnchor:box.centerXAnchor],
     [label.topAnchor constraintEqualToAnchor:spin.bottomAnchor constant:14],
   ]];
+  s_hudLabel = label;  // kept by its superview, as the constraints by their views
   w.rootViewController = vc;
   return w;
 }
@@ -138,6 +145,28 @@ void ocpnios_ShowBusyHud() {
   if (!s_hudWindow) s_hudWindow = MakeHudWindow();  // eenmalig, daarna hergebruikt
   if (!s_hudWindow) return;
   if (!s_hudWindow.hidden) return;
+  // Over a progress window (ENC Prepare makes each chart's SENC with the busy spinner): a
+  // small box without text under it, not over its text (5 Dec 2026). The spinner stays: when
+  // the main thread hangs it is the one thing that still moves, the bar does not.
+  QWidget* progress = nullptr;
+  for (QWidget* w : QApplication::topLevelWidgets())
+    if (w->isVisible() && w->property("ocpnios_progress").toBool()) progress = w;
+  const CGFloat height = s_hudWindow.bounds.size.height;
+  if (progress) {
+    const QRect g = progress->frameGeometry();
+    const CGFloat side = 64, gap = 12;
+    CGFloat y = g.bottom() + gap + side / 2;
+    if (y + side / 2 > height) y = g.top() - gap - side / 2;  // no room under it
+    s_hudY.constant = y - height / 2;
+    s_hudW.constant = side;
+    s_hudH.constant = side;
+    s_hudLabel.hidden = YES;
+  } else {
+    s_hudY.constant = 0;
+    s_hudW.constant = 140;
+    s_hudH.constant = 120;
+    s_hudLabel.hidden = NO;
+  }
 
   // Niet de laag van het UIWindow zelf (de wortel van zijn context): een animatie daarop
   // werd niet getoond. De inhoud van het venster laten invagen.

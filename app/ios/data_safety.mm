@@ -148,6 +148,12 @@ bool WriteAtomic(const std::string& path, const std::string& text) {
 // A new installation: no opencpn.conf at the start and no copy to restore it from.
 bool g_newInstall = false;
 
+}  // namespace
+
+void ocpnios_MoveChartsOutOfDataDir(const std::string& dataDir, std::string* report);
+
+namespace {
+
 // Before OpenCPN reads its settings and chart list (startup function of the Qt
 // application, before wxApp::OnInit).
 void CheckAtStart() {
@@ -164,6 +170,9 @@ void CheckAtStart() {
   }
   std::string now;
   g_newInstall = !ReadFile(conf, &now);
+  // Charts and catalogues in this folder make every chart database update search all of
+  // it (chart_source_move.mm).
+  if (!g_newInstall) ocpnios_MoveChartsOutOfDataDir(dir, &g_report);
 
   const std::string list = dir + "/chartlist.dat";
   std::string data;

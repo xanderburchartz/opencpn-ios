@@ -17,6 +17,10 @@ msgstr "%1 carte"
 msgid "%d charts"
 msgstr "%d carte"
 
+#: window_fit.cpp
+msgid "%d of %d"
+msgstr "%d di %d"
+
 #: options_ios.cpp, plugin_list_ios.cpp
 msgid "1 chart"
 msgstr "1 carta"
@@ -149,6 +153,10 @@ msgstr "Rotta sul fondo (COG)"
 msgid "Course-up damping"
 msgstr "Smorzamento rotta in alto"
 
+#: crash_report.mm
+msgid "Crash report"
+msgstr "Rapporto di arresto"
+
 #: options_ios.cpp
 msgid "Daily tracks"
 msgstr "Tracce giornaliere"
@@ -224,6 +232,10 @@ msgstr "Stato GPS"
 #: plugin_rows_ios.cpp
 msgid "GRIB"
 msgstr "GRIB"
+
+#: crash_report.mm
+msgid "GitHub issues are public."
+msgstr "Le issue di GitHub sono pubbliche."
 
 #: options_ios.cpp
 msgid "Group"
@@ -349,6 +361,10 @@ msgstr "Nessuna sorgente di navigazione trovata."
 msgid "North"
 msgstr "Nord"
 
+#: crash_report.mm
+msgid "Not now"
+msgstr "Non ora"
+
 #: map_controls_ios.cpp
 msgid "Notifications"
 msgstr "Notifiche"
@@ -369,9 +385,17 @@ msgstr "Attivi"
 msgid "Only for a connection with output."
 msgstr "Solo per una connessione con uscita."
 
+#: crash_report.mm
+msgid "Open as GitHub issue"
+msgstr "Apri come issue GitHub"
+
 #: plugin_rows_ios.cpp
 msgid "Open source autopilot"
 msgstr "Pilota automatico open source"
+
+#: crash_report.mm
+msgid "OpenCPN stopped unexpectedly last time. Send a report?"
+msgstr "OpenCPN si è chiuso inaspettatamente l'ultima volta. Inviare un rapporto?"
 
 #: options_ios.cpp
 msgid "Other"
@@ -469,7 +493,7 @@ msgstr "Cerca"
 msgid "Select the sources to add (receive only):"
 msgstr "Sorgenti da aggiungere (solo ricezione):"
 
-#: route_manager_ios.cpp
+#: crash_report.mm, route_manager_ios.cpp
 msgid "Share"
 msgstr "Condividi"
 

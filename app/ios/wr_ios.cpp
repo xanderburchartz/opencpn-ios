@@ -63,6 +63,7 @@ void ocpnios_ShowMenuSheet(const QList<QAction*>& menus, QWidget* anchor, const 
 #include "color_scheme.h"  // ocpnios_ButtonText
 
 wxString ocpnios_Tr(const char* en, const char* nl);  // ios_tr.cpp
+void ocpnios_WeatherRoutingProgress();                 // wr_progress_ios.cpp
 
 namespace {
 
@@ -789,6 +790,7 @@ void ocpnios_WeatherRoutingLook(wxWindow* root) {
   if (top) BoatEditor(top);
   if (top) ClimatologyMain(top);
   if (!top || !IsWeatherRouting(top)) return;
+  ocpnios_WeatherRoutingProgress();  // progress block and half panel while computing (#8)
   const std::vector<wxString> labels = {
       Plain(wxGetTranslation("&Compute", kDomain)), Plain(wxGetTranslation("&Save as track", kDomain)),
       Plain(wxGetTranslation("Save as &route", kDomain)),

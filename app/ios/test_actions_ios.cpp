@@ -12,13 +12,31 @@
 //   catalogus-toevoegen       "Add new catalogue": the form
 //   kaart-downloaden          "Testwater binnen", the first chart not up to date: after the
 //                             download, the result or the message
+//   kaart-downloaden-gereed   the same in the catalogue OCPNIOS_TEST_CATALOGUE (default
+//                             "Testwater binnen"), then Done: the chart once the chart
+//                             database update is over (logs "Done after download")
 //   route-aanmaken            New route, two points tapped: the chart while making it
 //   route-aangemaakt          the same, finished: the Route Manager with the new route
 //   route-actief              the same, finished and activated: the chart with the route box
+//   route-afronden-in-vraag   the same, unfinished; a tap on its first point asks "Use nearby
+//                             waypoint?", and while it is open the route is finished (as the
+//                             chart menu's End Route can do, opened by the long press that
+//                             asked). Answered with Yes; logs "opened" when the app is still
+//                             there (TestFlight crash of 13.1.1, opencpn-ios issue 7).
+//   route-afronden-in-gcvraag the same, but the tap is on a free spot and the leg is made a Great
+//                             Circle one (as the rubber band does for a long leg), so the question
+//                             is the Great Circle one; answered No. Logs the number of waypoints
+//                             before and after: the new point must not stay behind.
+//   lang-zonder-menu          the chart's right button down is eaten (no menu on a long press);
+//                             logs the chart centre every 2 s, for a long press and drag by hand
+//   route-gcvraag-klaar       the same route and Great Circle leg, then nothing: logs a free spot in
+//                             screen points, for a long press there by hand (simulator), which asks
+//                             the Great Circle question and opens the chart menu.
 //   verbinding-toevoegen      Connections, a new TCP connection 127.0.0.1:20110, Done: the list
 //   plugin-uit, plugin-aan    Settings > Plugins: Dashboard off, or off and on again
 //   ais-doelinfo              the AIS target list, the first target, Target info
 //   grib-openen, grib-kapot   the GRIB panel, Documents/GRIB/noordzee_gfs.grb2 or kapot.grb2
+//   grib-ophalen              the same file, then "Get forecast..."
 //                             (the panel names a broken file in its title; no message)
 //   radar-emulator            the radar button, then transmit: radar_pi's own emulator. Not a
 //                             user's tap (OCPNIOS_TEST_NOT_A_TAP): no real radar is woken or
@@ -28,14 +46,20 @@
 
 #include "gl_headers.h"  // Must come before anything using GL stuff
 
+#include <malloc/malloc.h>
+
 #include <algorithm>
 #include <cstdlib>
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
+#include <QAbstractButton>
 #include <QApplication>
+#include <QLabel>
+#include <QPointer>
 #include <QPushButton>
 #include <QTimer>
 #include <QWidget>
@@ -49,6 +73,8 @@
 #include <wx/translation.h>
 
 #include "ais_target_list_dlg.h"
+#include "chartdb.h"
+#include "options.h"
 #include "chcanv.h"
 #include "connection_edit.h"
 #include "model/idents.h"  // ID_ROUTE, ID_ROUTEMANAGER
@@ -57,6 +83,7 @@
 #include "model/routeman.h"  // g_pRouteMan, pRouteList
 #include "ocpn_frame.h"
 #include "ocpn_platform.h"  // g_Platform
+#include "pluginmanager.h"  // g_pi_manager
 
 bool ocpnios_TestToolbar(const wxString& what);              // toolbar_ios.cpp
 bool ocpnios_TestOpenCatalogue(const wxString& name);         // chartdldr_ios.cpp
@@ -359,6 +386,28 @@ bool ocpnios_TestAction(const wxString& name, Done log, OpenSettingsFn openSetti
               [log](bool ok2) { Settle(log, ok2); });
       });
     });
+  } else if (name == "kaart-downloaden-gereed") {
+    const char* c = std::getenv("OCPNIOS_TEST_CATALOGUE");
+    const wxString cat = c ? wxString::FromUTF8(c) : wxString("Testwater binnen");
+    Catalogue(cat, openSettings, [log](bool ok) {
+      if (!ok || ModalUp() || !ocpnios_TestDownloadFirst()) {
+        wxLogMessage("ocpnios test: catalogue %d, modal %d", int(ok), int(ModalUp() != nullptr));
+        return log(false);
+      }
+      QTimer::singleShot(1000, qApp, [log]() {
+        Retry(480, []() { return ModalUp() || !ocpnios_TestDownloading(); }, [log](bool ok2) {
+          if (!ok2 || ModalUp() || !g_options || !g_options->m_OKButton) return log(false);
+          wxLogMessage("ocpnios test: Done after download");
+          wxWeakRef<wxButton> ok(g_options->m_OKButton);
+          wxTheApp->CallAfter([ok]() { if (ok) Press(ok.get()); });
+          // The update runs on after Done; over once the chart database is no longer busy.
+          QTimer::singleShot(1000, qApp, [log]() {
+            Retry(240, []() { return ChartData && !ChartData->IsBusy() && !ModalUp(); },
+                  [log](bool ok3) { Settle(log, ok3); });
+          });
+        });
+      });
+    });
   } else if (name == "route-aanmaken") {
     MakeRoute([log](bool ok) { Settle(log, ok); });
   } else if (name == "route-aangemaakt") {
@@ -377,6 +426,137 @@ bool ocpnios_TestAction(const wxString& name, Done log, OpenSettingsFn openSetti
       cc->FinishRoute();
       Route* r = pRouteList->back();
       Settle(log, r && g_pRouteMan->ActivateRoute(r));
+    });
+  } else if (name == "lang-zonder-menu") {
+    // A long press where no menu opens (the right button down is eaten here, as an overlay
+    // or a plugin can do): moving the finger afterwards must still pan the chart. Logs the
+    // chart centre every 2 s for a minute, for a long press and drag by hand (simulator).
+    ChartCanvas* cc = gFrame ? gFrame->GetPrimaryCanvas() : nullptr;
+    if (!cc) {
+      log(false);
+      return true;
+    }
+    std::function<void(wxWindow*)> eat = [&eat](wxWindow* w) {
+      w->Bind(wxEVT_RIGHT_DOWN, [](wxMouseEvent&) {
+        wxLogMessage("ocpnios test: lang-zonder-menu right down eaten");
+      });
+      for (wxWindow* c : w->GetChildren()) eat(c);
+    };
+    eat(cc);
+    auto* t = new QTimer(qApp);
+    auto n = std::make_shared<int>(0);
+    QObject::connect(t, &QTimer::timeout, qApp, [t, n]() {
+      ChartCanvas* c = gFrame ? gFrame->GetPrimaryCanvas() : nullptr;
+      if (c)
+        wxLogMessage("ocpnios test: lang-zonder-menu centre %.4f %.4f", c->GetVP().clat,
+                     c->GetVP().clon);
+      if (++*n >= 30) t->deleteLater();
+    });
+    t->start(2000);
+    log(true);
+  } else if (name == "route-gcvraag-klaar") {
+    MakeRoute([log](bool ok) {
+      ChartCanvas* cc = gFrame ? gFrame->GetPrimaryCanvas() : nullptr;
+      if (!ok || !cc || !cc->m_pMouseRoute) return log(false);
+      const std::vector<wxPoint> free = FreePlaces(cc);
+      if (free.empty() || !cc->GetHandle()) return log(false);
+      cc->m_pMouseRoute->m_NextLegGreatCircle = true;
+      cc->m_prev_rlat = 60.0;
+      cc->m_prev_rlon = -40.0;
+      const QPoint g = cc->GetHandle()->mapToGlobal(QPoint(free[0].x, free[0].y));
+      wxLogMessage("ocpnios test: route-gcvraag-klaar free spot %d,%d (screen points)", g.x(), g.y());
+      log(true);
+    });
+  } else if (name == "route-afronden-in-gcvraag") {
+    MakeRoute([log](bool ok) {
+      ChartCanvas* cc = gFrame ? gFrame->GetPrimaryCanvas() : nullptr;
+      if (!ok || !cc || !cc->m_pMouseRoute) return log(false);
+      const std::vector<wxPoint> free = FreePlaces(cc);
+      if (free.empty()) return log(false);
+      // A long leg from far away: the next tap asks about Great Circle points.
+      cc->m_pMouseRoute->m_NextLegGreatCircle = true;
+      cc->m_prev_rlat = 60.0;
+      cc->m_prev_rlon = -40.0;
+      const size_t before = pWayPointMan->GetWaypointList()->size();
+      // The points there were; the one the tap makes is looked up while the question is open.
+      auto old = std::make_shared<std::set<RoutePoint*>>(pWayPointMan->GetWaypointList()->begin(),
+                                                          pWayPointMan->GetWaypointList()->end());
+      auto made = std::make_shared<RoutePoint*>(nullptr);
+      auto seen = std::make_shared<int>(0);
+      Retry(20, [seen, old, made]() {
+        QWidget* m = ModalUp();
+        if (!m) return false;
+        if (!*made)
+          for (RoutePoint* rp : *pWayPointMan->GetWaypointList())
+            if (!old->count(rp)) *made = rp;
+        ChartCanvas* c = gFrame ? gFrame->GetPrimaryCanvas() : nullptr;
+        QString text;
+        for (QLabel* l : m->findChildren<QLabel*>()) text += l->text().left(40) + " ";
+        wxLogMessage("ocpnios test: route-afronden-in-gcvraag question up, routeState %d: %s",
+                     c ? c->m_routeState : -1, text.toUtf8().constData());
+        if (++*seen == 1 && c) c->FinishRoute();
+        if (*seen < 3) return false;
+        const QString no = QString::fromUtf8(wxGetTranslation("No").utf8_str().data());
+        for (QAbstractButton* b : m->findChildren<QAbstractButton*>()) {
+          QString t = b->text();
+          t.remove('&');
+          if (t == "No" || t == no) {
+            QPointer<QAbstractButton> pb(b);
+            QTimer::singleShot(0, qApp, [pb]() { if (pb) pb->click(); });
+            wxLogMessage("ocpnios test: route-afronden-in-gcvraag answered No");
+            break;
+          }
+        }
+        return false;
+      }, [](bool) {});
+      wxWeakRef<ChartCanvas> wc(cc);
+      TapChart(cc, free[0]);  // returns after the answer
+      const size_t after = pWayPointMan->GetWaypointList()->size();
+      // Freed: the allocator no longer knows the block (0), unless it was handed out again.
+      const size_t left = *made ? malloc_size(*made) : 1;
+      wxLogMessage("ocpnios test: route-afronden-in-gcvraag done, routeState %d, waypoints %d -> "
+                   "%d, new point %p, malloc_size %d",
+                   wc ? wc->m_routeState : -1, int(before), int(after), (void*)*made, int(left));
+      Settle(log, wc && wc->m_routeState == 0 && after == before && left == 0);
+    });
+  } else if (name == "route-afronden-in-vraag") {
+    MakeRoute([log](bool ok) {
+      ChartCanvas* cc = gFrame ? gFrame->GetPrimaryCanvas() : nullptr;
+      RoutePoint* first = ok && cc && cc->m_pMouseRoute ? cc->m_pMouseRoute->GetPoint(1) : nullptr;
+      wxPoint p;
+      if (!first || !cc->GetCanvasPointPix(first->m_lat, first->m_lon, &p)) return log(false);
+      const double s = std::max(1.0, cc->GetContentScaleFactor());
+      const wxPoint at(int(p.x / s), int(p.y / s));
+      // The question, once it is up: Yes in the dialog behind the alert, as the alert does.
+      // After it, the same for any further question (append a route?), for ten seconds.
+      auto seen = std::make_shared<int>(0);
+      Retry(20, [seen]() {
+        QWidget* m = ModalUp();
+        if (!m) return false;
+        ChartCanvas* c = gFrame ? gFrame->GetPrimaryCanvas() : nullptr;
+        wxLogMessage("ocpnios test: route-afronden-in-vraag question up, routeState %d",
+                     c ? c->m_routeState : -1);
+        // The route finished while the first question is open, the answer a second later.
+        if (++*seen == 1 && c) c->FinishRoute();
+        if (*seen < 3) return false;
+        const QString yes = QString::fromUtf8(wxGetTranslation("Yes").utf8_str().data());
+        for (QAbstractButton* b : m->findChildren<QAbstractButton*>()) {
+          QString t = b->text();
+          t.remove('&');
+          if (t == "Yes" || t == yes) {
+            QPointer<QAbstractButton> pb(b);
+            QTimer::singleShot(0, qApp, [pb]() { if (pb) pb->click(); });
+            wxLogMessage("ocpnios test: route-afronden-in-vraag answered Yes");
+            break;
+          }
+        }
+        return false;
+      }, [](bool) {});
+      wxWeakRef<ChartCanvas> wc(cc);
+      TapChart(cc, at);  // returns after the answers
+      wxLogMessage("ocpnios test: route-afronden-in-vraag done, routeState %d",
+                   wc ? wc->m_routeState : -1);
+      Settle(log, wc && wc->m_routeState == 0);
     });
   } else if (name == "verbinding-toevoegen") {
     openSettings("verbindingen", [log]() {
@@ -418,7 +598,9 @@ bool ocpnios_TestAction(const wxString& name, Done log, OpenSettingsFn openSetti
                       }
                     // The list again, or OpenCPN's message (a connection that exists already).
                     Retry(10, []() {
-                      if (FindOpen<ConnectionEditDialog>() == nullptr) return true;
+                      // Done hides the editor; it may stay as a window of Settings.
+                      ConnectionEditDialog* e = FindOpen<ConnectionEditDialog>();
+                      if (!e || !e->IsShown()) return true;
                       // A message over the editor (the editor's own sheet is modal too).
                       for (QWidget* top : QApplication::topLevelWidgets())
                         if (top->isVisible() && top->isModal() &&
@@ -468,8 +650,51 @@ bool ocpnios_TestAction(const wxString& name, Done log, OpenSettingsFn openSetti
             Settle(log, true);
           });
         });
+  } else if (name == "tactics-merkpunt") {
+    // Tactics' "Set Tactics Mark" from the chart menu, three times, 1 s apart (review of
+    // 6e2079e: each time the previous mark is freed). In the log: the TacticsWP marks.
+    PlugInMenuItemContainer* item = nullptr;
+    if (g_pi_manager) {
+      ArrayOfPlugInMenuItems& a = g_pi_manager->GetPluginContextMenuItemArray();
+      for (unsigned i = 0; i < a.GetCount(); i++)
+        if (a[i]->m_pplugin && a[i]->pmenu_item &&
+            a[i]->pmenu_item->GetItemLabelText().Contains("Tactics Mark"))
+          item = a[i];
+    }
+    if (!item) return log(false), true;
+    opencpn_plugin* plugin = item->m_pplugin;
+    const int id = item->id;
+    auto count = []() {
+      int n = 0;
+      if (pWayPointMan && pWayPointMan->GetWaypointList())
+        for (RoutePoint* w : *pWayPointMan->GetWaypointList())
+          if (w->m_GUID == "TacticsWP") n++;
+      return n;
+    };
+    for (int k = 0; k < 3; k++)
+      QTimer::singleShot(1000 * k, qApp, [plugin, id, k, count]() {
+        plugin->OnContextMenuItemCallback(id);
+        wxLogMessage("ocpnios test: tactics mark %d set, TacticsWP marks %d", k + 1, count());
+      });
+    QTimer::singleShot(3500, qApp, [log]() { log(true); });
   } else if (name == "grib-openen") {
     OpenGribFile("noordzee_gfs.grb2", log);
+  } else if (name == "grib-ophalen") {
+    // "Get forecast..." from the GRIB panel (ID_BTNREQUEST 1012), after a file is open.
+    OpenGribFile("noordzee_gfs.grb2", [log](bool ok) {
+      if (!ok) return log(false);
+      for (QWidget* top : QApplication::topLevelWidgets()) {
+        if (!top->isVisible()) continue;
+        wxWindow* w = wxWindow::QtRetrieveWindowPointer(top);
+        if (wxWindow* b = w ? w->FindWindow(1012) : nullptr) {
+          wxCommandEvent ev(wxEVT_BUTTON, b->GetId());
+          ev.SetEventObject(b);
+          b->GetEventHandler()->ProcessEvent(ev);
+          return log(true);
+        }
+      }
+      log(false);
+    });
   } else if (name == "grib-kapot") {
     OpenGribFile("kapot.grb2", log);
   } else if (name == "radar-emulator") {

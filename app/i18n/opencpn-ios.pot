@@ -17,6 +17,10 @@ msgstr ""
 msgid "%d charts"
 msgstr ""
 
+#: window_fit.cpp
+msgid "%d of %d"
+msgstr ""
+
 #: options_ios.cpp, plugin_list_ios.cpp
 msgid "1 chart"
 msgstr ""
@@ -149,6 +153,10 @@ msgstr ""
 msgid "Course-up damping"
 msgstr ""
 
+#: crash_report.mm
+msgid "Crash report"
+msgstr ""
+
 #: options_ios.cpp
 msgid "Daily tracks"
 msgstr ""
@@ -223,6 +231,10 @@ msgstr ""
 
 #: plugin_rows_ios.cpp
 msgid "GRIB"
+msgstr ""
+
+#: crash_report.mm
+msgid "GitHub issues are public."
 msgstr ""
 
 #: options_ios.cpp
@@ -349,6 +361,10 @@ msgstr ""
 msgid "North"
 msgstr ""
 
+#: crash_report.mm
+msgid "Not now"
+msgstr ""
+
 #: map_controls_ios.cpp
 msgid "Notifications"
 msgstr ""
@@ -369,8 +385,16 @@ msgstr ""
 msgid "Only for a connection with output."
 msgstr ""
 
+#: crash_report.mm
+msgid "Open as GitHub issue"
+msgstr ""
+
 #: plugin_rows_ios.cpp
 msgid "Open source autopilot"
+msgstr ""
+
+#: crash_report.mm
+msgid "OpenCPN stopped unexpectedly last time. Send a report?"
 msgstr ""
 
 #: options_ios.cpp
@@ -469,7 +493,7 @@ msgstr ""
 msgid "Select the sources to add (receive only):"
 msgstr ""
 
-#: route_manager_ios.cpp
+#: crash_report.mm, route_manager_ios.cpp
 msgid "Share"
 msgstr ""
 

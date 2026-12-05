@@ -322,7 +322,19 @@ QRect UsableArea(QWidget* w) {
     // the strip's height extra, FitToScreen).
     if (QWindow* qw = mw->windowHandle()) {
       const QMargins m = qw->safeAreaMargins();
-      top_y = std::max(top_y, mw->mapToGlobal(QPoint(0, m.top())).y());
+      // At dusk and night the status bar is hidden (color_scheme.mm) and the top margin
+      // shrinks (iPad: 24 to 0): sheets grew taller at each switch (Xander, build 13).
+      // The margin with the bar, per orientation; 24 pt, the iPad bar, if not seen yet.
+      static int barTop[2] = {-1, -1};
+      const int o = mw->width() > mw->height() ? 1 : 0;
+      int marginTop = m.top();
+      if (!ocpnios_UiNight())
+        barTop[o] = m.top();
+      else if (barTop[o] >= 0)
+        marginTop = std::max(marginTop, barTop[o]);
+      else if (std::min(mw->width(), mw->height()) >= 700)  // iPad
+        marginTop = std::max(marginTop, 24);
+      top_y = std::max(top_y, mw->mapToGlobal(QPoint(0, marginTop)).y());
       const int sk = w->property(kSheetProp).toInt();
       if (sk != 2 && sk != 3)
         bottom_y = std::min(bottom_y, mw->mapToGlobal(QPoint(0, mw->height() - m.bottom())).y());
@@ -413,6 +425,14 @@ void RoundPanel(QWidget* w) { ocpnios_RoundWindow(w, 10); }
 
 // Groot scherm (iPad, iPad-app op de Mac): ook de korte kant minstens 700 pt.
 bool LargeScreen(const QRect& avail) { return std::min(avail.width(), avail.height()) >= 700; }
+
+// Weather Routing's panel while computing (ocpnios_SheetToHalfPanel): half the screen. On a
+// phone in landscape half is a strip with only the progress: there almost all of it, at the
+// left, the chart beside it.
+int HalfPanelHeight(const QRect& avail) {
+  return avail.width() > avail.height() && !LargeScreen(avail) ? avail.height() * 9 / 10
+                                                                : avail.height() / 2;
+}
 
 // Breedte van een blad. iPad: als een iOS-blad in het midden, hooguit 720 pt, ook
 // liggend; schermvullend oogde als een desktopvenster (Xander 26 nov 2026: "bij kantelen
@@ -725,6 +745,9 @@ void FitToScreen(QWidget* w) {
   }
   // A panel the user dragged to another height (grabber, PanelGrabber below) keeps it.
   if (sheet == 3) {
+    // Weather Routing's half panel, not dragged since: its height for the screen as it is now.
+    if (w->property("ocpnios_halfauto").toBool())
+      w->setProperty("ocpnios_userh", HalfPanelHeight(avail));
     const int uh = w->property("ocpnios_userh").toInt();
     if (uh > 0) {
       g.setHeight(std::min(uh, avail.height() * 92 / 100));
@@ -863,6 +886,22 @@ public:
           t.remove(dots);
           l->setText(t.trimmed());
         }
+        // ENC Prepare (ParseAllENC, after Done in Download Charts) says how far each chart
+        // lies from the boat, then "ENC Completed."; on an iPhone two lines in a box of one,
+        // over the title (5 Dec 2026). The count says how far along it is.
+        QString dist = QString::fromUtf8(
+            wxGetTranslation("Distance from Ownship:  %4.0f NMi").utf8_str().data());
+        dist = dist.left(dist.indexOf('%')).trimmed();
+        const QString done = QString::fromUtf8(wxGetTranslation("ENC Completed.").utf8_str().data());
+        if ((!dist.isEmpty() && t.startsWith(dist)) || t == done) {
+          if (QProgressBar* bar = l->window()->findChild<QProgressBar*>()) {
+            const int total = std::max(1, bar->maximum() - 1);  // ParseAllENC: count + 1
+            const int n = std::clamp(bar->value(), 1, total);
+            l->setText(QString::fromUtf8(
+                wxString::Format(ocpnios_Tr("%d of %d", "%d van %d"), n, total).utf8_str().data()));
+          }
+          return false;
+        }
         const int slash = t.lastIndexOf('/');
         if (slash >= 0 && slash < t.size() - 1) l->setText(t.mid(slash + 1));
       }
@@ -931,8 +970,10 @@ void ProgressLook(QWidget* dialog, wxGenericProgressDialog* pd) {
       }
     }
   }
-  // Titel bovenaan, vet, zoals de kop van een iOS-melding.
-  const wxString title = pd->GetTitle();
+  // Titel bovenaan, vet, zoals de kop van een iOS-melding. Without "OpenCPN " in front
+  // ("OpenCPN Chart Update", "OpenCPN ENC Prepare"): short, as on a chart plotter.
+  wxString title = pd->GetTitle();
+  if (title.StartsWith("OpenCPN ")) title = title.Mid(8);
   if (!title.empty()) {
     auto* head = new wxStaticText(pd, wxID_ANY, title, wxDefaultPosition, wxDefaultSize,
                                   wxALIGN_CENTRE_HORIZONTAL);
@@ -1023,6 +1064,7 @@ class PanelGrabber : public QObject {
         const qreal dy = static_cast<QMouseEvent*>(ev)->globalPosition().y() - m_startY;
         if (!m_drag && std::abs(dy) < 8) return false;
         m_drag = true;
+        dlg->setProperty("ocpnios_halfauto", QVariant());  // the user's height from now on
         const QRect avail = UsableArea(dlg);
         const int h = std::clamp(int(m_startH - dy), 80, avail.height() * 92 / 100);
         dlg->setGeometry(dlg->x(), m_bottom - h + 1, dlg->width(), h);
@@ -1038,6 +1080,7 @@ class PanelGrabber : public QObject {
         const int third = avail.height() / 3;
         if (h < m_startH && h < third - 40) {  // dragged down: close
           dlg->setProperty("ocpnios_userh", QVariant());
+          dlg->setProperty("ocpnios_halfauto", QVariant());
           if (wxWindow* ww = wxWindow::QtRetrieveWindowPointer(dlg))
             ww->CallAfter([ww] { ww->Close(); });
           return true;
@@ -1046,6 +1089,7 @@ class PanelGrabber : public QObject {
         for (int d : {third, avail.height() / 2, avail.height() * 9 / 10})
           if (std::abs(d - h) < std::abs(best - h)) best = d;
         dlg->setProperty("ocpnios_userh", best);
+        dlg->setProperty("ocpnios_halfauto", QVariant());
         FitToScreen(dlg);
         return true;
       }
@@ -1449,6 +1493,12 @@ class TabPickerMenu : public QObject {
 
 const char* const kTabPickerName = "ocpnios_tab_picker";
 
+// The layer under a tab picker in the sheet colour of `top` now.
+void TintPickerUnder(QWidget* under, QWidget* top) {
+  under->setStyleSheet(QString("QWidget#ocpnios_tab_picker_under { background: %1; }")
+                           .arg(top->palette().color(QPalette::Window).name()));
+}
+
 void UpdateTabPickers(QWidget* top) {
   for (QTabWidget* tw : top->findChildren<QTabWidget*>()) {
     QTabBar* bar = tw->tabBar();
@@ -1475,8 +1525,7 @@ void UpdateTabPickers(QWidget* top) {
       under->setObjectName("ocpnios_tab_picker_under");
       under->setAttribute(Qt::WA_StyledBackground, true);
     }
-    under->setStyleSheet(QString("QWidget#ocpnios_tab_picker_under { background: %1; }")
-                             .arg(top->palette().color(QPalette::Window).name()));
+    TintPickerUnder(under, top);
     under->setGeometry(0, 0, std::max(100, tw->width()), bar->height());
     under->raise();
     under->show();
@@ -1498,6 +1547,14 @@ void UpdateTabPickers(QWidget* top) {
     combo->raise();
     combo->show();
   }
+}
+
+// The layer under a tab picker in the sheet colour of the look now (fit_width.cpp, after
+// a switch): it kept the light grey it was made in, under a dark sheet (GRIB's "World"
+// picker on the iPhone, review 13.1, B2).
+void RetintTabPickers(QWidget* top) {
+  for (QWidget* under : top->findChildren<QWidget*>("ocpnios_tab_picker_under"))
+    TintPickerUnder(under, top);
 }
 
 // Inhoud van een blad passend maken voor de huidige breedte (en na draaien opnieuw).
@@ -3258,6 +3315,57 @@ void ocpnios_RefitSheet(QWidget* w) {
   if (w && w->isVisible()) FitToScreen(w);
 }
 
+// A phone in landscape (not an iPad): little height.
+bool ocpnios_PhoneLandscape(QWidget* w) {
+  const QRect avail = UsableArea(w);
+  return avail.isValid() && avail.width() > avail.height() && !LargeScreen(avail);
+}
+
+int ocpnios_UsableHeight(QWidget* w) { return UsableArea(w).height(); }
+
+// Weather Routing while it computes (opencpn-ios #8, wr_progress_ios.cpp): the sheet as a
+// panel at the bottom at half the screen, with the grabber and its detents (a third, half,
+// almost all), so the route is seen growing on the chart and the chart stays usable
+// above it. ocpnios_PanelToSheet makes it the sheet it was again.
+void ocpnios_SheetToHalfPanel(QWidget* w) {
+  if (!w || w->property(kSheetProp).toInt() == 3) return;
+  w->setProperty("ocpnios_prev_sheet", w->property(kSheetProp).toInt());
+  w->setProperty(kSheetProp, 3);
+  const QRect avail = UsableArea(w);
+  const int h = HalfPanelHeight(avail);
+  if (avail.isValid()) w->setProperty("ocpnios_userh", h);
+  // Its height follows a turn of the device until the user drags the grabber.
+  w->setProperty("ocpnios_halfauto", true);
+  if (w->minimumHeight() > h) w->setMinimumHeight(0);
+  if (QWidget* header = w->findChild<QWidget*>(kHeaderName)) EnsureGrabber(w, header);
+  FitToScreen(w);
+}
+// Own tests only (wr_progress_ios.cpp): the panel at a detent as after a drag on the
+// grabber; pct of the usable height.
+void ocpnios_SetPanelDetent(QWidget* w, int pct) {
+  if (!w || w->property(kSheetProp).toInt() != 3) return;
+  w->setProperty("ocpnios_userh", UsableArea(w).height() * pct / 100);
+  w->setProperty("ocpnios_halfauto", QVariant());
+  FitToScreen(w);
+}
+bool ocpnios_IsHalfPanel(QWidget* w) {
+  return w && w->property("ocpnios_prev_sheet").isValid() && w->property(kSheetProp).toInt() == 3;
+}
+void ocpnios_PanelToSheet(QWidget* w) {
+  if (!ocpnios_IsHalfPanel(w)) return;
+  w->setProperty(kSheetProp, w->property("ocpnios_prev_sheet").toInt());
+  w->setProperty("ocpnios_prev_sheet", QVariant());
+  w->setProperty("ocpnios_userh", QVariant());
+  w->setProperty("ocpnios_halfauto", QVariant());
+  if (QWidget* header = w->findChild<QWidget*>(kHeaderName))
+    if (auto* g = header->property("ocpnios_grabber").value<QObject*>())
+      static_cast<PanelGrabber*>(g)->Place(header);  // hides it
+  // The strip under a panel's content (FitToScreen) belongs to the panel only.
+  if (QWidget* fill = w->findChild<QWidget*>("ocpnios_homefill", Qt::FindDirectChildrenOnly))
+    fill->hide();
+  FitToScreen(w);
+}
+
 // For other iOS files (dashboard_prefs_ios.cpp): the sheet's scroll area again after
 // its content changed height without a change of width (a page shown in its place).
 void ocpnios_UpdateSheetScroll(QWidget* w) {
@@ -3271,3 +3379,6 @@ QPushButton* ocpnios_MakeHeaderButton(QWidget* parent, const QString& text, bool
 
 // For night_filter.cpp: the instrument window of Dashboard or Tactics in `w` (see above).
 bool ocpnios_HoldsInstruments(wxWindow* w) { return HoldsInstruments(w); }
+
+// After a switch of look (fit_width.cpp, ocpnios_RefreshSheetLooks).
+void ocpnios_RetintTabPickers(QWidget* top) { RetintTabPickers(top); }

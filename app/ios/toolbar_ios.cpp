@@ -269,6 +269,9 @@ std::vector<Tool> CoreTools(bool includeHidden) {
 }
 
 void AnchorTool(int id);  // below
+}  // namespace
+void ocpnios_CrumbTool(int id, const char* label);  // crash_report.mm
+namespace {
 
 // Same steps as a tap on OpenCPN's toolbar (ocpnToolBarSimple::OnMouseEvent).
 void Activate(int id) {
@@ -282,6 +285,7 @@ void Activate(int id) {
   }
   // A plugin's window may become a popover at its button; the app's own tools (zoom,
   // settings, route) set no anchor (review 2 of the popovers, K3).
+  ocpnios_CrumbTool(id, tb->GetToolShortHelp(id).utf8_str().data());
   if (plugin) AnchorTool(id);
   if (plugin) plugin->OnToolbarToolDownCallback(id);
   wxCommandEvent ev(wxEVT_COMMAND_TOOL_CLICKED, id);

@@ -55,3 +55,18 @@ bool ocpnios_AppIsOnMac() {
   if (@available(iOS 14.0, *)) return [NSProcessInfo processInfo].isiOSAppOnMac;
   return false;
 }
+
+// Own tests only (test_screen_ios.cpp, Documents/ocpnios_test_rotate): turn the app to
+// landscape or portrait, as a turn of the device, without the simulator's window.
+void ocpnios_TestRotate(bool landscape) {
+  for (UIScene* sc in [UIApplication sharedApplication].connectedScenes) {
+    if (![sc isKindOfClass:[UIWindowScene class]]) continue;
+    auto* prefs = [[UIWindowSceneGeometryPreferencesIOS alloc]
+        initWithInterfaceOrientations:landscape ? UIInterfaceOrientationMaskLandscapeRight
+                                                : UIInterfaceOrientationMaskPortrait];
+    [(UIWindowScene*)sc requestGeometryUpdateWithPreferences:prefs
+                                            errorHandler:^(NSError* e) {
+                                   NSLog(@"ocpnios test rotate: %@", e.localizedDescription);
+                                 }];
+  }
+}

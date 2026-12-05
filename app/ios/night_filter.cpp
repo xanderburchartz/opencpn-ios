@@ -58,7 +58,18 @@ class NightEffect : public QGraphicsEffect {
   // Monotonic on purpose (review 13.1, regie): no exceptions per colour or area, which
   // broke another instrument each round. Saved day colours and the needles are set right
   // where they are drawn (dashboard_pi, OpenCPN patch 0049). Empty: no stretch.
+  // A pixel's distance from the background is its difference in luminance. Only where
+  // that is below DASHL's, a colour apart from the background in hue alone, its largest
+  // channel difference counts, at most halfway to the values: at dusk OpenCPN draws the
+  // compass rose in DASH1 (76,76,113) on DASHB (77,77,77), apart only in blue, and by
+  // luminance it became near black (review 13.1, R2). The channel difference for every
+  // pixel made the red sector (DASHR) and the illustrations (DASH2) as bright as the
+  // values at night (review build13.2-nacht). For greys both are the same.
   std::vector<uchar> levels;
+  QColor background;
+  int bgLum = 0;      // DASHB's luminance
+  int labelDist = 0;  // |DASHL - DASHB| in luminance
+  int hueCap = 0;     // the largest distance a difference in hue alone can give
 
   // The table for background `bg`, label `label` and foreground `fg` luminance.
   void SetLevels(int bg, int label, int fg) {
@@ -69,6 +80,9 @@ class NightEffect : public QGraphicsEffect {
     // (GetColourSchemeFont), below DASHF; the values, not the dial, are to be brightest.
     const int span = std::min(std::abs(fg - bg), 50);
     if (span <= dL + 1) return;
+    bgLum = bg;
+    labelDist = dL;
+    hueCap = (dL + span) / 2;
     levels.resize(256);
     for (int d = 0; d < 256; d++) {
       int out;
@@ -80,11 +94,16 @@ class NightEffect : public QGraphicsEffect {
         out = 255;
       levels[d] = uchar(std::clamp(out, 0, 255));
     }
-    bgLum = bg;
   }
 
  private:
-  int bgLum = 0;
+  // Distance of a pixel (channels and luminance, not premultiplied) from the background.
+  int Distance(int pr, int pg, int pb, int pl, int bgR, int bgG, int bgB) const {
+    const int dl = std::abs(pl - bgLum);
+    if (dl >= labelDist) return dl;
+    const int dc = std::max(std::abs(pr - bgR), std::max(std::abs(pg - bgG), std::abs(pb - bgB)));
+    return std::max(dl, std::min(dc, hueCap));
+  }
 
  protected:
   void draw(QPainter* painter) override {
@@ -93,6 +112,7 @@ class NightEffect : public QGraphicsEffect {
     if (pm.isNull()) return;
     QImage img = pm.toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied);
     const int r = color.red(), g = color.green(), b = color.blue();
+    const int bgR = background.red(), bgG = background.green(), bgB = background.blue();
     for (int y = 0; y < img.height(); y++) {
       auto* line = reinterpret_cast<QRgb*>(img.scanLine(y));
       if (invert) {
@@ -115,10 +135,16 @@ class NightEffect : public QGraphicsEffect {
         int lum = (qRed(px) * 77 + qGreen(px) * 150 + qBlue(px) * 29) >> 8;
         if (stretch) {
           const int a = qAlpha(px);
-          if (a == 255)
-            lum = levels[std::abs(lum - bgLum)];
-          else if (a > 0)
-            lum = levels[std::abs(std::min(255, lum * 255 / a) - bgLum)] * a / 255;
+          if (a == 255) {
+            lum = levels[Distance(qRed(px), qGreen(px), qBlue(px), lum, bgR, bgG, bgB)];
+          } else if (a > 0) {
+            // Un-premultiplied against the background.
+            const int ur = std::min(255, qRed(px) * 255 / a);
+            const int ug = std::min(255, qGreen(px) * 255 / a);
+            const int ub = std::min(255, qBlue(px) * 255 / a);
+            const int ul = (ur * 77 + ug * 150 + ub * 29) >> 8;
+            lum = levels[Distance(ur, ug, ub, ul, bgR, bgG, bgB)] * a / 255;
+          }
         }
         line[x] = qRgba(lum * r / 255, lum * g / 255, lum * b / 255, qAlpha(px));
       }
@@ -187,6 +213,7 @@ int Luminance(const char* name) {
 // night.
 struct Levels {
   int bg = -1, label = -1, fg = -1;
+  QColor background;  // DASHB itself
 };
 
 void ApplyTo(QWidget* child, bool night, bool invert, const Levels& lv) {
@@ -201,10 +228,12 @@ void ApplyTo(QWidget* child, bool night, bool invert, const Levels& lv) {
     const bool inv = !night && invert;
     const int key = ((lv.bg + 1) << 18) | ((lv.label + 1) << 9) | (lv.fg + 1);
     if (mine->color != NightRed() || mine->invert != inv ||
-        mine->property("ocpnios_levels").toInt() != key) {
+        mine->property("ocpnios_levels").toInt() != key ||
+        mine->background != lv.background) {
       mine->color = NightRed();
       mine->invert = inv;
       mine->SetLevels(lv.bg, lv.label, lv.fg);
+      mine->background = lv.background;
       mine->setProperty("ocpnios_levels", key);
       mine->update();
     }
@@ -220,16 +249,21 @@ void ApplyWindow(QWidget* top) {
   const bool instruments = (night || ocpnios_UiLook() == kUiDark) && InstrumentPanel(top);
   const bool invert = ocpnios_UiLook() == kUiDark && instruments;
   Levels lv;
-  if (night && instruments)  // once per window, not per child (review 13.1, B5)
+  if (night && instruments) {  // once per window, not per child (review 13.1, B5)
     lv = {Luminance("DASHB"), Luminance("DASHL"), Luminance("DASHF")};
+    const wxColour b = GetGlobalColor("DASHB");
+    if (b.IsOk()) lv.background = QColor(b.Red(), b.Green(), b.Blue());
+  }
   for (QObject* o : top->children())
     if (auto* c = qobject_cast<QWidget*>(o)) ApplyTo(c, night, invert, lv);
   // Only on the window's own children: a child that got the effect and was then moved
   // into a scroll area (a sheet opened at night, window_fit.cpp) kept it under the
   // scroll area's, and its content was red times red, almost black (Climatology, 28 Nov
-  // 2026).
+  // 2026). Not in a window of its own below this one: on the iPhone GRIB's "Verwachting
+  // ophalen" sheet is a child of the GRIB panel, and after a switch to dusk the panel, done
+  // second, took the sheet's effects off again; it stayed in day colours (review 13.1).
   for (QWidget* d : top->findChildren<QWidget*>()) {
-    if (d->parentWidget() == top || d->isWindow()) continue;
+    if (d->parentWidget() == top || d->window() != top) continue;
     if (dynamic_cast<NightEffect*>(d->graphicsEffect())) d->setGraphicsEffect(nullptr);
   }
 }
