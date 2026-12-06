@@ -9,6 +9,10 @@
 
 #import <UIKit/UIKit.h>
 
+#include <functional>
+#include <memory>
+#include <vector>
+
 #include <QAction>
 #include "color_scheme.h"  // ocpnios_UiNight
 #include <QMenu>
@@ -51,9 +55,37 @@ void Present(UIAlertController* ac, QWidget* anchor) {
         CGRectMake(g.x(), g.y(), anchor->width(), anchor->height());
   }
   // Dusk and night: the lines in the dimmed red, not white or blue (design review 28 Nov).
-  if (ocpnios_UiNight())
-    ac.view.tintColor = [UIColor colorWithRed:0xd0 / 255.0 green:0x60 / 255.0 blue:0x60 / 255.0
-                                        alpha:1];
+  if (ocpnios_UiNight()) {
+    UIColor* red = [UIColor colorWithRed:0xd0 / 255.0 green:0x60 / 255.0 blue:0x60 / 255.0
+                                   alpha:1];
+    ac.view.tintColor = red;
+    // The title and the message too: UIKit draws them white, too bright at night. There is
+    // no public property for their colour; the attributed versions are set by key, as is
+    // common, and left alone if this UIKit does not have them.
+    @try {
+      if (ac.title.length)
+        [ac setValue:[[[NSAttributedString alloc]
+                         initWithString:ac.title
+                             attributes:@{
+                               NSForegroundColorAttributeName : red,
+                               NSFontAttributeName : [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold]
+                             }] autorelease]
+              forKey:@"attributedTitle"];
+      if (ac.message.length)
+        [ac setValue:[[[NSAttributedString alloc]
+                         initWithString:ac.message
+                             attributes:@{
+                               NSForegroundColorAttributeName :
+                                   [red colorWithAlphaComponent:0.7],
+                               NSFontAttributeName : [UIFont systemFontOfSize:15]
+                             }] autorelease]
+              forKey:@"attributedMessage"];
+      // The choices: iOS 26 draws the plain ones white whatever the tint.
+      for (UIAlertAction* act in ac.actions)
+        if (act.style == UIAlertActionStyleDefault) [act setValue:red forKey:@"titleTextColor"];
+    } @catch (NSException*) {
+    }
+  }
   [vc presentViewController:ac animated:YES completion:nil];
 }
 
@@ -138,6 +170,37 @@ void ocpnios_ShowMenuSheet(const QList<QAction*>& menus, QWidget* anchor, const 
                                          }]];
   }
   [ac addAction:[UIAlertAction actionWithTitle:cancelText style:UIAlertActionStyleCancel handler:nil]];
+  Present(ac, anchor);
+}
+
+// An action sheet with a title, a message and its own choices (e.g. a chart folder in
+// Charts and Tides). `done` gets the index of the choice, after the sheet has closed
+// (350 ms, as above: a choice that opens a picker needs the sheet gone first).
+// destructive[i] draws choice i in red.
+void ocpnios_ShowChoiceSheet(const QString& title, const QString& message,
+                             const std::vector<QString>& choices,
+                             const std::vector<bool>& destructive, QWidget* anchor,
+                             const QString& cancel, std::function<void(int)> done) {
+  UIAlertController* ac =
+      [UIAlertController alertControllerWithTitle:title.isEmpty() ? nil : title.toNSString()
+                                          message:message.isEmpty() ? nil : message.toNSString()
+                                   preferredStyle:UIAlertControllerStyleActionSheet];
+  auto shared = std::make_shared<std::function<void(int)>>(std::move(done));
+  for (size_t i = 0; i < choices.size(); i++) {
+    const int index = static_cast<int>(i);
+    const bool red = i < destructive.size() && destructive[i];
+    [ac addAction:[UIAlertAction actionWithTitle:choices[i].toNSString()
+                                           style:red ? UIAlertActionStyleDestructive
+                                                     : UIAlertActionStyleDefault
+                                         handler:^(UIAlertAction*) {
+                                           QTimer::singleShot(350, [shared, index] {
+                                             if (*shared) (*shared)(index);
+                                           });
+                                         }]];
+  }
+  [ac addAction:[UIAlertAction actionWithTitle:cancel.toNSString()
+                                         style:UIAlertActionStyleCancel
+                                       handler:nil]];
   Present(ac, anchor);
 }
 

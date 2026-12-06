@@ -1,0 +1,46 @@
+From 98f007a509fe45d7b6d5d163f334148ba79dc3dc Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 16:52:36 +0100
+Subject: [PATCH] piano: on iOS, scale touches by the canvas content scale
+ factor
+
+On iOS the chart bar keys are laid out in physical pixels (GetHeight(),
+FormatKeys()), while touch positions arrive in points. The touch was
+scaled by OCPN_GetDisplayContentScaleFactor(), which is 1 on wxQt, so a
+tap hit the key at half or a third of its position on a Retina screen,
+or no key at all.
+
+On iOS the touch is now scaled by the canvas GetContentScaleFactor()
+when OpenGL is used. macOS keeps OCPN_GetDisplayContentScaleFactor() as
+before; the other platforms are not affected.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/src/piano.cpp | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/gui/src/piano.cpp b/gui/src/piano.cpp
+index 69a9f00f3..d2d877f27 100644
+--- a/gui/src/piano.cpp
++++ b/gui/src/piano.cpp
+@@ -853,7 +853,16 @@ wxPoint Piano::GetKeyOrigin(int key_index) {
+ bool Piano::MouseEvent(wxMouseEvent &event) {
+   int x, y;
+   event.GetPosition(&x, &y);
+-#if defined(__WXOSX__) || defined(__OCPN__IOS__)  // iOS: Retina like macOS
++#if defined(__OCPN__IOS__)
++  // iOS: the keys are in physical pixels (GetHeight(), FormatKeys()), the
++  // touches in points. OCPN_GetDisplayContentScaleFactor() is 1 on wxQt, so
++  // scale by the canvas content scale factor instead.
++  if (g_bopengl) {
++    const double sf = m_parentCanvas->GetContentScaleFactor();
++    x *= sf;
++    y *= sf;
++  }
++#elif defined(__WXOSX__)
+   if (g_bopengl) {
+     x *= OCPN_GetDisplayContentScaleFactor();
+     y *= OCPN_GetDisplayContentScaleFactor();
+-- 
+2.54.0 (Apple Git-157)
+

@@ -68,8 +68,15 @@ void Changed() {
 // `mark(false)` as before; `commit` deletes for real.
 void ocpnios_AddPending(QObject* owner, int key, std::function<void()> commit,
                         std::function<void(bool)> mark) {
-  for (const Pending& p : Waiting())
-    if (p.owner == owner && p.key == key) return;
+  for (Pending& p : Waiting())
+    if (p.owner == owner && p.key == key) {
+      // Already waiting, but the row is new (the list was built again): mark that one.
+      if (mark) {
+        p.mark = mark;
+        mark(true);
+      }
+      return;
+    }
   Waiting().push_back({owner, key, std::move(commit), mark});
   if (mark) mark(true);
   Changed();

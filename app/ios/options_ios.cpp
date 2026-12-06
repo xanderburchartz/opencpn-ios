@@ -16,6 +16,7 @@
 #include <wx/wx.h>
 #include <wx/weakref.h>
 #include <wx/filename.h>
+#include <wx/dir.h>
 #include <wx/listbook.h>
 #include <wx/notebook.h>
 #include <wx/spinctrl.h>
@@ -35,6 +36,10 @@
 #include <QStyledItemDelegate>
 #include <QFileInfo>
 #include <QTimer>
+#include <QDateTime>
+#include <dirent.h>
+#include <climits>
+#include <cstdlib>
 #include <QTreeView>
 #include <QElapsedTimer>
 #include <QApplication>
@@ -68,6 +73,7 @@
 #include "model/ais_state_vars.h"  // g_AIS_sound_file, g_anchorwatch_sound_file, g_DSC_sound_file
 #include "model/config_vars.h"  // g_bAutoHideToolbar
 #include "options.h"
+#include "model/gui_vars.h"  // pInit_Chart_Dir
 #include "font_mgr.h"
 #include "model/route.h"  // pWayPointMan
 #include "model/routeman.h"  // WayPointman
@@ -104,6 +110,7 @@ void ocpnios_SwipeRows(QAbstractItemView* view, std::function<void(int)> del,
 void ocpnios_AddPending(QObject* owner, int key, std::function<void()> commit,
                         std::function<void(bool)> mark);
 void ocpnios_UndoPending(QObject* owner, int key);
+void ocpnios_ForgetFolderAccess(const QString& path);  // file_picker.mm
 bool ocpnios_IsPending(QObject* owner, int key);
 int ocpnios_PendingCount();
 void ocpnios_CommitPending();
@@ -492,6 +499,9 @@ wxNotebook* options::IosCurrentNotebook() {
 
 // The settings that the iOS layer keeps itself, shown with their current value when a
 // page opens, from the list or from a search result.
+bool ocpnios_ChartOutlines();              // chart_bar_ios.cpp
+void ocpnios_SetChartOutlines(bool show);  // chart_bar_ios.cpp
+
 static void IosSyncValues(options* o) {
   ocpnios_PluginRowsRefresh();  // Plugins: the list in its new order
   ocpnios_ChartDldrReset();     // Download Charts: the catalogues
@@ -524,6 +534,17 @@ static void IosSyncValues(options* o) {
       o->Bind(wxEVT_BUTTON, [wbox](wxCommandEvent& e) {
         if (wbox && (e.GetId() == xID_OK || e.GetId() == ID_APPLY)) wbox->SetValue(false);
         e.Skip();
+      });
+    }
+  }
+  // Chart outlines: the setting of the chart canvas (chart_bar_ios.cpp), at once.
+  if (o->pCDOOutlines) {
+    o->pCDOOutlines->SetValue(ocpnios_ChartOutlines());
+    if (!o->pCDOOutlines->GetClientData()) {
+      o->pCDOOutlines->SetClientData(o->pCDOOutlines);
+      o->pCDOOutlines->Bind(wxEVT_CHECKBOX, [](wxCommandEvent& e) {
+        e.Skip();
+        ocpnios_SetChartOutlines(e.IsChecked());
       });
     }
   }
@@ -1502,7 +1523,8 @@ static void IosMmsiColumns(wxWindow* page) {
 
 // Chart folders (Charts > Chart Files) as an iOS list (review point 12): white
 // rows with a hairline between them, swipe a row to the left for a red Delete;
-// no selecting with a tap and no separate Remove button. The core panels
+// a tap opens a sheet with what is in the folder (Xander, 6 Dec 2026: a tap did
+// nothing); no selecting and no separate Remove button. The core panels
 // (OCPNChartDirPanel, declared in options.cpp) keep their handlers: Delete
 // selects the row with a click and presses Remove.
 wxString ocpnios_DisplayPath(const wxString& path);  // app/ios/display_path.cpp
@@ -1522,8 +1544,11 @@ class ChartDirRow : public QObject {
 public:
   ChartDirRow(QWidget* row, std::function<wxString(wxWindow*)> text,
               std::function<void(wxWindow*)> remove,
-              std::function<wxString(wxWindow*)> sub = nullptr)
-      : QObject(row), m_text(std::move(text)), m_remove(std::move(remove)), m_sub(std::move(sub)) {
+              std::function<wxString(wxWindow*)> sub = nullptr,
+              std::function<void(wxWindow*)> tap = nullptr,
+              std::function<bool(wxWindow*)> alert = nullptr)
+      : QObject(row), m_text(std::move(text)), m_remove(std::move(remove)), m_sub(std::move(sub)),
+        m_tap(std::move(tap)), m_alert(std::move(alert)) {
     row->installEventFilter(this);
     m_delete = new QPushButton(
         QString::fromUtf8(wxGetTranslation("Delete").utf8_str().data()), row);
@@ -1544,6 +1569,7 @@ public:
     m_undo->setStyleSheet(QString("QPushButton { border: none; background: transparent;"
                                   " color: %1; padding: 0px 12px; min-width: 0px; }")
                               .arg(ocpnios_ButtonText()));
+    m_undo->setProperty("ocpnios_undo", true);
     m_undo->hide();
     QObject::connect(m_undo, &QPushButton::clicked, [row] {
       ocpnios_UndoPending(row->parentWidget(), row->property("ocpnios_dirkey").toInt());
@@ -1554,7 +1580,9 @@ public:
   static void Mark(QWidget* row, bool on) {
     row->setProperty("ocpnios_pending", on);
     for (QPushButton* b : row->findChildren<QPushButton*>(Qt::FindDirectChildrenOnly))
-      if (b->styleSheet().contains("transparent")) {
+      // The Undo button. Not by its style: the swipe's Delete is transparent too since
+      // its glass look (glass_nav.cpp), and showed over Undo.
+      if (b->property("ocpnios_undo").toBool()) {
         const int w = b->sizeHint().width();
         b->setGeometry(VisibleRight(row) - w, 0, w, row->height());
         b->setVisible(on);
@@ -1579,6 +1607,8 @@ protected:
         f.setStrikeOut(waiting);
         p.setFont(f);
         const QString t = QString::fromUtf8(m_text(w).utf8_str().data());
+        // A folder the app cannot read (access lost): grey tile, the line under it in red.
+        const bool alert = !waiting && m_alert && m_alert(w);
         // A folder symbol on a blue tile, then the folder and under it in grey what is in
         // it ("ENC · 42 charts"), as in the mockup of Charts and Tides (28 Nov 2026).
         const int tile = 29, gap = 12;
@@ -1587,7 +1617,7 @@ protected:
           const QRectF tr(2, (row->height() - tile) / 2.0, tile, tile);
           rr.addRoundedRect(tr, 6.5, 6.5);
           p.setRenderHint(QPainter::Antialiasing);
-          p.fillPath(rr, waiting ? QColor(0x8e, 0x8e, 0x93) : QColor(0x00, 0x7a, 0xff));
+          p.fillPath(rr, waiting || alert ? QColor(0x8e, 0x8e, 0x93) : QColor(0x00, 0x7a, 0xff));
           const QImage sym = ocpnios_SymbolImage("folder.fill", 15);
           if (!sym.isNull()) {
             const QSizeF ss = QSizeF(sym.size()) / sym.devicePixelRatio();
@@ -1612,7 +1642,7 @@ protected:
           p.drawText(QRect(x0, y, room, fm.height()), Qt::AlignLeft | Qt::AlignVCenter,
                      fm.elidedText(t, Qt::ElideMiddle, room));
           p.setFont(sf);
-          p.setPen(QColor(0x8e, 0x8e, 0x93));
+          p.setPen(alert ? QColor(0xff, 0x3b, 0x30) : QColor(0x8e, 0x8e, 0x93));
           p.drawText(QRect(x0, y + fm.height() + 2, room, sm.height()), Qt::AlignLeft | Qt::AlignVCenter,
                      sm.elidedText(sub, Qt::ElideRight, room));
         }
@@ -1627,6 +1657,8 @@ protected:
       }
       case QEvent::MouseButtonPress:
         m_press = static_cast<QMouseEvent*>(ev)->position();
+        m_moved = false;
+        m_hadDelete = m_delete->isVisible();
         if (m_undo->isVisible() && m_undo->geometry().contains(m_press.toPoint()))
           return false;  // the Undo button
         if (m_delete->isVisible() && !m_delete->geometry().contains(m_press.toPoint()))
@@ -1634,6 +1666,7 @@ protected:
         return !m_delete->geometry().contains(m_press.toPoint()) || !m_delete->isVisible();
       case QEvent::MouseMove: {
         const QPointF d = static_cast<QMouseEvent*>(ev)->position() - m_press;
+        if (std::abs(d.x()) + std::abs(d.y()) > 10) m_moved = true;
         if (d.x() < -30 && std::abs(d.x()) > 2 * std::abs(d.y()) && !m_delete->isVisible() &&
             !row->property("ocpnios_pending").toBool()) {
           const int bw = std::min(
@@ -1645,8 +1678,24 @@ protected:
         return true;
       }
       case QEvent::MouseButtonRelease:
-      case QEvent::MouseButtonDblClick:
+        // A tap (no swipe, no open Delete, not waiting to be deleted) opens the folder's
+        // sheet; after this event, as the sheet is a view of its own.
+        if (m_tap && !m_moved && !m_hadDelete && !m_delete->isVisible() &&
+            !row->property("ocpnios_pending").toBool()) {
+          QPointer<QWidget> pr(row);
+          auto tap = m_tap;
+          QTimer::singleShot(0, [pr, tap] {
+            if (!pr) return;
+            if (wxWindow* ww = wxWindow::QtRetrieveWindowPointer(pr)) tap(ww);
+          });
+        }
         return true;  // a tap does not select the row
+      case QEvent::MouseButtonDblClick:
+        return true;
+      case QEvent::Resize:
+        // Marked before the row had its height (a list built again): Undo to its place.
+        if (row->property("ocpnios_pending").toBool()) Mark(row, true);
+        return false;
       default:
         return false;
     }
@@ -1656,6 +1705,9 @@ private:
   std::function<wxString(wxWindow*)> m_text;
   std::function<void(wxWindow*)> m_remove;
   std::function<wxString(wxWindow*)> m_sub;
+  std::function<void(wxWindow*)> m_tap;
+  std::function<bool(wxWindow*)> m_alert;
+  bool m_moved = false, m_hadDelete = false;
   QPushButton* m_delete;
   QPushButton* m_undo = nullptr;
   QPointF m_press;
@@ -1700,6 +1752,9 @@ static void IosPrepareEncLater() {
   t->start();
 }
 
+// Folders added in this visit of Settings: not in the database until Done.
+static std::set<wxString> s_newDirs;
+
 // Options > Charts > Chart files: one button "Update charts" (scan and prepare) instead
 // of a switch and two buttons; "Rebuild chart database" under the heading "Repair".
 // "Update Charts" (IosChartsHub moves it); weak: Settings is new after a language change.
@@ -1740,34 +1795,112 @@ static void IosChartUpdateControls(options* o) {
   for (wxButton* b : {o->m_OKButton, o->m_ApplyButton})
     b->Bind(wxEVT_BUTTON, [o](wxCommandEvent& e) {
       if ((o->k_charts & CHANGE_CHARTS) || o->pScanCheckBox->GetValue()) IosPrepareEncLater();
+      s_newDirs.clear();
       e.Skip();
     });
   parent->Layout();
+}
+
+static void IosChartDirRows(options* o);
+
+// The charts the database has from a folder, by kind ("CM93", "ENC", ...).
+static std::map<wxString, int> IosFolderKinds(const wxString& folder, int* total) {
+  std::map<wxString, int> kinds;
+  int n = 0;
+  if (ChartData && !folder.empty()) {
+    wxString dir = folder;
+    if (!dir.EndsWith("/")) dir += "/";
+    for (int i = 0; i < ChartData->GetChartTableEntries(); i++) {
+      const ChartTableEntry& e = ChartData->GetChartTableEntry(i);
+      if (!e.GetFullSystemPath().StartsWith(dir)) continue;
+      n++;
+      wxString k;
+      switch (e.GetChartType()) {
+        case CHART_TYPE_S57: k = "ENC"; break;
+        case CHART_TYPE_KAP: case CHART_TYPE_GEO: k = "Raster"; break;
+        case CHART_TYPE_CM93: case CHART_TYPE_CM93COMP: k = "CM93"; break;
+        case CHART_TYPE_MBTILES: k = "MBTiles"; break;
+        default: k = IosText("Other", "Overig"); break;
+      }
+      kinds[k]++;
+    }
+  }
+  if (total) *total = n;
+  return kinds;
+}
+
+static wxString IosChartCount(int n) {
+  return n == 1 ? IosText("1 chart", "1 kaart")
+                : wxString::Format(IosText("%d charts", "%d kaarten"), n);
+}
+
+// Whether the app can list a folder. A folder outside the app loses its access when the
+// app has none kept for it (file_picker.mm); the path is still in the list. Asked at most
+// every 2 s per folder, as the rows ask on every paint.
+static std::map<wxString, std::pair<bool, qint64>> s_readable;
+static void IosForgetReadable() { s_readable.clear(); }
+static bool IosFolderReadable(const wxString& path) {
+  auto& cache = s_readable;
+  const qint64 now = QDateTime::currentMSecsSinceEpoch();
+  auto it = cache.find(path);
+  if (it != cache.end() && now - it->second.second < 2000) return it->second.first;
+  bool ok = false;
+  if (DIR* d = opendir(path.utf8_str())) {
+    ok = true;
+    closedir(d);
+  }
+  cache[path] = {ok, now};
+  return ok;
+}
+
+// The same folder, also when written differently (a trailing slash, a symlink).
+static bool IosSameFolder(const wxString& a, const wxString& b) {
+  auto norm = [](const wxString& p) {
+    char buf[PATH_MAX];
+    wxString r = realpath(p.utf8_str(), buf) ? wxString::FromUTF8(buf) : p;
+    while (r.length() > 1 && r.EndsWith("/")) r.RemoveLast();
+    return r;
+  };
+  return norm(a) == norm(b);
+}
+
+// Whether a folder holds o-charts charts (.oesu, .oernc), also in a folder below it. They
+// are not in the chart database while o-charts cannot be read on iOS. Looked up once per
+// folder.
+static bool IosFolderHasOcharts(const wxString& folder) {
+  static std::map<wxString, bool> cache;
+  auto it = cache.find(folder);
+  if (it != cache.end()) return it->second;
+  struct Find : wxDirTraverser {
+    bool found = false;
+    wxDirTraverseResult OnFile(const wxString& f) override {
+      const wxString ext = wxFileName(f).GetExt().Lower();
+      if (ext == "oesu" || ext == "oernc") {
+        found = true;
+        return wxDIR_STOP;
+      }
+      return wxDIR_CONTINUE;
+    }
+    wxDirTraverseResult OnDir(const wxString&) override { return wxDIR_CONTINUE; }
+  } find;
+  wxDir dir;
+  {
+    wxLogNull quiet;  // a folder below it that cannot be read
+    if (dir.Open(folder)) dir.Traverse(find);
+  }
+  cache[folder] = find.found;
+  return find.found;
 }
 
 // What a chart folder holds, from the chart database: "ENC · 42 charts". The kind is the
 // one most of its charts are; nothing when the database has none from it (not scanned).
 static wxString IosFolderSummary(const wxString& folder) {
   if (!ChartData || folder.empty()) return wxString();
-  wxString dir = folder;
-  if (!dir.EndsWith("/")) dir += "/";
-  std::map<wxString, int> kinds;
+  if (!IosFolderReadable(folder)) return IosText("No access", "Geen toegang");
+  if (s_newDirs.count(folder)) return IosText("New", "Nieuw");
   int n = 0;
-  for (int i = 0; i < ChartData->GetChartTableEntries(); i++) {
-    const ChartTableEntry& e = ChartData->GetChartTableEntry(i);
-    if (!e.GetFullSystemPath().StartsWith(dir)) continue;
-    n++;
-    wxString k;
-    switch (e.GetChartType()) {
-      case CHART_TYPE_S57: k = "ENC"; break;
-      case CHART_TYPE_KAP: case CHART_TYPE_GEO: k = "Raster"; break;
-      case CHART_TYPE_CM93: case CHART_TYPE_CM93COMP: k = "CM93"; break;
-      case CHART_TYPE_MBTILES: k = "MBTiles"; break;
-      default: k = IosText("Other", "Overig"); break;
-    }
-    kinds[k]++;
-  }
-  if (n == 0) return IosText("No charts", "Geen kaarten");
+  const std::map<wxString, int> kinds = IosFolderKinds(folder, &n);
+  if (n == 0) return IosFolderHasOcharts(folder) ? wxString("o-charts") : IosText("No charts", "Geen kaarten");
   wxString kind;
   int most = 0;
   for (const auto& [k, c] : kinds)
@@ -1775,9 +1908,116 @@ static wxString IosFolderSummary(const wxString& folder) {
       most = c;
       kind = k;
     }
-  const wxString count = n == 1 ? IosText("1 chart", "1 kaart")
-                                : wxString::Format(IosText("%d charts", "%d kaarten"), n);
-  return kind + wxString::FromUTF8(" · ") + count;
+  return kind + wxString::FromUTF8(" · ") + IosChartCount(n);
+}
+
+// After the list of folders changed: the rows and the height of the list again.
+static void IosRefreshChartDirs(options* o) {
+  for (wxWindow* c : o->m_scrollWinChartList->GetChildren())
+    if (QWidget* q = c->GetHandle()) q->update();
+  wxWindow* page = o->m_scrollWinChartList;
+  while (page && page->GetParent() != o->m_pListbook) page = page->GetParent();
+  if (page)
+    o->IosFitPage(page);
+  else
+    IosChartDirRows(o);
+}
+
+// "Add Folder" (and "Choose Folder Again" in a folder's sheet): the system's picker, and
+// a folder that is already in the list is not added again. Picking a folder again that
+// the app could not read gives it its access back (file_picker.mm keeps it); its charts
+// are read on Done. `again`: from "Choose Folder Again", its charts are always read again.
+static void IosAddChartFolder(options* o, const wxString& start, bool again = false) {
+  std::set<wxString> unreadable;
+  for (size_t i = 0; i < o->ActiveChartArray.GetCount(); i++)
+    if (!IosFolderReadable(o->ActiveChartArray[i].fullpath))
+      unreadable.insert(o->ActiveChartArray[i].fullpath);
+  wxString sel;
+  const int r = g_Platform->DoDirSelectorDialog(
+      o, &sel, _("Add a directory containing chart files"),
+      start.empty() ? (pInit_Chart_Dir ? *pInit_Chart_Dir : wxString()) : start, false);
+  if (r == wxID_CANCEL || sel.empty()) return;
+  IosForgetReadable();  // the pick may have given access
+  for (size_t i = 0; i < o->ActiveChartArray.GetCount(); i++) {
+    const wxString have = o->ActiveChartArray[i].fullpath;
+    if (!IosSameFolder(have, sel)) continue;
+    wxLogMessage("ocpnios charts: %s is already in the list", sel);
+    // Waiting to be removed on Done (swiped, or "Remove Folder"): chosen again, it stays.
+    wxWindowList& rows = o->m_scrollWinChartList->GetChildren();
+    if (i < rows.size())
+      if (QWidget* rq = rows[i]->GetHandle(); rq && rq->property("ocpnios_pending").toBool())
+        ocpnios_UndoPending(rq->parentWidget(), rq->property("ocpnios_dirkey").toInt());
+    if (again || unreadable.count(have)) {
+      o->pScanCheckBox->SetValue(true);  // read its charts again on Done
+      o->k_charts |= CHANGE_CHARTS;
+      s_newDirs.insert(have);
+      wxLogMessage("ocpnios charts: access to %s back", have);
+    }
+    IosRefreshChartDirs(o);
+    return;
+  }
+  o->AddChartDir(sel);
+  s_newDirs.insert(o->ActiveChartArray.GetCount()
+                       ? o->ActiveChartArray[o->ActiveChartArray.GetCount() - 1].fullpath
+                       : sel);
+  IosRefreshChartDirs(o);
+}
+
+void ocpnios_ShowChoiceSheet(const QString& title, const QString& message,
+                             const std::vector<QString>& choices,
+                             const std::vector<bool>& destructive, QWidget* anchor,
+                             const QString& cancel,
+                             std::function<void(int)> done);  // action_sheet.mm
+
+static QString IosQ(const wxString& s) { return QString::fromUtf8(s.utf8_str().data()); }
+
+// A tap on a folder: its name, what is in it by kind, and what can be done with it.
+static void IosChartFolderSheet(options* o, wxWindow* row, const wxString& path,
+                                std::function<void(wxWindow*)> remove) {
+  const bool readable = IosFolderReadable(path);
+  wxString msg;
+  if (!readable) {
+    msg = IosText("No access", "Geen toegang");
+  } else if (s_newDirs.count(path)) {
+    msg = IosText("New", "Nieuw");
+  } else {
+    int n = 0;
+    const std::map<wxString, int> kinds = IosFolderKinds(path, &n);
+    if (n == 0)
+      msg = IosFolderHasOcharts(path) ? wxString("o-charts") : IosText("No charts", "Geen kaarten");
+    for (const auto& [k, c] : kinds) {
+      if (!msg.empty()) msg += "\n";
+      msg += k + wxString::FromUTF8(" · ") + IosChartCount(c);
+    }
+  }
+  std::vector<QString> choices;
+  std::vector<bool> red;
+  if (!readable) {
+    choices.push_back(IosQ(IosText("Choose Folder Again", "Kies map opnieuw")));
+    red.push_back(false);
+  }
+  const int removeAt = static_cast<int>(choices.size());
+  choices.push_back(IosQ(IosText("Remove Folder", "Verwijder map")));
+  red.push_back(true);
+  wxWeakRef<wxWindow> wr(row);
+  // The folder's name as the title, as in Files; where it is and what it holds under it.
+  // The last part of the path as the row shows it ("iCloud Drive", not com~apple~CloudDocs).
+  const wxString shown = ocpnios_DisplayPath(path);
+  wxString name = shown.AfterLast(wxUniChar(0x203A));
+  name.Trim(true).Trim(false);
+  if (name.empty()) name = shown;
+  if (shown != name) msg = shown + "\n" + msg;
+  ocpnios_ShowChoiceSheet(
+      IosQ(name), IosQ(msg), choices, red, row->GetHandle(),
+      IosQ(wxGetTranslation("Cancel")), [wo = wxWeakRef<options>(o), wr, path, remove, removeAt](int i) {
+        // The choice comes 350 ms after the sheet: Settings may be closed by then.
+        if (!wo) return;
+        if (i == removeAt) {
+          if (wr) remove(wr.get());
+        } else {
+          IosAddChartFolder(wo.get(), path, true);
+        }
+      });
 }
 
 static void IosChartDirRows(options* o) {
@@ -1795,6 +2035,11 @@ static void IosChartDirRows(options* o) {
       add->SetLabel(add->GetHandle() && add->GetHandle()->property("ocpnios_actionrow").toBool()
                         ? "+  " + full
                         : full);
+    // Before OpenCPN's own handler (options::OnButtonaddClick), which it replaces.
+    if (QWidget* qa = add->GetHandle(); qa && !qa->property("ocpnios_addbound").toBool()) {
+      qa->setProperty("ocpnios_addbound", true);
+      add->Bind(wxEVT_BUTTON, [o](wxCommandEvent&) { IosAddChartFolder(o, wxString()); });
+    }
   }
   o->m_removeBtn->Hide();
   const bool dark = QCoreApplication::instance()->property("ocpnios_dark").toBool();
@@ -1824,8 +2069,18 @@ static void IosChartDirRows(options* o) {
     if (!q || q->property("ocpnios_dirrow").toBool()) continue;
     q->setProperty("ocpnios_dirrow", true);
     // Two lines and the tile (Charts and Tides).
-    c->SetMinSize(wxSize(-1, std::max(std::max(56, ocpnios_TextPx(17) + ocpnios_TextPx(13) + 22),
-                                      c->GetMinSize().y)));
+    // Our own height, not the panel's: OpenCPN's panel wraps a long path over several
+    // lines and asked for that height, an empty band under a folder in /private/... or
+    // iCloud Drive. The row draws the path on one line, shortened in the middle.
+    const int rowH = std::max(56, ocpnios_TextPx(17) + ocpnios_TextPx(13) + 22);
+    // No width of its own either: the width of the long path made the list wider than
+    // the screen, with room for a scroll bar under the last folder.
+    c->SetMinSize(wxSize(1, rowH));
+    // OCPNChartDirPanel::OnSize sets that wrapped height again on every resize; this
+    // runs before it and does not pass the event on.
+    c->Bind(wxEVT_SIZE, [c, rowH](wxSizeEvent&) {
+      if (c->GetMinSize() != wxSize(1, rowH)) c->SetMinSize(wxSize(1, rowH));
+    });
     auto text = [o](wxWindow* w) -> wxString {
       size_t i = 0;
       for (wxWindow* k : o->m_scrollWinChartList->GetChildren()) {
@@ -1851,6 +2106,7 @@ static void IosChartDirRows(options* o) {
       wxCommandEvent press(wxEVT_BUTTON, o->m_removeBtn->GetId());
       press.SetEventObject(o->m_removeBtn);
       o->m_removeBtn->GetEventHandler()->ProcessEvent(press);
+      ocpnios_ForgetFolderAccess(IosQ(path));  // file_picker.mm
     };
     auto remove = [o, commit](wxWindow* w) {
       size_t i = 0;
@@ -1878,7 +2134,33 @@ static void IosChartDirRows(options* o) {
       return i < o->ActiveChartArray.GetCount() ? IosFolderSummary(o->ActiveChartArray[i].fullpath)
                                              : wxString();
     };
-    new ChartDirRow(q, text, remove, sub);
+    auto pathOf = [o](wxWindow* w) -> wxString {
+      size_t i = 0;
+      for (wxWindow* k : o->m_scrollWinChartList->GetChildren()) {
+        if (k == w) break;
+        i++;
+      }
+      return i < o->ActiveChartArray.GetCount() ? o->ActiveChartArray[i].fullpath : wxString();
+    };
+    auto tap = [o, pathOf, remove](wxWindow* w) {
+      const wxString path = pathOf(w);
+      if (!path.empty()) IosChartFolderSheet(o, w, path, remove);
+    };
+    auto alert = [pathOf](wxWindow* w) {
+      const wxString path = pathOf(w);
+      return !path.empty() && !IosFolderReadable(path);
+    };
+    new ChartDirRow(q, text, remove, sub, tap, alert);
+    // OpenCPN builds the rows again when a folder is added: a folder that waits to be
+    // removed is shown struck through again.
+    {
+      int i = 0;
+      for (wxWindow* k : o->m_scrollWinChartList->GetChildren()) {
+        if (k == c) break;
+        i++;
+      }
+      if (q->parentWidget() && ocpnios_IsPending(q->parentWidget(), i)) remove(c);
+    }
     q->update();
   }
   o->m_scrollWinChartList->Layout();
@@ -4491,8 +4773,9 @@ void options::IosFitPage(wxWindow* page) {
       sw->Layout();
       sw->FitInside();
     }
-  IosListHeights(page, tcDataSelected, m_scrollWinChartList, activeSizer);
+  // The folder rows first: they set their own height, which the list's height adds up.
   IosChartDirRows(this);
+  IosListHeights(page, tcDataSelected, m_scrollWinChartList, activeSizer);
   IosChartUpdateControls(this);
   IosChartsHub(this, page);
   // "Confirm deletion of tracks and routes": always on, no switch (frame_ios.cpp).

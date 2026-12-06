@@ -42,8 +42,12 @@ bool EnsureStarted(bool debug) {
   if (!AbiOk()) return false;
   wxString dir = *GetpPrivateApplicationDataLocation();
   int rc = ocios_backend_start(dir.utf8_str().data(), debug ? 1 : 0);
-  wxLogMessage("o-charts_pi iOS: ocios_backend_start = %d (%s)", rc,
-               wxString::FromUTF8(ocios_backend_status()));
+  // Every .oesu asks this; log the result only when it changes.
+  static int s_last_rc = 1;
+  if (rc != s_last_rc)
+    wxLogMessage("o-charts_pi iOS: ocios_backend_start = %d (%s)", rc,
+                 wxString::FromUTF8(ocios_backend_status()));
+  s_last_rc = rc;
   g_started = (rc == OCIOS_OK);
   return g_started;
 }

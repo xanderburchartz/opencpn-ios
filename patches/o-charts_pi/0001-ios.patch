@@ -117,8 +117,37 @@ index c0bf9d0..861cd69 100755
  #elif defined(_WIN32)
   #include "GL/glew.h"
   typedef void (__stdcall *  _GLUfuncptr)();
+diff --git a/src/eSENCChart.cpp b/src/eSENCChart.cpp
+index 76b0d95..76b0150 100755
+--- a/src/eSENCChart.cpp
++++ b/src/eSENCChart.cpp
+@@ -173,6 +173,9 @@ WX_DEFINE_LIST(ListOfObjRazRules);
+ extern bool              g_b_EnableVBO;
+ extern bool              g_GLOptionsSet;
+ 
++#ifdef __OCPN__IOS__
++#include "ocharts_ios_glue.h"
++#endif
+ extern bool validate_SENC_server( void );
+ //extern wxString GetUserKey( int legendID, bool bforceNew);
+ extern bool validateUserKey( wxString sencFileName);
+@@ -811,6 +814,14 @@ int oesuChart::Init( const wxString& name, int init_flags )
+     wxLogMessage(msg);
+ #endif
+     validate_SENC_server();
++#if defined(__OCPN__IOS__)
++    // iOS: without the decryption library the chart cannot be read. Fail
++    // now instead of waiting on the read retries.
++    if (!OcIosBackendUsable()) {
++        s_PI_bInS57--;
++        return PI_INIT_FAIL_NOERROR;
++    }
++#endif
+ 
+     if( PI_HEADER_ONLY == init_flags ){
+ 
 diff --git a/src/o-charts_pi.cpp b/src/o-charts_pi.cpp
-index 8bd7156..2741faf 100755
+index 8bd7156..eb6a623 100755
 --- a/src/o-charts_pi.cpp
 +++ b/src/o-charts_pi.cpp
 @@ -56,6 +56,9 @@
@@ -152,7 +181,23 @@ index 8bd7156..2741faf 100755
      #ifdef __OCPN_USE_GLEW__
        GLenum err = glewInit();
  #ifdef GLEW_ERROR_NO_GLX_DISPLAY
-@@ -2878,7 +2886,13 @@ bool validate_SENC_server(void)
+@@ -2846,6 +2854,15 @@ bool validate_SENC_server(void)
+         wxLogMessage(_T("validate_SENC_server"));
+     }
+ 
++#if defined(__OCPN__IOS__)
++    // iOS: without the decryption library there is no server to wait for.
++    // Fail at once instead of retrying for every chart.
++    if (!OcIosBackendUsable()) {
++        OcIosReportUnavailable(false);
++        return false;
++    }
++#endif
++
+     if(1/*g_serverProc*/){
+     // Check to see if the server is already running, and available
+         //qDebug() << "Check running server Proc";
+@@ -2878,7 +2895,13 @@ bool validate_SENC_server(void)
      // Not running, so start it up...
      wxString bin_test = g_sencutil_bin;
  
@@ -167,7 +212,7 @@ index 8bd7156..2741faf 100755
      //Verify that oeserverd actually exists, and runs.
      wxLogMessage(_T("Validation Path to oexserverd is: ") + g_sencutil_bin);
  
-@@ -3519,6 +3533,10 @@ oesencPrefsDialog::oesencPrefsDialog( wxWindow* parent, wxWindowID id, const wxS
+@@ -3519,6 +3542,10 @@ oesencPrefsDialog::oesencPrefsDialog( wxWindow* parent, wxWindowID id, const wxS
          bSizer2->Add( m_buttonNewDFPR, 0, wxALIGN_CENTER_HORIZONTAL, 50 );
  
          m_buttonNewDFPR->Connect( wxEVT_COMMAND_BUTTON_CLICKED,wxCommandEventHandler(o_charts_pi_event_handler::OnNewDFPRClick), NULL, g_event_handler );
@@ -178,7 +223,7 @@ index 8bd7156..2741faf 100755
  
  #ifdef __WXMAC__
          m_buttonShowFPR = new wxButton( scrollWin, wxID_ANY, _("Show In Finder"), wxDefaultPosition, wxDefaultSize, 0 );
-@@ -3863,6 +3881,13 @@ void o_charts_pi_event_handler::OnSendStatus( wxCommandEvent &event )
+@@ -3863,6 +3890,13 @@ void o_charts_pi_event_handler::OnSendStatus( wxCommandEvent &event )
  
  void o_charts_pi_event_handler::OnNewDFPRClick( wxCommandEvent &event )
  {
@@ -192,7 +237,7 @@ index 8bd7156..2741faf 100755
  #ifndef __ANDROID__
      wxString msg = _("To obtain a chart set, you must generate a Unique System Identifier File.\n");
      msg += _("This file is also known as a\"fingerprint\" file.\n");
-@@ -3911,6 +3936,13 @@ void o_charts_pi_event_handler::OnNewDFPRClick( wxCommandEvent &event )
+@@ -3911,6 +3945,13 @@ void o_charts_pi_event_handler::OnNewDFPRClick( wxCommandEvent &event )
  
  void o_charts_pi_event_handler::OnNewFPRClick( wxCommandEvent &event )
  {
@@ -206,6 +251,18 @@ index 8bd7156..2741faf 100755
  #ifndef x__ANDROID__
      wxString msg = _("To obtain a chart set, you must generate a Unique System Identifier File.\n");
      msg += _("This file is also known as a\"fingerprint\" file.\n");
+@@ -4882,7 +4923,10 @@ bool processChartinfo(const wxString &oesenc_file, int init_flags,wxString statu
+         return false;
+     }
+ 
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__OCPN__IOS__)
++    // iOS: the chart database reads the headers on worker threads, and UIKit
++    // aborts when the EULA dialog is shown there. The EULA is shown when the
++    // chart is opened.
+     if (init_flags == PI_HEADER_ONLY)
+         return true;
+ #endif
 diff --git a/src/ochartShop.cpp b/src/ochartShop.cpp
 index 0dcf9d8..6375f04 100644
 --- a/src/ochartShop.cpp

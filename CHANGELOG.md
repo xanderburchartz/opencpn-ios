@@ -5,6 +5,28 @@ OpenCPN 5.14.2. The format follows [Keep a Changelog](https://keepachangelog.com
 
 ## [Unreleased]
 
+## [Build 13.2.3] - 2026-12-06
+
+### Fixed
+- A tap on a key in the chart bar works: it shows or hides an MBTiles chart, or makes
+  the chart the reference chart.
+- "Show chart outlines" in Settings switches the chart outlines on and off.
+- Chart folders chosen outside the app stay readable after a restart.
+- A chart folder that is already in My Charts is not added a second time.
+- A chart folder in iCloud Drive shows as "iCloud Drive", and one in the Mac's Documents
+  folder by its own path, not as a folder of OpenCPN.
+- After "Remove Folder" or a swipe, the trash symbol no longer covers "Undo".
+- Adding a chart folder that holds o-charts charts (.oesu) no longer closes the app while the
+  charts are read.
+- Reading o-charts charts (.oesu) no longer takes about half a second per chart. They still
+  cannot be shown on iOS.
+- A folder that waits to be removed stays struck through after adding another folder.
+
+### Changed
+- My Charts: tap a folder to see its charts by kind and to remove it. A folder the app
+  can no longer read shows "No access"; tap it to choose the folder again.
+- My Charts: a folder with only o-charts charts shows "o-charts" instead of "No charts".
+
 ## [Build 13.2.2] - 2026-12-06
 
 ### Fixed

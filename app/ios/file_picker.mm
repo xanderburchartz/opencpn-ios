@@ -116,11 +116,101 @@ static NSString* NumberedName(NSString* dir, NSString* name, int n) {
   return [dir stringByAppendingPathComponent:numbered];
 }
 
+// A folder outside the app (Files: iCloud Drive, another app, a folder on the Mac) is read
+// where it is, but the access the picker gives ends with the app: after a restart the chart
+// folders on the Mac (Downloads, Documents/Charts) were unreadable and a rebuild of the
+// chart database dropped their charts (6 Dec 2026). So each such folder gets a
+// security-scoped bookmark, opened again at the next start (RestoreFolderAccess below).
+static NSString* const kFolderBookmarks = @"ocpniosFolderBookmarks";
+
+// A bookmark for the folder: minimal first, else the full one (on the Mac a minimal
+// bookmark fails with error 256).
+static NSData* FolderBookmark(NSURL* url, NSError** err) {
+  NSData* bm = [url bookmarkDataWithOptions:NSURLBookmarkCreationMinimalBookmark
+             includingResourceValuesForKeys:nil
+                              relativeToURL:nil
+                                      error:err];
+  if (bm) return bm;
+  NSLog(@"ocpnios picker: minimal bookmark for %@: %@ %ld", url.path,
+        err && *err ? (*err).domain : @"", err && *err ? (long)(*err).code : 0L);
+  if (err) *err = nil;
+  return [url bookmarkDataWithOptions:0 includingResourceValuesForKeys:nil relativeToURL:nil error:err];
+}
+
+static void KeepFolderAccess(NSURL* url) {
+  NSError* err = nil;
+  NSData* bm = FolderBookmark(url, &err);
+  if (!bm) {
+    wxLogMessage("ocpnios picker: no bookmark for %s: %s %ld %s", [url.path UTF8String],
+                 err ? [err.domain UTF8String] : "", err ? (long)err.code : 0L,
+                 err ? [err.localizedDescription UTF8String] : "");
+    return;
+  }
+  NSUserDefaults* ud = NSUserDefaults.standardUserDefaults;
+  NSMutableDictionary* all = [NSMutableDictionary dictionary];
+  NSDictionary* old = [ud dictionaryForKey:kFolderBookmarks];
+  if (old) [all addEntriesFromDictionary:old];
+  all[RealPath(url.path)] = bm;
+  [ud setObject:all forKey:kFolderBookmarks];
+  wxLogMessage("ocpnios picker: access to %s kept", [url.path UTF8String]);
+}
+
+// At start, before the chart database is read: open the folders picked earlier again. The
+// access stays open for the life of the app. A folder that is gone is forgotten.
+static void RestoreFolderAccess() {
+  NSUserDefaults* ud = NSUserDefaults.standardUserDefaults;
+  NSDictionary* all = [ud dictionaryForKey:kFolderBookmarks];
+  if (!all.count) return;
+  NSMutableDictionary* keep = [NSMutableDictionary dictionary];
+  for (NSString* key in all) {
+    NSData* bm = all[key];
+    if (![bm isKindOfClass:[NSData class]]) continue;
+    BOOL stale = NO;
+    NSError* err = nil;
+    NSURL* url = [NSURL URLByResolvingBookmarkData:bm
+                                           options:0
+                                     relativeToURL:nil
+                               bookmarkDataIsStale:&stale
+                                             error:&err];
+    if (!url) {
+      NSLog(@"ocpnios: folder access %@ lost: %@", key, err.localizedDescription);
+      continue;
+    }
+    const BOOL open = [url startAccessingSecurityScopedResource];
+    if (open && stale) {
+      NSData* fresh = FolderBookmark(url, nullptr);
+      if (fresh) bm = fresh;
+    }
+    keep[key] = bm;
+    NSLog(@"ocpnios: folder access %@: %@", url.path, open ? @"open" : @"not open");
+  }
+  [ud setObject:keep forKey:kFolderBookmarks];
+}
+Q_COREAPP_STARTUP_FUNCTION(RestoreFolderAccess)
+
+// A folder removed from My Charts (options_ios.cpp, on Done): its bookmark goes too.
+void ocpnios_ForgetFolderAccess(const QString& path) {
+  NSUserDefaults* ud = NSUserDefaults.standardUserDefaults;
+  NSDictionary* all = [ud dictionaryForKey:kFolderBookmarks];
+  NSString* key = RealPath(path.toNSString());
+  if (!all[key]) return;
+  NSMutableDictionary* keep = [all mutableCopy];
+  [keep removeObjectForKey:key];
+  [ud setObject:keep forKey:kFolderBookmarks];
+  NSLog(@"ocpnios picker: access to %@ forgotten", key);
+}
+
 static bool Picked(NSURL* url, const QString& dir, QString* out, bool folder) {
   // Bestand buiten de eigen container (iCloud, andere app): toegang openhouden; de
   // plugin leest het bestand direct na terugkeer.
   const BOOL access = [url startAccessingSecurityScopedResource];
   NSString* path = url.path;
+  {
+    NSString* h = RealPath(NSHomeDirectory());
+    NSString* r = RealPath(path);
+    if (folder && access && r.length && ![r hasPrefix:[h stringByAppendingString:@"/"]])
+      KeepFolderAccess(url);
+  }
   // A file outside the app (iCloud Drive, another app) is copied into the folder the
   // dialog asked for, or Documents. The access to the original ends with the app, and
   // plugins keep the file's folder: GRIB loaded the file once, then wrote its downloads

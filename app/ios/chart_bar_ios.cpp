@@ -75,4 +75,24 @@ void ocpnios_ChartBarTick() {
   s_set = g_bShowChartBar ? 1 : 0;
 }
 
+// "Show chart outlines" in Options (options_ios.cpp). OpenCPN's Options only set
+// g_bShowOutlines, which no chart canvas reads: each canvas draws its outlines by its own
+// setting (the switch in the chart display panel), so the switch in Settings did nothing
+// (TestFlight feedback #6). Shown and set here as the canvas setting, which the config
+// keeps per canvas (canvasShowOutlines).
+bool ocpnios_ChartOutlines() {
+  ChartCanvas* cc = gFrame ? gFrame->GetPrimaryCanvas() : nullptr;
+  return cc ? cc->GetShowOutlines() : g_bShowOutlines;
+}
+
+void ocpnios_SetChartOutlines(bool show) {
+  g_bShowOutlines = show;
+  for (unsigned int i = 0; i < g_canvasArray.GetCount(); i++) {
+    ChartCanvas* cc = g_canvasArray.Item(i);
+    if (!cc) continue;
+    cc->SetShowOutlines(show);
+    cc->Refresh(false);
+  }
+}
+
 #endif  // __OCPN__IOS__
