@@ -35,6 +35,8 @@
 //   verbinding-toevoegen      Connections, a new TCP connection 127.0.0.1:20110, Done: the list
 //   plugin-uit, plugin-aan    Settings > Plugins: Dashboard off, or off and on again
 //   ais-doelinfo              the AIS target list, the first target, Target info
+//   polar-laden               Polar, Load: the file in OCPNIOS_TEST_POLAR (Documents/polar.csv)
+//   tactics-polar-laden       Tactics settings, Performance Parameters, Load: the same file
 //   grib-openen, grib-kapot   the GRIB panel, Documents/GRIB/noordzee_gfs.grb2 or kapot.grb2
 //   grib-ophalen              the same file, then "Get forecast..."
 //                             (the panel names a broken file in its title; no message)
@@ -70,6 +72,8 @@
 #include <wx/radiobut.h>
 #include <wx/stdpaths.h>
 #include <wx/textctrl.h>
+#include <wx/toplevel.h>
+#include <wx/weakref.h>
 #include <wx/translation.h>
 
 #include "ais_target_list_dlg.h"
@@ -78,6 +82,7 @@
 #include "chcanv.h"
 #include "connection_edit.h"
 #include "model/idents.h"  // ID_ROUTE, ID_ROUTEMANAGER
+#include "model/plugin_loader.h"  // PluginLoader
 #include "model/route.h"
 #include "model/route_point.h"
 #include "model/routeman.h"  // g_pRouteMan, pRouteList
@@ -336,6 +341,60 @@ void TogglePlugin(const wxString& part, bool on, Done then) {
       });
 }
 
+
+// A button by its label in an open window whose title is `title`, also when hidden (the
+// Polar window keeps Load in its "..." menu, polar_ios.cpp).
+wxButton* ButtonIn(const wxString& title, const wxString& label) {
+  for (QWidget* top : QApplication::topLevelWidgets()) {
+    if (!top->isVisible()) continue;
+    auto* tl = dynamic_cast<wxTopLevelWindow*>(wxWindow::QtRetrieveWindowPointer(top));
+    if (!tl || !tl->GetTitle().Contains(title)) continue;
+    std::function<wxButton*(wxWindow*)> walk = [&](wxWindow* w) -> wxButton* {
+      if (auto* b = dynamic_cast<wxButton*>(w))
+        if (b->GetLabel().Contains(label)) return b;
+      for (wxWindow* c : w->GetChildren())
+        if (wxButton* b = walk(c)) return b;
+      return nullptr;
+    };
+    if (wxButton* b = walk(tl)) return b;
+  }
+  return nullptr;
+}
+
+// Load a polar file the way a tap on Load does: the picker's choice is the path in
+// OCPNIOS_TEST_POLAR (default Documents/polar.csv), which goes through the picker's own
+// handling of a chosen file (file_picker.mm).
+void PolarLoad(const wxString& title, const wxString& label, Done log) {
+  const char* e = std::getenv("OCPNIOS_TEST_POLAR");
+  const wxString path =
+      e ? wxString::FromUTF8(e) : wxStandardPaths::Get().GetDocumentsDir() + "/polar.csv";
+  Retry(
+      20, [title, label]() { return ButtonIn(title, label) != nullptr; },
+      [title, label, path, log](bool ok) {
+        if (!ok) return log(false);
+        wxWeakRef<wxButton> wb(ButtonIn(title, label));
+        setenv("OCPNIOS_TEST_PICK", path.utf8_str().data(), 1);
+        wxLogMessage("ocpnios test: %s > %s, pick %s", title, label, path);
+        // After this callback, as a tap: Load may wait in a modal loop of its own.
+        wxTheApp->CallAfter([wb]() {
+          wxWindow* top = wb ? wxGetTopLevelParent(wb.get()) : nullptr;
+          if (wb) Press(wb.get());
+          wxLogMessage("ocpnios test: load returned");
+          // What the window shows as the file now (Tactics: its polar file field).
+          std::function<void(wxWindow*)> walk = [&](wxWindow* w) {
+            if (auto* t = dynamic_cast<wxTextCtrl*>(w))
+              if (t->GetValue().Lower().EndsWith(".csv") || t->GetValue().Lower().EndsWith(".pol"))
+                wxLogMessage("ocpnios test: field shows %s", t->GetValue());
+            for (wxWindow* c : w->GetChildren()) walk(c);
+          };
+          if (top) walk(top);
+        });
+        QTimer::singleShot(4000, qApp, [log]() {
+          unsetenv("OCPNIOS_TEST_PICK");
+          log(true);
+        });
+      });
+}
 }  // namespace
 
 // From test_screen_ios.cpp: true when `name` is an action of this file. log(ok) logs
@@ -677,6 +736,21 @@ bool ocpnios_TestAction(const wxString& name, Done log, OpenSettingsFn openSetti
         wxLogMessage("ocpnios test: tactics mark %d set, TacticsWP marks %d", k + 1, count());
       });
     QTimer::singleShot(3500, qApp, [log]() { log(true); });
+  } else if (name == "polar-laden") {
+    // Polar (toolbar), then Load from its "..." menu.
+    if (!ocpnios_TestToolbar("polar_pi")) return log(false), true;
+    PolarLoad(wxGetTranslation("Polar Diagram", "opencpn-polar_pi"),
+              wxGetTranslation("Load", "opencpn-polar_pi"), log);
+  } else if (name == "tactics-polar-laden") {
+    // Tactics' settings (Settings > Plugins > Tactics), Performance Parameters > Load.
+    opencpn_plugin* tactics = nullptr;
+    if (const ArrayOfPlugIns* arr = PluginLoader::GetInstance()->GetPlugInArray())
+      for (unsigned k = 0; k < arr->GetCount(); k++)
+        if ((*arr)[k]->m_pplugin && (*arr)[k]->m_common_name.Lower().Contains("tactics"))
+          tactics = (*arr)[k]->m_pplugin;
+    if (!tactics) return log(false), true;
+    wxTheApp->CallAfter([tactics]() { tactics->ShowPreferencesDialog(GetOCPNCanvasWindow()); });
+    PolarLoad("Tactics", wxGetTranslation("Load", "opencpn-tactics_pi"), log);
   } else if (name == "grib-openen") {
     OpenGribFile("noordzee_gfs.grb2", log);
   } else if (name == "grib-ophalen") {

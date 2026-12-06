@@ -2235,22 +2235,26 @@ void EnsureSheetHeader(QWidget* dialog) {
           x->Hide();
         }
         QObject::connect(mb, &QPushButton::clicked, dialog, [guard, ww, ids, mb]() {
-          if (!guard) return;
-          QMenu menu;
-          for (wxWindowID id : ids) {
-            auto* c = dynamic_cast<wxButton*>(ww->FindWindow(id));
-            if (!c) continue;
-            // The window's own close button ("X", pypilot): Done does that.
-            if (PlainLabel(c) == "X" || PlainLabel(c) == "x") continue;
-            QAction* a = menu.addAction(
-                QString::fromUtf8(PlainLabel(c).utf8_str().data()).remove(QRegularExpression("[.\\u2026]+$")));
-            a->setEnabled(c->IsEnabled());
-            QObject::connect(a, &QAction::triggered, [guard, ww, id] {
-              if (!guard) return;
-              if (auto* cc = dynamic_cast<wxButton*>(ww->FindWindow(id))) PressWxButton(cc);
-            });
-          }
-          menu.exec(mb->mapToGlobal(QPoint(0, mb->height())));
+          // Not inside the tap that UIKit is still delivering: the menu waits in exec(),
+          // and a Load button waits for the document picker (see polar_ios.cpp).
+          QTimer::singleShot(0, mb, [guard, ww, ids, mb]() {
+            if (!guard) return;
+            QMenu menu;
+            for (wxWindowID id : ids) {
+              auto* c = dynamic_cast<wxButton*>(ww->FindWindow(id));
+              if (!c) continue;
+              // The window's own close button ("X", pypilot): Done does that.
+              if (PlainLabel(c) == "X" || PlainLabel(c) == "x") continue;
+              QAction* a = menu.addAction(
+                  QString::fromUtf8(PlainLabel(c).utf8_str().data()).remove(QRegularExpression("[.\\u2026]+$")));
+              a->setEnabled(c->IsEnabled());
+              QObject::connect(a, &QAction::triggered, [guard, ww, id] {
+                if (!guard) return;
+                if (auto* cc = dynamic_cast<wxButton*>(ww->FindWindow(id))) PressWxButton(cc);
+              });
+            }
+            menu.exec(mb->mapToGlobal(QPoint(0, mb->height())));
+          });
         });
         if (!cancel) {
           // On the left, in the room kept free for Cancel, as in Watchdog: on the right

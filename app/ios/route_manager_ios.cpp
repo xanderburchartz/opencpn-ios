@@ -593,48 +593,53 @@ void ocpnios_RmdIosLook(wxWindow* dlg, std::initializer_list<wxScrolledWindow*> 
   more->SetName("ocpnios_rm_more");  // own tests (test_screen_ios.cpp: routebeheer/menu)
   wxWeakRef<wxWindow> wd(dlg);
   more->Bind(wxEVT_BUTTON, [wd](wxCommandEvent&) {
-    if (!wd) return;
-    wxNotebook* nb = nullptr;
-    for (wxWindow* c : wd->GetChildren())
-      if ((nb = dynamic_cast<wxNotebook*>(c))) break;
-    if (!nb) {
-      std::function<wxNotebook*(wxWindow*)> find = [&](wxWindow* w) -> wxNotebook* {
-        for (wxWindow* c : w->GetChildren()) {
-          if (auto* n = dynamic_cast<wxNotebook*>(c)) return n;
-          if (wxNotebook* n = find(c)) return n;
-        }
-        return nullptr;
-      };
-      nb = find(wd.get());
-    }
-    wxWindow* page = nb ? nb->GetCurrentPage() : nullptr;
-    auto it = Tabs().find(page);
-    if (it == Tabs().end()) return;
-    TabInfo info = it->second;
-    QMenu menu;
-    for (const wxWeakRef<wxButton>& r : info.actions) {
-      if (!r) continue;
-      QAction* a = menu.addAction(Bare(Q(r->GetLabel())));
-      a->setEnabled(r->IsEnabled());
-      wxWeakRef<wxButton> rr = r;
-      wxWeakRef<wxListCtrl> wl = info.lc;
-      QObject::connect(a, &QAction::triggered, [rr, wl] {
-        if (!rr || !wl) return;
-        long sel = wl->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
-        PressFor(wl.get(), static_cast<int>(sel), rr.get());
-      });
-    }
-    const int tab = nb ? nb->GetSelection() : -1;
-    if (tab >= 0 && tab <= 2 && info.lc && info.lc->GetItemCount() > 0) {
-      // "Delen" in Dutch through the menu table (context_menu_items.cpp).
-      QAction* share = menu.addAction(QString::fromUtf8(ocpnios_Tr("Share", "Delen").utf8_str().data()));
-      wxWeakRef<wxListCtrl> wl = info.lc;
-      QObject::connect(share, &QAction::triggered, [wl, tab] {
-        if (wl) ShareGpx(wl.get(), tab);
-      });
-    }
-    QWidget* q = wd->GetHandle();
-    menu.exec(q ? q->mapToGlobal(QPoint(q->width() - 120, 64)) : QPoint(0, 0));
+    // Not inside the tap that UIKit is still delivering: the menu waits in exec(), and
+    // Import waits for the document picker. There UIKit's count of nested events ended
+    // too low and a later tap could stop the app (see polar_ios.cpp).
+    QTimer::singleShot(0, qApp, [wd] {
+      if (!wd) return;
+      wxNotebook* nb = nullptr;
+      for (wxWindow* c : wd->GetChildren())
+        if ((nb = dynamic_cast<wxNotebook*>(c))) break;
+      if (!nb) {
+        std::function<wxNotebook*(wxWindow*)> find = [&](wxWindow* w) -> wxNotebook* {
+          for (wxWindow* c : w->GetChildren()) {
+            if (auto* n = dynamic_cast<wxNotebook*>(c)) return n;
+            if (wxNotebook* n = find(c)) return n;
+          }
+          return nullptr;
+        };
+        nb = find(wd.get());
+      }
+      wxWindow* page = nb ? nb->GetCurrentPage() : nullptr;
+      auto it = Tabs().find(page);
+      if (it == Tabs().end()) return;
+      TabInfo info = it->second;
+      QMenu menu;
+      for (const wxWeakRef<wxButton>& r : info.actions) {
+        if (!r) continue;
+        QAction* a = menu.addAction(Bare(Q(r->GetLabel())));
+        a->setEnabled(r->IsEnabled());
+        wxWeakRef<wxButton> rr = r;
+        wxWeakRef<wxListCtrl> wl = info.lc;
+        QObject::connect(a, &QAction::triggered, [rr, wl] {
+          if (!rr || !wl) return;
+          long sel = wl->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
+          PressFor(wl.get(), static_cast<int>(sel), rr.get());
+        });
+      }
+      const int tab = nb ? nb->GetSelection() : -1;
+      if (tab >= 0 && tab <= 2 && info.lc && info.lc->GetItemCount() > 0) {
+        // "Delen" in Dutch through the menu table (context_menu_items.cpp).
+        QAction* share = menu.addAction(QString::fromUtf8(ocpnios_Tr("Share", "Delen").utf8_str().data()));
+        wxWeakRef<wxListCtrl> wl = info.lc;
+        QObject::connect(share, &QAction::triggered, [wl, tab] {
+          if (wl) ShareGpx(wl.get(), tab);
+        });
+      }
+      QWidget* q = wd->GetHandle();
+      menu.exec(q ? q->mapToGlobal(QPoint(q->width() - 120, 64)) : QPoint(0, 0));
+    });
   });
   dlg->Layout();
 }

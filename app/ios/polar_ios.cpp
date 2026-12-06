@@ -103,6 +103,8 @@ void Press(wxButton* b) {
   b->GetEventHandler()->ProcessEvent(ev);
 }
 
+void ShowMenu(const wxWeakRef<wxWindow>& wtop, QPushButton* mb);
+
 void AddMenuButton(wxWindow* top) {
   QWidget* tq = top->GetHandle();
   QWidget* header = tq ? tq->findChild<QWidget*>("ocpnios_sheet_header") : nullptr;
@@ -126,7 +128,18 @@ void AddMenuButton(wxWindow* top) {
   if (QWidget* balance = header->findChild<QWidget*>("ocpnios_title_balance"))
     balance->setFixedWidth(std::max(0, balance->width() - mb->sizeHint().width() - row->spacing()));
   wxWeakRef<wxWindow> wtop(top);
+  // The menu waits in exec(), and Load waits for the document picker. Not inside the tap
+  // that UIKit is still delivering (Qt hands it over synchronously): there UIKit's count of
+  // nested events ended one too low after the picker, and a later tap stopped the app
+  // (SIGTRAP in -[UIApplication sendEvent:], "nesting level exceeded", build 13.2.1).
+  // After the tap, from Qt's event loop.
   QObject::connect(mb, &QPushButton::clicked, mb, [wtop, mb]() {
+    QTimer::singleShot(0, mb, [wtop, mb]() { ShowMenu(wtop, mb); });
+  });
+}
+
+void ShowMenu(const wxWeakRef<wxWindow>& wtop, QPushButton* mb) {
+  {
     if (!wtop) return;
     QMenu menu;
     std::vector<wxButton*> buttons;
@@ -200,7 +213,7 @@ void AddMenuButton(wxWindow* top) {
       });
     }
     menu.exec(mb->mapToGlobal(QPoint(0, mb->height())));
-  });
+  }
 }
 
 }  // namespace

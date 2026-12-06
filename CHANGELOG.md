@@ -5,6 +5,14 @@ OpenCPN 5.14.2. The format follows [Keep a Changelog](https://keepachangelog.com
 
 ## [Unreleased]
 
+## [Build 13.2.2] - 2026-12-06
+
+### Fixed
+- Loading a file that is in On My iPhone > OpenCPN (Polar, Tactics) no
+  longer deletes that file and loads nothing.
+- After loading a polar file from the "..." menu in Polar, the app no longer stops at a later
+  tap.
+
 ## [Build 13.2] - 2026-12-05
 
 ### Added

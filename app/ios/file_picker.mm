@@ -65,6 +65,7 @@ UIViewController* TopController() {
 }  // namespace
 
 static bool PickImpl(const QString& title, const QString& dir, QString* out, bool folder);
+static bool Picked(NSURL* url, const QString& dir, QString* out, bool folder);
 static bool PickSound(const QString& dir, QString* out, const QString& current = QString());
 
 // wxQt passes no title to the picker here, so Options marks the next pick as an alarm
@@ -96,13 +97,108 @@ bool ocpnios_pick_folder(const QString& title, const QString& dir, QString* out)
   return PickImpl(title, dir, out, true);
 }
 
+// The real path of a file or folder, symbolic links resolved: on a device the picker gives
+// /private/var/mobile/... where NSHomeDirectory() is /var/mobile/... (/var is a link).
+static NSString* RealPath(NSString* p) {
+  char buf[PATH_MAX];
+  return p.length && realpath(p.fileSystemRepresentation, buf)
+             ? [NSString stringWithUTF8String:buf]
+             : p;
+}
+
+// "dir/name.ext" -> "dir/name (n).ext".
+static NSString* NumberedName(NSString* dir, NSString* name, int n) {
+  if (n < 2) return [dir stringByAppendingPathComponent:name];
+  NSString* ext = name.pathExtension;
+  NSString* stem = name.stringByDeletingPathExtension;
+  NSString* numbered = [NSString stringWithFormat:@"%@ (%d)", stem, n];
+  if (ext.length) numbered = [numbered stringByAppendingPathExtension:ext];
+  return [dir stringByAppendingPathComponent:numbered];
+}
+
+static bool Picked(NSURL* url, const QString& dir, QString* out, bool folder) {
+  // Bestand buiten de eigen container (iCloud, andere app): toegang openhouden; de
+  // plugin leest het bestand direct na terugkeer.
+  const BOOL access = [url startAccessingSecurityScopedResource];
+  NSString* path = url.path;
+  // A file outside the app (iCloud Drive, another app) is copied into the folder the
+  // dialog asked for, or Documents. The access to the original ends with the app, and
+  // plugins keep the file's folder: GRIB loaded the file once, then wrote its downloads
+  // to that folder and found nothing after a restart ("No valid GRIB file", TestFlight
+  // build 9). A file in the app's own container (On My iPhone > OpenCPN) is used where it
+  // is: compared by real path, as the picker's path and the home folder differ in /private.
+  NSString* home = RealPath(NSHomeDirectory());
+  NSString* real = RealPath(path);
+  if (!folder && real.length && ![real hasPrefix:[home stringByAppendingString:@"/"]]) {
+    NSFileManager* fm = NSFileManager.defaultManager;
+    NSString* destDir = RealPath(dir.toNSString());
+    BOOL isDir = NO;
+    if (!destDir.length || ![destDir hasPrefix:[home stringByAppendingString:@"/"]] ||
+        ![fm fileExistsAtPath:destDir isDirectory:&isDir] || !isDir ||
+        ![fm isWritableFileAtPath:destDir])
+      destDir = RealPath(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation).toNSString());
+    NSString* name = path.lastPathComponent;
+    // Nothing in the folder is replaced or removed: a file with the same name and the same
+    // contents (an earlier copy) is used as it is; a folder, or a file with other contents,
+    // keeps its name and the copy gets a free one, "name (2).ext".
+    __block NSString* dest = nil;
+    __block BOOL copied = NO;
+    __block NSError* copyErr = nil;
+    NSError* err = nil;
+    NSFileCoordinator* fc = [[NSFileCoordinator alloc] initWithFilePresenter:nil];
+    [fc coordinateReadingItemAtURL:url
+                           options:NSFileCoordinatorReadingWithoutChanges
+                             error:&err
+                        byAccessor:^(NSURL* readURL) {
+                          for (int n = 1; n < 1000 && !dest; n++) {
+                            NSString* c = NumberedName(destDir, name, n);
+                            BOOL cDir = NO;
+                            if (![fm fileExistsAtPath:c isDirectory:&cDir]) {
+                              dest = c;
+                            } else if (!cDir && [fm contentsEqualAtPath:readURL.path andPath:c]) {
+                              dest = c;
+                              copied = YES;  // the same file is there already
+                            }
+                          }
+                          if (!dest || copied) return;
+                          // Copy under a temporary name first, so a cut-short copy never has
+                          // the file's name.
+                          NSURL* tmp = [NSURL fileURLWithPath:[destDir stringByAppendingPathComponent:
+                                                                   [NSString stringWithFormat:@".ocpnios-%@",
+                                                                                              NSUUID.UUID.UUIDString]]];
+                          NSError* e = nil;
+                          copied = [fm copyItemAtURL:readURL toURL:tmp error:&e] &&
+                                   [fm moveItemAtURL:tmp toURL:[NSURL fileURLWithPath:dest] error:&e];
+                          if (!copied) {
+                            [fm removeItemAtURL:tmp error:nil];
+                            copyErr = [e retain];
+                          }
+                        }];
+    [fc release];
+    if (copied) {
+      if (access) [url stopAccessingSecurityScopedResource];
+      path = dest;
+    }
+    // Not copied: the plugin reads the original, so the access stays open.
+    wxLogMessage("ocpnios picker: %s copied to %s: %s %s", [url.path UTF8String],
+                 dest ? [dest UTF8String] : "(no free name)", copied ? "yes" : "no",
+                 copyErr ? [copyErr.localizedDescription UTF8String]
+                         : (err ? [err.localizedDescription UTF8String] : ""));
+    [copyErr release];
+  }
+  *out = QString::fromNSString(path);
+  return !out->isEmpty();
+}
+
 static bool PickImpl(const QString& title, const QString& dir, QString* out, bool folder) {
   // Own tests only (test_actions_ios.cpp): with a test screen running, a path in
   // OCPNIOS_TEST_PICK is the pick, once, without the system's picker.
+  // The path goes through the same handling as a picked file below.
   if (getenv("OCPNIOS_TEST_SCREEN") && getenv("OCPNIOS_TEST_PICK") && out) {
-    *out = QString::fromUtf8(getenv("OCPNIOS_TEST_PICK"));
+    NSString* p = [NSString stringWithUTF8String:getenv("OCPNIOS_TEST_PICK")];
     unsetenv("OCPNIOS_TEST_PICK");
-    return !out->isEmpty();
+    if (!p.length) return false;
+    return Picked([NSURL fileURLWithPath:p], dir, out, folder);
   }
   UIViewController* top = TopController();
   if (!top || !out) return false;
@@ -141,45 +237,7 @@ static bool PickImpl(const QString& title, const QString& dir, QString* out, boo
     }
   }
 
-  NSURL* url = del.picked;
-  if (!url) return false;
-  // Bestand buiten de eigen container (iCloud, andere app): toegang openhouden; de
-  // plugin leest het bestand direct na terugkeer.
-  [url startAccessingSecurityScopedResource];
-  NSString* path = url.path;
-  // A file outside the app (iCloud Drive, On My iPhone, another app) is copied into the
-  // folder the dialog asked for, or Documents. The access to the original ends with the
-  // app, and plugins keep the file's folder: GRIB loaded the file once, then wrote its
-  // downloads to that folder and found nothing after a restart ("No valid GRIB file",
-  // TestFlight build 9).
-  NSString* home = NSHomeDirectory();
-  if (!folder && path.length && ![path hasPrefix:home]) {
-    NSFileManager* fm = NSFileManager.defaultManager;
-    NSString* destDir = dir.toNSString();
-    BOOL isDir = NO;
-    if (!destDir.length || ![destDir hasPrefix:home] ||
-        ![fm fileExistsAtPath:destDir isDirectory:&isDir] || !isDir ||
-        ![fm isWritableFileAtPath:destDir])
-      destDir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation).toNSString();
-    NSURL* dest = [NSURL fileURLWithPath:[destDir stringByAppendingPathComponent:path.lastPathComponent]];
-    __block BOOL copied = NO;
-    NSError* err = nil;
-    NSFileCoordinator* fc = [[NSFileCoordinator alloc] initWithFilePresenter:nil];
-    [fc coordinateReadingItemAtURL:url
-                           options:NSFileCoordinatorReadingWithoutChanges
-                             error:&err
-                        byAccessor:^(NSURL* readURL) {
-                          [fm removeItemAtURL:dest error:nil];
-                          copied = [fm copyItemAtURL:readURL toURL:dest error:nil];
-                        }];
-    [fc release];
-    if (copied) {
-      [url stopAccessingSecurityScopedResource];
-      path = dest.path;
-    }
-  }
-  *out = QString::fromNSString(path);
-  return !out->isEmpty();
+  return del.picked ? Picked(del.picked, dir, out, folder) : false;
 }
 
 // ---- alarm sounds ----------------------------------------------------------------
