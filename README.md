@@ -8,7 +8,10 @@ compass and GPS box, the zoom buttons and the SOG/COG box are drawn in iOS style
 works like the iOS Settings app, and dialogs open as sheets that fit the screen. On an iPad
 with a trackpad, and in the iPad app on a Mac, you scroll with two fingers and pinch to zoom.
 Plugins are built into the app, because iOS does not allow apps to load them at runtime. After
-a fresh install all plugins are off; turn them on under Settings › Plugins.
+a fresh install only Chart Downloader is on; turn on the others under Settings › Plugins.
+A short [user guide](docs/handleiding/en/README.md) covers the first start, charts, connecting
+the boat and the differences from the desktop version; it is also in Spanish, French, German,
+Swedish, Italian and Dutch.
 
 > **Made with Claude Code.** This port was developed by Xander Burchartz together with
 > [Claude Code](https://claude.com/product/claude-code), Anthropic's AI coding assistant. Claude wrote
@@ -16,7 +19,7 @@ a fresh install all plugins are off; turn them on under Settings › Plugins.
 > iPhone, iPad and boat. Please keep this in mind when reviewing the code.
 
 <p>
-  <img src="docs/screenshots/ipad-chart.jpg" alt="Chart of the Markermeer on an iPad" width="24%">
+  <img src="docs/screenshots/ipad-chart.jpg" alt="ENC chart of the Ems estuary on an iPad" width="24%">
   <img src="docs/screenshots/ipad-grib.jpg" alt="GRIB wind forecast with the GRIB panel on an iPad" width="24%">
   <img src="docs/screenshots/iphone-settings.jpg" alt="Settings screen on an iPhone" width="16%">
   <img src="docs/screenshots/iphone-navico-autopilot.jpg" alt="Navico autopilot panel over the chart on an iPhone, connected to a NAC-3 (Dutch user interface)" width="16%">
@@ -44,10 +47,15 @@ the OpenCPN project.
 ## What is included
 
 - OpenCPN 5.14.2 with vector charts (S-57 ENC, CM93) and the built-in basemap.
+- Chart folders under Settings › Charts and Tides › My Charts. A folder can be in the app's own
+  folder or elsewhere in the Files app; the app uses it where it is and does not copy
+  it. A folder it can no longer read shows "No access", and a tap lets you choose it again.
+- A chart bar on the chart, and "Show Chart Outlines" in Settings to switch the outlines on
+  and off. The interface has a dimmed red look for dusk and night.
 - Data input over the network (NMEA 0183, AIS, and NMEA 2000 through a network gateway)
   and from the built-in GPS of the device.
 - Plugins: dashboard, GRIB, WMM, chart downloader, radar (radar_pi), weather routing,
-  watchdog, VDR, polar, tactics, Raymarine autopilot, Navico autopilot, pypilot, autopilot
+  watchdog, VDR, polar, tactics, climatology, Raymarine autopilot, Navico autopilot, pypilot, autopilot
   route and o-charts.
 - [mayara_pi](https://github.com/opencpn-radar-pi/mayara_pi): radar picture and radar overlay
   on the chart from a [mayara-server](https://github.com/MarineYachtRadar/mayara-server)
@@ -62,8 +70,9 @@ the OpenCPN project.
 
 The app is available as an unofficial beta on TestFlight:
 [testflight.apple.com/join/RFM5evw4](https://testflight.apple.com/join/RFM5evw4). Install
-Apple's TestFlight app first, then open the link on your iPhone, iPad or Mac. The current
-build is build 9; what changed per build is in [CHANGELOG.md](CHANGELOG.md). Please send
+Apple's TestFlight app first, then open the link on your iPhone, iPad or Mac. Open the link
+in Safari, not in the browser inside another app such as Facebook, as the link may not open
+TestFlight from there. The current build is 13.2.3; what changed per build is in [CHANGELOG.md](CHANGELOG.md). Please send
 feedback through the TestFlight app.
 
 Feedback sent with TestFlight from 27 November 2026 on is public: once an hour it is copied to an issue in this
@@ -85,7 +94,7 @@ free Apple ID: see [docs/building.md](docs/building.md).
 | `scripts/` | fetching the third-party source, building, signing; `scripts/testflight-feedback/` copies TestFlight feedback to issues |
 | `cmake/`, `app/cmake/` | build configuration |
 | `spikes/` | small test programs from the start of the port |
-| `docs/` | build guide, licence notes, o-charts notes |
+| `docs/` | user guide (`docs/handleiding/`), build guide, o-charts notes |
 
 Third-party source is not stored here. `scripts/fetch-upstream.sh` downloads every component
 at a fixed commit into `upstream/`; builds go into `build/`. The script messages and most code

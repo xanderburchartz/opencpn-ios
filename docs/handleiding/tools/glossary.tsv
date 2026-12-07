@@ -1,0 +1,64 @@
+# Interface terms used in the quick start, per language, as the app shows them.
+# source: po = OpenCPN translation files; ios = iOS layer of the app; apple = iOS itself; fixed = same in every language.
+# [[...]] = not yet known; the pages carry the same marker until it is filled in.
+en	nl	es	fr	de	sv	it	source
+Welcome to OpenCPN	Welkom bij OpenCPN	Bienvenido a OpenCPN	Bienvenue dans OpenCPN	Willkommen bei OpenCPN	Välkommen till OpenCPN	Benvenuto in OpenCPN	po
+Agree	Akkoord	Acepto	OK ?	Zustimmen	Acceptera	Accetta	po
+Settings	Instellingen	Ajustes	Réglages	Einstellungen	Inställningar	Impostazioni	ios
+Options	Opties	Opciones	Options	Optionen	Användarinställningar	Opzioni	po
+Chart Display	Kaartweergave	Visualización carta	Cartes	Kartenanzeige	Skärminställningar	Vedere Carta	po
+Charts and Tides	Kaarten en getijden	Cartas y mareas	Cartes et marées	Karten und Gezeiten	Sjökort och tidvatten	Carte e maree	ios
+Screen	Scherm	Pantalla	Écran	Bildschirm	Skärm	Schermo	ios
+Units	Eenheden	Unidades	Unités	Einheiten	Enheter	Unità di misura	po
+Own Ship and AIS	Eigen schip en AIS	Barco propio y AIS	Mon bateau et AIS	Eigenes Schiff und AIS	Egen båt och AIS	Propria barca e AIS	ios
+Routes and Marks	Routes en markeringen	Rutas y marcas	Routes et marques	Routen und Marken	Rutter och märken	Rotte e segni	ios
+Connections	Verbindingen	Conexiones	Connexions	Verbindungen	Anslutningar	Connessioni	po
+Alerts and Sounds	Meldingen en geluiden	Alertas y sonidos	Alertes et sons	Warnungen und Töne	Varningar och ljud	Avvisi e suoni	ios
+Plugins	Plugins	Plugins	Compléments	Plugins	Plugins	PlugIns	po
+About and Repair	Over en herstel	Información y reparación	Informations et réparation	Info und Reparatur	Om och reparera	Info e riparazione	ios
+Download Charts	Kaarten downloaden	Descargar cartas	Télécharger des cartes	Karten herunterladen	Ladda ner sjökort	Scarica carte	ios
+Add Catalog	Nieuwe catalogus toevoegen	Añadir catálogo	Catalogue : Ajouter	Katalog hinzufügen	Lägg till katalog	Aggiungi Catalogo	po
+Update Catalog	Catalogus bijwerken	Actualizar catálogo	Mettre à jour le catalogue	Katalog aktualisieren	Uppdatera katalog	Aggiorna catalogo	ios
+Add Directory	Voeg map toe	Añadir carpeta	Dossier : Ajouter	Verzeichnis hinzu	Lägg till mapp	Aggiungi Cartella	po
+Update Charts	Kaarten bijwerken	Actualizar cartas	Mettre à jour les cartes	Karten aktualisieren	Uppdatera sjökort	Aggiorna carte	ios
+Add new connection	Nieuwe verbinding toevoegen	Añadir nueva conexión	Ajouter une connexion	Verbindung hinzufügen	Lägg till anslutning	Aggiungi Connessione	po
+Find sources	Zoek bronnen	Buscar fuentes	Chercher des sources	Quellen suchen	Sök källor	Cerca sorgenti	ios
+Network	Netwerk	Red	Réseau	Netzwerk	Nätverk	Rete (Network)	po
+Internal GPS	Internal GPS	Internal GPS	Internal GPS	Internal GPS	Internal GPS	Internal GPS	fixed
+Network Protocol	Netwerkprotocol	Protocolo de Red	Protocole reseau	Netzwerkprotokoll	Nätverksprotokoll	Protocollo Di Rete	po
+Data Protocol	Dataprotocol	Protocolo Datos	Protocole de données	Datenprotokoll	Dataprotokoll	Data Protocol	po
+Address	Adres	Dirección	Adresse IP	Adresse	Adress	Indirizzo di Rete (IP)	po
+DataPort	Datapoort	Puerto Datos	Port com	Daten-Port	Dataport	Porta	po
+Output to GPS or autopilot	Uitvoer naar GPS of autopilot	Salida a GPS o piloto	Sortie vers GPS ou pilote	Ausgabe an GPS oder Autopilot	Utdata till GPS eller autopilot	Uscita verso GPS o pilota	ios
+Output on this port	Uitvoer op deze poort	Transmitir en este puerto	données sortante par ce port	Ausgabe auf diesem Port	Skicka data på denna port	Output su questa porta	po
+Receiving	Ontvangt	Recibiendo	Réception	Empfang	Tar emot	In ricezione	ios
+No data	Geen data	Sin datos	Pas de données	Keine Daten	Ingen data	Nessun dato	ios
+Unreachable	Onbereikbaar	Inalcanzable	Injoignable	Nicht erreichbar	Onåbar	Irraggiungibile	ios
+Done	Gereed	Hecho	Effectué	Beendet	Klart	Fatto	po
+Undo	Herstel	Deshacer	Défaire	Rückgängig	Ångra	Annulla azione	po
+Revert Changes	Herstel wijzigingen	Deshacer cambios	Annuler les changements	Änderungen zurücksetzen	Ångra ändringar	Annulla modifiche	ios
+On	Aan	Activados	Activés	Aktiv	På	Attivi	ios
+Available	Beschikbaar	Disponibles	Disponibles	Verfügbar	Tillgängliga	Disponibili	ios
+Preferences	Voorkeuren	Preferencias	Préférences	Einstellungen	Inställningar	Preferenze	po
+Manual	Handleiding	Manual	Manuel	Handbuch	Manual	Manuale	ios
+More	Meer	Más	Plus	Mehr	Mer	Altro	ios
+Share	Delen	Compartir	Partager	Teilen	Dela	Condividi	ios
+TCP	TCP	TCP	TCP	TCP	TCP	TCP	fixed
+UDP	UDP	UDP	UDP	UDP	UDP	UDP	fixed
+GPSD	GPSD	GPSD	GPSD	GPSD	GPSD	GPSD	fixed
+Signal K	Signal K	Signal K	Signal K	Signal K	Signal K	Signal K	fixed
+NMEA 0183	NMEA 0183	NMEA 0183	NMEA 0183	NMEA 0183	NMEA 0183	NMEA 0183	fixed
+NMEA 2000	NMEA 2000	NMEA 2000	NMEA 2000	NMEA 2000	NMEA 2000	NMEA 2000	fixed
+OpenCPN (unofficial)	OpenCPN (unofficial)	OpenCPN (unofficial)	OpenCPN (unofficial)	OpenCPN (unofficial)	OpenCPN (unofficial)	OpenCPN (unofficial)	fixed
+OpenCPN › Kaarten	OpenCPN › Kaarten	OpenCPN › Kaarten	OpenCPN › Kaarten	OpenCPN › Kaarten	OpenCPN › Kaarten	OpenCPN › Kaarten	fixed
+⋯	⋯	⋯	⋯	⋯	⋯	⋯	fixed
+On My iPhone › OpenCPN	Op mijn iPhone › OpenCPN	En mi iPhone › OpenCPN	Sur mon iPhone › OpenCPN	Auf meinem iPhone › OpenCPN	På min iPhone › OpenCPN	Sul mio iPhone › OpenCPN	apple
+On My iPad › OpenCPN	Op mijn iPad › OpenCPN	En mi iPad › OpenCPN	Sur mon iPad › OpenCPN	Auf meinem iPad › OpenCPN	På min iPad › OpenCPN	Sul mio iPad › OpenCPN	apple
+My Charts	Mijn kaarten	Mis cartas	Mes cartes	Meine Karten	Mina sjökort	Le mie carte	po
+No access	Geen toegang	No access	No access	No access	No access	No access	ios
+Remove Folder	Verwijder map	Remove Folder	Remove Folder	Remove Folder	Remove Folder	Remove Folder	ios
+Choose Folder Again	Kies map opnieuw	Choose Folder Again	Choose Folder Again	Choose Folder Again	Choose Folder Again	Choose Folder Again	ios
+Chart Bar	Kaartbalk	Barra de cartas	Barre de carte	Kartenleiste	Sjökortslist	Barra della mappa	po
+Show Chart Bar	Toon kaartbalk	Mostrar Barra de Cartas	Barre des cartes : Voir	Zeige die Karten Leiste	Visa list med aktuella sjökort	Visualizza Barra Carte	po
+Extended information	Uitgebreide informatie	Información ampliada	Informations détaillées	Erweiterte Informationen	Utökad information	Informazioni estese	ios
+Show Chart Outlines	Toon kaartgrenzen	Mostrar Contorno Cartas	Bordure	Kartenumrisse anzeigen	Visa sjökortsgränser	Mostra i bordi delle carte	po

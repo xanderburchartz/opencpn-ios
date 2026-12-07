@@ -99,7 +99,7 @@ device are on the same network and the device has been paired over the cable bef
 On first start, iOS asks whether OpenCPN may use the local network (for NMEA and AIS data
 from your instruments) and your location (built-in GPS).
 
-All plugins are off after a fresh install. Turn them on under Options › Plugins.
+After a fresh install only Chart Downloader is on. Turn on the other plugins under Settings › Plugins.
 
 ## 6. Limits of a free Apple ID
 
