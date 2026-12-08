@@ -196,6 +196,7 @@ await test("crash without crash log still becomes an issue", () => {
   assert.ok(i, "issue exists, run was not stopped by the 404");
   assert.match(i.title, /^TestFlight crash \(build 9\): Crashed again/);
   assert.match(i.body, /Crash log not \(yet\) available from Apple\./);
+  assert.ok(!i.body.includes("available to the maintainer"), "no claim about a log that does not exist");
 });
 
 await test("crash summary keeps at most 8 frames", () => {

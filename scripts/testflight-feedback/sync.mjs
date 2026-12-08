@@ -291,7 +291,7 @@ export function issueFor(kind, sub, included, crashSummary, crashLogMissing = fa
     } else {
       parts.push(crashLogMissing ? "_Crash log not (yet) available from Apple._" : "_No crash log available._", "");
     }
-    parts.push("The full crash log is available to the maintainer.");
+    if (!crashLogMissing) parts.push("The full crash log is available to the maintainer.");
   } else {
     title = `TestFlight feedback (build ${build}): ${oneLine(a.comment, 60) || "screenshot"}`;
     const n = Array.isArray(a.screenshots) ? a.screenshots.length : 0;
