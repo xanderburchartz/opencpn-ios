@@ -42,6 +42,27 @@
           }
         }
       }
+    },
+    {
+      "type": "betaFeedbackCrashSubmissions",
+      "id": "BBB222-crash-3",
+      "attributes": {
+        "createdDate": "2026-11-29T10:00:00Z",
+        "comment": "Crashed again",
+        "deviceModel": "iPhone18,2",
+        "osVersion": "26.6",
+        "appPlatform": "IOS",
+        "devicePlatform": "IOS",
+        "deviceFamily": "IPHONE"
+      },
+      "relationships": {
+        "build": {
+          "data": {
+            "type": "builds",
+            "id": "build-9"
+          }
+        }
+      }
     }
   ],
   "included": [

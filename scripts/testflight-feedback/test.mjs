@@ -58,6 +58,10 @@ const server = http.createServer((req, res) => {
       }
       if (p === "/v1/apps/6838640154/betaFeedbackCrashSubmissions") return send(200, json("crash-submissions.json"));
       const cl = /^\/v1\/betaFeedbackCrashSubmissions\/([^/]+)\/crashLog$/.exec(p);
+      if (cl && cl[1] === "BBB222-crash-3") {
+        return send(404, { errors: [{ status: "404", code: "NOT_FOUND",
+          detail: "There is no resource of type 'betaCrashLogs' with id 'x'" }] });
+      }
       if (cl) {
         const f = path.join(fixtures, `crashlog-${cl[1]}.txt`);
         return send(200, { data: { type: "betaCrashLogs", id: "x", attributes: { logText: fs.readFileSync(f, "utf8") } } });
@@ -117,7 +121,7 @@ async function test(name, fn) {
 
 await test("dry run posts nothing", async () => {
   const r = await run(["--dry-run"], env, quiet);
-  assert.equal(r.created.length, 4);
+  assert.equal(r.created.length, 5);
   assert.equal(state.issues.length, 0);
   assert.equal(state.labels.length, 0);
 });
@@ -141,17 +145,17 @@ await test("--max limits the number of issues", async () => {
 
 await test("posts the rest, both pages, without duplicates", async () => {
   const r = await run([], env, quiet);
-  assert.equal(r.created.length, 3);
-  assert.equal(state.issues.length, 4);
+  assert.equal(r.created.length, 4);
+  assert.equal(state.issues.length, 5);
   const ids = state.issues.map((i) => /tf-feedback-id: (\S+) -->/.exec(i.body)[1]).sort();
-  assert.deepEqual(ids, ["AAA111-screenshot-1", "AAA111-screenshot-2", "BBB222-crash-1", "BBB222-crash-2"]);
+  assert.deepEqual(ids, ["AAA111-screenshot-1", "AAA111-screenshot-2", "BBB222-crash-1", "BBB222-crash-2", "BBB222-crash-3"]);
   for (const i of state.issues) assert.deepEqual(i.labels, [LABEL]);
 });
 
 await test("second run creates nothing", async () => {
   const r = await run([], env, quiet);
   assert.equal(r.created.length, 0);
-  assert.equal(state.issues.length, 4);
+  assert.equal(state.issues.length, 5);
   assert.equal(state.labels.length, 1, "label created once");
 });
 
@@ -187,6 +191,13 @@ await test("issue content", () => {
   assert.match(ips.body, /Thread 2, top frames:\n0 libsystem_kernel\.dylib __pthread_kill \+ 8/);
 });
 
+await test("crash without crash log still becomes an issue", () => {
+  const i = byId("BBB222-crash-3");
+  assert.ok(i, "issue exists, run was not stopped by the 404");
+  assert.match(i.title, /^TestFlight crash \(build 9\): Crashed again/);
+  assert.match(i.body, /Crash log not \(yet\) available from Apple\./);
+});
+
 await test("crash summary keeps at most 8 frames", () => {
   const s = summarizeCrash(fs.readFileSync(path.join(fixtures, "crashlog-BBB222-crash-1.txt"), "utf8"));
   assert.equal(s.frames.length, 8);
@@ -196,14 +207,14 @@ await test("crash summary keeps at most 8 frames", () => {
 await test("--since skips older feedback", async () => {
   const saved = state.issues.splice(0);
   const r = await run(["--dry-run", "--since", "2026-11-28"], env, quiet);
-  assert.equal(r.created.length, 2);
+  assert.equal(r.created.length, 3);
   state.issues.push(...saved);
 });
 
 await test("feedback from before START is never posted", async () => {
   assert.ok(!JSON.stringify(state.issues).includes("AAA111-screenshot-0"));
   const r = await run(["--dry-run", "--since", "2020-01-01"], { ...env, GITHUB_TOKEN: "" }, quiet);
-  assert.equal(r.created.length, 4, "an earlier --since does not move the start back");
+  assert.equal(r.created.length, 5, "an earlier --since does not move the start back");
   assert.ok(!r.created.some((i) => i.body.includes("AAA111-screenshot-0")));
 });
 

@@ -78,7 +78,9 @@ class AscClient {
       let hint = "";
       if (res.status === 401) hint = " (check ASC_KEY_ID, ASC_ISSUER_ID and ASC_PRIVATE_KEY)";
       if (res.status === 403) hint = " (the API key's role may not allow reading TestFlight feedback)";
-      throw new Error(`App Store Connect ${res.status}${hint}: ${text.slice(0, 300)}`);
+      const err = new Error(`App Store Connect ${res.status}${hint}: ${text.slice(0, 300)}`);
+      err.status = res.status;
+      throw err;
     }
     return res.json();
   }
@@ -110,10 +112,17 @@ class AscClient {
     return this.list(`/v1/apps/${encodeURIComponent(appId)}/${type}?${q}`);
   }
 
+  // Returns null when Apple has no crash log for this submission (404); other errors still throw.
   async crashLog(submissionId) {
-    const r = await this.get(
-      `/v1/betaFeedbackCrashSubmissions/${encodeURIComponent(submissionId)}/crashLog?fields[betaCrashLogs]=logText`,
-    );
+    let r;
+    try {
+      r = await this.get(
+        `/v1/betaFeedbackCrashSubmissions/${encodeURIComponent(submissionId)}/crashLog?fields[betaCrashLogs]=logText`,
+      );
+    } catch (e) {
+      if (e.status === 404) return null;
+      throw e;
+    }
     return (r.data && r.data.attributes && r.data.attributes.logText) || "";
   }
 }
@@ -251,7 +260,7 @@ function osName(a) {
   return names[a.devicePlatform] || a.devicePlatform || "";
 }
 
-export function issueFor(kind, sub, included, crashSummary) {
+export function issueFor(kind, sub, included, crashSummary, crashLogMissing = false) {
   const a = sub.attributes || {};
   const date = a.createdDate ? a.createdDate.replace(/\.\d+/, "").replace("T", " ").replace(/Z$/, " UTC") : "unknown";
   const build = buildInfo(sub, included);
@@ -280,7 +289,7 @@ export function issueFor(kind, sub, included, crashSummary) {
       }
       parts.push("```", ...lines, "```", "");
     } else {
-      parts.push("_No crash log available._", "");
+      parts.push(crashLogMissing ? "_Crash log not (yet) available from Apple._" : "_No crash log available._", "");
     }
     parts.push("The full crash log is available to the maintainer.");
   } else {
@@ -412,8 +421,10 @@ export async function run(argv, env = process.env, log = console.log) {
   const created = [];
   let labelReady = false;
   for (const item of todo.slice(0, opt.max)) {
-    const summary = item.kind === "crash" ? summarizeCrash(await asc.crashLog(item.sub.id)) : null;
-    const issue = issueFor(item.kind, item.sub, item.included, summary);
+    const logText = item.kind === "crash" ? await asc.crashLog(item.sub.id) : null;
+    const missing = item.kind === "crash" && logText === null;
+    const summary = item.kind === "crash" && !missing ? summarizeCrash(logText) : null;
+    const issue = issueFor(item.kind, item.sub, item.included, summary, missing);
     if (opt.dryRun) {
       log(`\n--- would post: ${issue.title}\n${issue.body}\n`);
       created.push(issue);
