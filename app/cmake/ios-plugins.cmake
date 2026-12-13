@@ -414,6 +414,13 @@ ocpnios_ext_plugin(watchdog_pi GLCOMPAT
   FIXUPS
     "src/watchdog_pi.cpp@@    Alarm::LoadConfigAll()%SEMI%@@    Alarm::LoadConfigAll()%SEMI%\n    { ${_ocpnios_suspend_decl} ocpnios_AddSuspendSave([](void*) { Alarm::SaveConfigAll()%SEMI% }, this)%SEMI% }"
     "src/watchdog_pi.cpp@@    Alarm::SaveConfigAll()%SEMI%\n    Alarm::DeleteAll()%SEMI%@@    { ${_ocpnios_suspend_decl} ocpnios_RemoveSuspendSave(this)%SEMI% }\n    Alarm::SaveConfigAll()%SEMI%\n    Alarm::DeleteAll()%SEMI%"
+    # And at once after a new, changed, switched or deleted alarm: an app that stopped while in
+    # front (a crash) had lost it (OCI-191).
+    "src/WatchdogDialog.cpp@@    UpdateStatus(index)%SEMI%\n}@@    UpdateStatus(index)%SEMI%\n    Alarm::SaveConfigAll()%SEMI%\n}"
+    "src/WatchdogDialog.cpp@@        dlg.Save()%SEMI%@@        dlg.Save(), Alarm::SaveConfigAll()%SEMI%"
+    "src/WatchdogDialog.cpp@@        Alarm::s_Alarms.push_back(alarm)%SEMI%@@        Alarm::s_Alarms.push_back(alarm)%SEMI%\n        Alarm::SaveConfigAll()%SEMI%"
+    "src/WatchdogDialog.cpp@@    delete m_menualarm%SEMI%@@    delete m_menualarm%SEMI%\n    Alarm::SaveConfigAll()%SEMI%"
+    "src/WatchdogDialog.cpp@@    Alarm::DeleteAll()%SEMI%@@    Alarm::DeleteAll()%SEMI%\n    Alarm::SaveConfigAll()%SEMI%"
   DEFINES TIXML_USE_STL PLUGIN_USE_SVG USE_S57)
 ocpnios_ext_plugin(vdr_pi COMMON vdr
   EXCLUDE "/src/plugingl/"
@@ -430,6 +437,9 @@ ocpnios_ext_plugin(polar_pi GLCOMPAT
   LIBS wxJSON plugin_dc nmea0183
   EXCLUDE "/src/Options\\.cpp$"
   FIXUPS
+    # A loaded value counts as one measurement; its sum stayed 0, so with the filter Average the
+    # next measurement halved the speed (6.0 in the file, 7.0 measured: 3.5). (OCI-151)
+    "src/Polar.cpp@@            windsp[spd].count[dir] = 1%SEMI%@@        {\n            windsp[spd].count[dir] = 1%SEMI%\n            windsp[spd].wdirTotal[dir] = speed%SEMI%\n        }"
     "src/Polar.cpp@@#ifdef __OCPN__ANDROID__\n    wxString stdPath  = std_path.GetUserDataDir()%SEMI%@@#if defined(__OCPN__ANDROID__) || defined(__OCPN__IOS__)\n    wxString stdPath  = std_path.GetUserDataDir()%SEMI%"
     "src/Polar.cpp@@wind_dir = wxRound( ( wind_dir-5 )/5 )%SEMI%@@wind_dir = ( wind_dir-5 )/5%SEMI%"
     # wxQt zet geen tekst in een keuze-event (wxControlWithItemsBase::SendSelectionChangedEvent):
@@ -444,7 +454,37 @@ ocpnios_ext_plugin(polar_pi GLCOMPAT
     # het scherm (de breedte van de desktopindeling): ook de vensterbreedte en het scherm tellen,
     # en ruimte voor een label als "100°" (review build 13, I8).
     "src/Polar.cpp@@    center.y = ( center.y / 2 ) + ( dlg->bSizerPolar->GetSize().GetHeight() / 2 )%SEMI%@@    center.y = center.y / 2%SEMI%"
-    "src/Polar.cpp@@    rSpeed[0] = center.y - dlg->bSizerPolar->GetSize().GetHeight()-40%SEMI%@@    rSpeed[0] = center.y - 40%SEMI%\n    { const int room = wxMin(wxMin(dlg->m_panelPolar->GetSize().x, dlg->GetClientSize().x), wxGetDisplaySize().x) - center.x - 65%SEMI% if (room > 40 && rSpeed[0] > room) rSpeed[0] = room%SEMI% }"
+    "src/Polar.cpp@@    rSpeed[0] = center.y - dlg->bSizerPolar->GetSize().GetHeight()-40%SEMI%@@    rSpeed[0] = center.y - 30%SEMI%\n    { const int room = wxMin(wxMin(dlg->m_panelPolar->GetSize().x, dlg->GetClientSize().x), wxGetDisplaySize().x) - center.x - 65%SEMI% if (room > 40 && rSpeed[0] > room) rSpeed[0] = room%SEMI% }"
+    # Legenda alleen met de windsnelheden waar de tabel gegevens voor heeft, onder elkaar zonder
+    # gaten (ontwerp B-15, beeld 1 en 3). Upstream tekent alle twintig vast tot y 463: liggend op
+    # een iPhone viel de legenda na 16 kn uit het paneel (8 dec 2026).
+    # Regelafstand naar de teksthoogte, en een kleinere letter als de langste tekst anders tot
+    # over de as loopt (grote tekst, B-43).
+    "src/Polar.cpp@@dc->SetBrush( wxBrush( windColor[0] ) )%SEMI%@@#ifdef __OCPN__IOS__\n        { extern wxString ocpnios_PolarWind(int kn)%SEMI% extern bool ocpnios_PolarNight()%SEMI% extern int ocpnios_PolarChosen()%SEMI% extern wxPen ocpnios_PolarCurvePen(int, const wxColour&, int)%SEMI% int ly = 83%SEMI% const wxFont olf = dc->GetFont()%SEMI% { wxFont f = olf%SEMI% for (int n = 0%SEMI% n < 12%SEMI% n++) { wxCoord w = 0, h = 0%SEMI% dc->GetTextExtent(ocpnios_PolarWind(40), &w, &h)%SEMI% if (26 + w <= center.x - 6 || f.GetPointSize() <= 8) break%SEMI% f.SetPointSize(f.GetPointSize() - 1)%SEMI% dc->SetFont(f)%SEMI% } } const int lh = dc->GetCharHeight()%SEMI% const int lstep = wxMax(20, lh + 2)%SEMI% for (int k = 0%SEMI% k < 20%SEMI% k++) { bool has = false%SEMI% for (int r = 0%SEMI% r < dlg->m_gridEdit->GetNumberRows() && !has%SEMI% r++) has = !dlg->m_gridEdit->GetCellValue(r, k).IsEmpty()%SEMI% if (!has) continue%SEMI% if (ocpnios_PolarNight()) { wxPen op = dc->GetPen()%SEMI% dc->SetPen(ocpnios_PolarCurvePen(k, windColor[k], ocpnios_PolarChosen()))%SEMI% dc->DrawLine(3, ly + lh / 2, 21, ly + lh / 2)%SEMI% dc->SetPen(op)%SEMI% dc->DrawText(ocpnios_PolarWind(2 * (k + 1)), 26, ly)%SEMI% } else { dc->SetBrush(wxBrush(windColor[k]))%SEMI% dc->DrawCircle(wxPoint(10, ly + lh / 2), 5)%SEMI% dc->DrawText(ocpnios_PolarWind(2 * (k + 1)), 20, ly)%SEMI% } ly += lstep%SEMI% } dc->SetFont(olf)%SEMI% }\n        if (false) {\n#endif\n        dc->SetBrush( wxBrush( windColor[0] ) )%SEMI%"
+    # Curven in schemer en nacht met een eigen patroon, de gekozen windsnelheid fel en dik
+    # boven de andere gedimd (B-37, mockup akkoord Xander 8 dec). Overdag zoals upstream.
+    "src/Polar.cpp@@        sel -= 1%SEMI%\n        end = sel+1%SEMI%@@        sel -= 1%SEMI%\n        end = sel+1%SEMI%\n#ifdef __OCPN__IOS__\n        if ( ocpnios_PolarNight() ) { ocpniosChosen = sel%SEMI% sel = 0%SEMI% end = 20%SEMI% }\n#endif"
+    "src/Polar.cpp@@    if ( sel != 0 )\n    {\n        sel -= 1%SEMI%@@#ifdef __OCPN__IOS__\n    extern bool ocpnios_PolarNight()%SEMI%\n    extern wxPen ocpnios_PolarCurvePen(int, const wxColour&, int)%SEMI%\n    int ocpniosChosen = -1%SEMI%\n#endif\n    if ( sel != 0 )\n    {\n        sel -= 1%SEMI%"
+    "src/Polar.cpp@@            dc->SetPen( wxPen( colour,2 ) )%SEMI%\n            dc->DrawSpline( pc,ptArr )%SEMI%\n        }\n\n        dc->SetBrush( brush )%SEMI%@@#ifdef __OCPN__IOS__\n            dc->SetPen( ocpnios_PolarCurvePen( wsp, colour, ocpniosChosen ) )%SEMI%\n#else\n            dc->SetPen( wxPen( colour,2 ) )%SEMI%\n#endif\n            dc->DrawSpline( pc,ptArr )%SEMI%\n        }\n\n        dc->SetBrush( brush )%SEMI%\n#ifdef __OCPN__IOS__\n        if ( ocpnios_PolarNight() ) dc->SetBrush( wxBrush( ocpnios_PolarCurvePen( wsp, colour, ocpniosChosen ).GetColour() ) )%SEMI%\n#endif"
+    "src/Polar.cpp@@        dc->DrawText( _( \"40kts\" ), 20, 463 )%SEMI%@@        dc->DrawText( _( \"40kts\" ), 20, 463 )%SEMI%\n#ifdef __OCPN__IOS__\n        }\n#endif"
+    # De kolomkoppen van de tabel tonen m/s als de schakelaar in Weergave aan staat
+    # (polar_ios.cpp); een bewaarde polair houdt de windsnelheid in kn, zoals de plugin hem inleest.
+    "src/Polar.cpp@@            s <<  dlg->m_gridEdit->GetColLabelValue( col )+_T( \",\" )%SEMI%@@#ifdef __OCPN__IOS__\n            s << wxString::Format( _T( \"%d,\" ), ( col + 1 ) * 2 )%SEMI%\n#else\n            s <<  dlg->m_gridEdit->GetColLabelValue( col )+_T( \",\" )%SEMI%\n#endif"
+    # Hoeklabels buiten het eind van hun lijn, met het midden op de lijn: upstream zet de
+    # linkerbovenhoek op het eind, waardoor 170° en 180° onderaan tegen elkaar liepen en 180°
+    # rechts van de as stond (ontwerp B-15). Is de boog tussen twee labels korter dan een
+    # label, dan alleen de labels om de 30°, zoals in het ontwerp. De lijnen blijven alle.
+    "src/Polar.cpp@@        dc->DrawLine( wxPoint( center.x,center.y ),wxPoint( xt,yt ) )%SEMI%@@        dc->DrawLine( wxPoint( center.x,center.y ),wxPoint( xt,yt ) )%SEMI%\n#ifdef __OCPN__IOS__\n        { wxCoord tw = 0, th = 0%SEMI% dc->GetTextExtent( wxString::Format( _T( \"%i\" ), angle ) + wxString( wxUniChar( 0xB0 ) ), &tw, &th )%SEMI% if ( ( rSpeed[( int )knots-1]+8 )*degrees*PI/180.0 < tw + 4 && angle % 30 != 0 ) continue%SEMI% const double ca = cos( ( PI/180.0 )*( angle-90 ) ), sa = sin( ( PI/180.0 )*( angle-90 ) )%SEMI% xt = wxRound( xt + ca*tw/2.0 - tw/2.0 )%SEMI% yt = wxRound( yt + sa*th/2.0 - th/2.0 )%SEMI% }\n#endif"
+    # Lijnen tot 8 in plaats van 20 voorbij de buitenste cirkel en de cirkels 10 groter
+    # (hierboven center.y - 30): liggend op een iPhone was het diagram ~80 pt hoog. Knopen-
+    # labels op de as alleen om de zoveel als de cirkels dichter dan een regel liggen; ze
+    # liepen in elkaar (8 dec 2026). Op de as zelf, zoals upstream ook op de desktop. Een
+    # regel is de teksthoogte plus 4: met grote tekst (XL) was een vaste 20 te weinig (B-43).
+    # Ze komen na de ringen en spaken, midden op hun ring met een vlak in de achtergrond-
+    # kleur eronder: zo loopt geen ringlijn door een cijfer (B-43).
+    "src/Polar.cpp@@rSpeed[( int )knots-1]+20 )@@rSpeed[( int )knots-1]+8 )"
+    "src/Polar.cpp@@dc->DrawText( wxString::Format( _T( \"%i\" ),i+1 ),wxPoint( xknt,yknt-10 ) )%SEMI%@@/* iOS: knot labels are drawn after the lines, below */%SEMI%"
+    "src/Polar.cpp@@    if ( mode == 0 && opt->sailsName.Count() != 0 )@@#ifdef __OCPN__IOS__\n    { const int base = knots == 18 ? 2 : knots == 24 ? 3 : 1%SEMI% wxCoord tw = 0, th = 0%SEMI% dc->GetTextExtent( _T( \"88\" ), &tw, &th )%SEMI% const int every = base * wxMax( 1, ( int )ceil( ( th + 4.0 ) / wxMax( 1.0, base * dist ) ) )%SEMI% wxPen op = dc->GetPen()%SEMI% wxBrush ob = dc->GetBrush()%SEMI% for ( int k = every%SEMI% k <= ( int )knots%SEMI% k += every ) { const wxString t = wxString::Format( _T( \"%i\" ), k )%SEMI% dc->GetTextExtent( t, &tw, &th )%SEMI% const int y = center.y - rSpeed[k-1] - th/2%SEMI% dc->SetPen( *wxTRANSPARENT_PEN )%SEMI% dc->SetBrush( wxBrush( bgd ) )%SEMI% dc->DrawRectangle( center.x+2, y, tw+3, th )%SEMI% dc->DrawText( t, center.x+3, y )%SEMI% } dc->SetPen( op )%SEMI% dc->SetBrush( ob )%SEMI% }\n#endif\n    if ( mode == 0 && opt->sailsName.Count() != 0 )"
   DEFINES TIXML_USE_STL PLUGIN_USE_SVG USE_S57)
 ocpnios_ext_plugin(tactics_pi GLCOMPAT
   LIBS tinyxml wxJSON plugin_dc nmea0183
@@ -459,6 +499,9 @@ ocpnios_ext_plugin(tactics_pi GLCOMPAT
     # "Set mark" made a new waypoint on the heap each time and never freed it: the previous one
     # is deleted (only this callback holds it; AddSingleWaypoint copies it).
     "src/tactics_pi.cpp@@    m_pMark = new PlugIn_Waypoint(@@    static PlugIn_Waypoint *ocpnios_set_mark = NULL%SEMI%\n    delete ocpnios_set_mark%SEMI%\n    m_pMark = ocpnios_set_mark = new PlugIn_Waypoint("
+    # A second "Set Tactics Mark" did nothing: the mark has one fixed GUID and OpenCPN refuses a
+    # double one. The mark there is moves to the new place (OCI-186).
+    "src/tactics_pi.cpp@@    AddSingleWaypoint(m_pMark, false)%SEMI%@@#ifdef __OCPN__IOS__\n    m_pMark->m_IsVisible = true%SEMI%  // not set by the constructor\n    if (!UpdateSingleWaypoint(m_pMark))\n#endif\n    AddSingleWaypoint(m_pMark, false)%SEMI%"
     "src/bearingcompass.cpp@@extern PlugIn_Waypoint *m_pMark%SEMI%@@extern PlugIn_Waypoint *m_pMark%SEMI%\nPlugIn_Waypoint *OcpniosTacticsMark()%SEMI%"
     "src/bearingcompass.cpp@@GetSingleWaypoint(_T(\"TacticsWP\"), m_pMark)@@(m_pMark = OcpniosTacticsMark())"
     "src/polarcompass.cpp@@extern PlugIn_Waypoint *m_pMark%SEMI%@@extern PlugIn_Waypoint *m_pMark%SEMI%\nPlugIn_Waypoint *OcpniosTacticsMark()%SEMI%"
@@ -477,6 +520,14 @@ ocpnios_ext_plugin(tactics_pi GLCOMPAT
     # The current arrow is 100 canvas pixels: on a Retina screen half as large, hidden under
     # the ship symbol. In points as on the desktop.
     "src/tactics_pi.cpp@@        double m_radius = 100%SEMI%@@        double m_radius = 100 * GetOCPNCanvasWindow()->GetContentScaleFactor()%SEMI%"
+    # The same for the wind barb and the polar (OCI-80): mostly under the ship symbol.
+    "src/tactics_pi.cpp@@shaft_x = cos(rad_angle) * 90%SEMI%@@shaft_x = cos(rad_angle) * 90 * GetOCPNCanvasWindow()->GetContentScaleFactor()%SEMI%"
+    "src/tactics_pi.cpp@@shaft_y = sin(rad_angle) * 90%SEMI%@@shaft_y = sin(rad_angle) * 90 * GetOCPNCanvasWindow()->GetContentScaleFactor()%SEMI%"
+    "src/tactics_pi.cpp@@cos(rad_angle + M_PI / 4) * barb_length@@GetOCPNCanvasWindow()->GetContentScaleFactor() * cos(rad_angle + M_PI / 4) * barb_length"
+    "src/tactics_pi.cpp@@sin(rad_angle + M_PI / 4) * barb_length@@GetOCPNCanvasWindow()->GetContentScaleFactor() * sin(rad_angle + M_PI / 4) * barb_length"
+    "src/tactics_pi.cpp@@      glLineWidth(2)%SEMI%\n      glBegin(GL_LINES)%SEMI%\n      glVertex2d(pp.x, pp.y)%SEMI%@@      glLineWidth(wxMax(2.0, 1.5 * GetOCPNCanvasWindow()->GetContentScaleFactor()))%SEMI%\n      glBegin(GL_LINES)%SEMI%\n      glVertex2d(pp.x, pp.y)%SEMI%"
+    "src/tactics_pi.cpp@@rad = 81 * @@rad = 81 * GetOCPNCanvasWindow()->GetContentScaleFactor() * "
+    "src/tactics_pi.cpp@@            glLineWidth(1)%SEMI%\n            glBegin(GL_LINES)%SEMI%@@            glLineWidth(GetOCPNCanvasWindow()->GetContentScaleFactor())%SEMI%\n            glBegin(GL_LINES)%SEMI%"
     "src/performance.cpp@@extern PlugIn_Waypoint *m_pMark%SEMI%@@extern PlugIn_Waypoint *m_pMark%SEMI%\nPlugIn_Waypoint *OcpniosTacticsMark()%SEMI%"
     "src/performance.cpp@@GetSingleWaypoint(_T(\"TacticsWP\"), m_pMark)@@(m_pMark = OcpniosTacticsMark())"
     # Bestandsnamen in de bron in kleine letters, in data/ met hoofdletter; iOS is
@@ -526,6 +577,48 @@ ocpnios_ext_plugin(tactics_pi GLCOMPAT
     # velden bleven leeg en grijs (zoals bij Dashboard, iPad 10 nov 2026). Na het tonen
     # de eerste regel kiezen.
     "src/tactics_pi.cpp@@    UpdateTacticsButtonsState()%SEMI%\n    UpdateButtonsState()%SEMI%\n    SetMinSize(wxSize(450, -1))%SEMI%@@    UpdateTacticsButtonsState()%SEMI%\n    UpdateButtonsState()%SEMI%\n    CallAfter([this]() { if (m_pListCtrlTacticss->GetItemCount() > 0 && m_pListCtrlTacticss->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED) == -1) { m_pListCtrlTacticss->SetItemState(0, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED)%SEMI% UpdateTacticsButtonsState()%SEMI% UpdateButtonsState()%SEMI% } })%SEMI%\n    SetMinSize(wxSize(450, -1))%SEMI%"
+    # A vertical panel gave each instrument the height of the whole panel as a hint, and the
+    # history instruments (Average Wind, Polar Performance, Wind and Baro History) take it as
+    # their own height: one of them filled the panel and pushed the instruments below it out of
+    # the window, which on iOS cannot grow past the screen (opencpn-ios, Tactics with four
+    # instruments). Vertical: only the width as a hint; horizontal unchanged.
+    "src/tactics_pi.cpp@@        inst->SetMinSize(inst->GetSize(itemBoxSizer->GetOrientation(), GetClientSize()))%SEMI%@@#ifdef __OCPN__IOS__\n        // Vertical: the panel's height is not one instrument's, a history instrument took it\n        // as its own and pushed the instruments below it out of the panel.\n        inst->SetMinSize(inst->GetSize(itemBoxSizer->GetOrientation(),\n                                       itemBoxSizer->GetOrientation() == wxVERTICAL\n                                           ? wxSize(GetClientSize().x, 0)\n                                           : GetClientSize()))%SEMI%\n#else\n        inst->SetMinSize(inst->GetSize(itemBoxSizer->GetOrientation(), GetClientSize()))%SEMI%\n#endif"
+    # Polar Performance in a narrow panel (every Tactics panel on iOS is 150 pt wide): the
+    # percentage, STW, the max/avg. line and avg. TWA overlapped on one line. Xander (5 Dec 2026,
+    # "Ja doe dat", then "Kort ook de tekst in. En evt nog een regel extra"): the title on a
+    # first line, the percentage (no decimals) on a second, STW (one decimal) on a third ("Maar
+    # dan kun je toch beter stw op de volgende regel zetten?"), max and avg. and "TWA avg" with
+    # short labels on a fourth and fifth; the strip clears the export button. The title is
+    # "Polar" on iOS at every width ("Ipv polar perf zou ik alleen polar zeggen"); otherwise
+    # wide panels are unchanged.
+    "src/performance.cpp@@void TacticsInstrument_PolarPerformance::Draw(wxGCDC* dc)\n{\n  m_WindowRect = GetClientRect()%SEMI%@@#ifdef __OCPN__IOS__\n// A narrow panel (every Tactics panel on iOS is 150 pt wide): the top line does not hold the\n// percentage and STW side by side. Sample values, so the layout does not switch as they change.\nstatic bool OcpniosPerfNarrow(wxDC* dc, int width) {\n  int w1, w2, h%SEMI%\n  dc->GetTextExtent(_T(\"Polar 100.00 % \"), &w1, &h, 0, 0, g_pFontData)%SEMI%\n  dc->GetTextExtent(_T(\"STW 10.00 kn\"), &w2, &h, 0, 0, g_pFontData)%SEMI%\n  return w1 + w2 + 10 > width%SEMI%\n}\n#endif\nvoid TacticsInstrument_PolarPerformance::Draw(wxGCDC* dc)\n{\n  m_WindowRect = GetClientRect()%SEMI%\n#ifdef __OCPN__IOS__\n  // Narrow: the top strip five lines high (title, percentage, STW, max and avg., avg. TWA),\n  // at least as high as the export button plus a line, so the button stays clear of the graph.\n  {\n    int w, hd, hl%SEMI%\n    dc->GetTextExtent(_T(\"0\"), &w, &hd, 0, 0, g_pFontData)%SEMI%\n    dc->GetTextExtent(_T(\"0\"), &w, &hl, 0, 0, g_pFontLabel)%SEMI%\n    const int button = m_LogButton ? m_LogButton->GetSize().y : 0%SEMI%\n    m_TopLineHeight =\n        OcpniosPerfNarrow(dc, m_WindowRect.width - m_LeftLegend - m_RightLegend - 6)\n            ? wxMax(wxMax(35, 3 * hd + 2 * hl + 9), button + hl + 4)\n            : 35%SEMI%\n  }\n#endif"
+    "src/performance.cpp@@  dc->DrawText(BoatSpeed, stwstart, m_TopLineHeight - degh)%SEMI%@@#ifdef __OCPN__IOS__\n  // Narrow: from the top down the title, the percentage, STW (Xander, 5 Dec 2026: on its own\n  // line), then max and avg. and avg. TWA in the label font.\n  const bool ocpniosNarrow =\n      OcpniosPerfNarrow(dc, m_WindowRect.width - m_LeftLegend - m_RightLegend - 6)%SEMI%\n  int ocpniosLabelH = 0, ocpniosW = 0%SEMI%\n  dc->GetTextExtent(_T(\"0\"), &ocpniosW, &ocpniosLabelH, 0, 0, g_pFontLabel)%SEMI%\n  const int ocpniosValues = m_TopLineHeight - 2 * ocpniosLabelH - 6%SEMI%  // bottom of the STW line\n  if (ocpniosNarrow) {\n    // On its own line under the percentage, with one decimal.\n    if (m_IsRunning)\n      BoatSpeed = wxString::Format(_T(\"STW %.1f %s\"), toUsrSpeed_Plugin(m_STW, g_iDashSpeedUnit),\n                                   m_STWUnit.c_str())%SEMI%\n    dc->GetTextExtent(BoatSpeed, &degw, &degh, 0, 0, g_pFontData)%SEMI%\n    stwstart = m_LeftLegend + 3%SEMI%\n    dc->DrawText(BoatSpeed, stwstart, ocpniosValues - degh)%SEMI%\n  } else\n#endif\n  dc->DrawText(BoatSpeed, stwstart, m_TopLineHeight - degh)%SEMI%"
+    "src/performance.cpp@@  PercentSpeed = wxString::Format(_T(\"Polar Perf. %3.2f %s \"), m_PolarSpeedPercent, m_PercentUnit)%SEMI%\n  dc->GetTextExtent(PercentSpeed, &degw, &degh, 0, 0, g_pFontData)%SEMI%\n  dc->DrawText(PercentSpeed, m_LeftLegend + 3, m_TopLineHeight - degh)%SEMI%@@#ifdef __OCPN__IOS__\n  if (ocpniosNarrow) {\n    dc->GetTextExtent(_T(\"Polar\"), &degw, &degh, 0, 0, g_pFontData)%SEMI%\n    dc->DrawText(_T(\"Polar\"), m_LeftLegend + 3, ocpniosValues - 3 * degh - 1)%SEMI%\n    PercentSpeed = wxString::Format(_T(\"%.0f %s \"), m_PolarSpeedPercent, m_PercentUnit)%SEMI%\n    dc->GetTextExtent(PercentSpeed, &degw, &degh, 0, 0, g_pFontData)%SEMI%\n    dc->DrawText(PercentSpeed, m_LeftLegend + 3, ocpniosValues - 2 * degh)%SEMI%\n  } else {\n#endif\n  PercentSpeed = wxString::Format(_T(\"Polar %3.2f %s \"), m_PolarSpeedPercent, m_PercentUnit)%SEMI%\n  dc->GetTextExtent(PercentSpeed, &degw, &degh, 0, 0, g_pFontData)%SEMI%\n  dc->DrawText(PercentSpeed, m_LeftLegend + 3, m_TopLineHeight - degh)%SEMI%\n#ifdef __OCPN__IOS__\n  }\n#endif"
+    "src/performance.cpp@@  dc->DrawText(s_PerfData, m_LeftLegend + 3 + 2 + degw, m_TopLineHeight - degh + 2)%SEMI%@@#ifdef __OCPN__IOS__\n  if (ocpniosNarrow) {\n    // Short labels (Xander, 5 Dec 2026: \"Kort ook de tekst in\"): the max since hh:mm, avg.\n    s_PerfData = wxString::Format(_T(\"max %.1f %s %02d:%02d  avg %.1f %s\"), m_MaxPercent,\n                                  m_PercentUnit, hour, min, m_AvgSpdPercent, m_PercentUnit)%SEMI%\n    dc->DrawText(s_PerfData, m_LeftLegend + 3, m_TopLineHeight - 2 * ocpniosLabelH - 4)%SEMI%\n  } else\n#endif\n  dc->DrawText(s_PerfData, m_LeftLegend + 3 + 2 + degw, m_TopLineHeight - degh + 2)%SEMI%"
+    "src/performance.cpp@@  dc->DrawText(TWAString, perfend + (stwstart-perfend)/2 - degw / 2, m_TopLineHeight - degh)%SEMI%@@#ifdef __OCPN__IOS__\n  if (ocpniosNarrow) {\n    // The last line, in the label font and the value colour (black was not seen at night).\n    wxColour fg%SEMI%\n    if (GetGlobalColor(_T(\"DASHF\"), &fg)) dc->SetTextForeground(fg)%SEMI%\n    TWAString = m_IsRunning ? wxString::Format(_T(\"TWA avg %3.0f\"), m_AvgTWA) + DEGREE_SIGN\n                            : wxString(_T(\"TWA avg ---\"))%SEMI%\n    dc->SetFont(*g_pFontLabel)%SEMI%\n    dc->DrawText(TWAString, m_LeftLegend + 3, m_TopLineHeight - ocpniosLabelH - 3)%SEMI%\n  } else\n#endif\n  dc->DrawText(TWAString, perfend + (stwstart-perfend)/2 - degw / 2, m_TopLineHeight - degh)%SEMI%"
+    # OCI-169: the user resizes a panel on an iPad with its grip (panel_resize_ios.cpp). The panel
+    # has a scale; the fonts and the dials take it while an instrument is measured or drawn.
+    "src/instrument.h@@#define DefaultWidth 150\n\nextern wxFont *g_pFontTitle%SEMI%\nextern wxFont *g_pFontData%SEMI%\nextern wxFont *g_pFontLabel%SEMI%\nextern wxFont *g_pFontSmall%SEMI%\n@@#include <QVariant>\n#include <QWidget>\n/* iOS: a panel has a scale, set by the app when the user resizes it. While an object of this\n   class exists, the fonts and DefaultWidth have the scale of the panel (OCI-169). */\ninline double ocpnios_scale = 1.0%SEMI%\n#define DefaultWidth ((int)(150 * ocpnios_scale + 0.5))\n\nextern wxFont *g_pFontTitle%SEMI%\nextern wxFont *g_pFontData%SEMI%\nextern wxFont *g_pFontLabel%SEMI%\nextern wxFont *g_pFontSmall%SEMI%\nclass OcpniosPanelScale {\npublic:\n  explicit OcpniosPanelScale(wxWindow *panel) {\n    QWidget *q = panel ? panel->GetHandle() : nullptr%SEMI%\n    const double s = q ? q->property(\"ocpnios_panel_scale\").toDouble() : 0%SEMI%\n    if (s <= 0 || s == 1.0 || ocpnios_scale != 1.0) return%SEMI%\n    m_on = true%SEMI%\n    ocpnios_scale = s%SEMI%\n    wxFont *f[4] = {g_pFontTitle, g_pFontData, g_pFontLabel, g_pFontSmall}%SEMI%\n    for (int i = 0%SEMI% i < 4%SEMI% i++) {\n      m_font[i] = *f[i]%SEMI%\n      f[i]->SetFractionalPointSize(f[i]->GetFractionalPointSize() * s)%SEMI%\n    }\n  }\n  ~OcpniosPanelScale() {\n    if (!m_on) return%SEMI%\n    ocpnios_scale = 1.0%SEMI%\n    wxFont *f[4] = {g_pFontTitle, g_pFontData, g_pFontLabel, g_pFontSmall}%SEMI%\n    for (int i = 0%SEMI% i < 4%SEMI% i++) *f[i] = m_font[i]%SEMI%\n  }\nprivate:\n  bool m_on = false%SEMI%\n  wxFont m_font[4]%SEMI%\n}%SEMI%\n"
+    "src/instrument.cpp@@    wxBufferedPaintDC pdc( this )%SEMI%\n    if( !pdc.IsOk() ) {@@    const OcpniosPanelScale ocpniosPanelScale(GetParent())%SEMI%\n    wxBufferedPaintDC pdc( this )%SEMI%\n    if( !pdc.IsOk() ) {"
+    "src/tactics_pi.cpp@@    event.Skip()%SEMI%\n    for (unsigned int i = 0%SEMI% i<m_ArrayOfInstrument.size()%SEMI% i++) {@@    event.Skip()%SEMI%\n    const OcpniosPanelScale ocpniosPanelScale(this)%SEMI%\n    for (unsigned int i = 0%SEMI% i<m_ArrayOfInstrument.size()%SEMI% i++) {"
+    "src/tactics_pi.cpp@@        wxCommandEventHandler(TacticsWindow::OnContextMenuSelect), NULL, this)%SEMI%\n}@@        wxCommandEventHandler(TacticsWindow::OnContextMenuSelect), NULL, this)%SEMI%\n    // For the app, which resizes the panel: the size its instruments need at its scale.\n    wxSize (*natural)(wxWindow *) = [](wxWindow *win) {\n        TacticsWindow *w = static_cast<TacticsWindow *>(win)%SEMI%\n        const OcpniosPanelScale scale(w)%SEMI%\n        const int orient = w->itemBoxSizer->GetOrientation()%SEMI%\n        wxSize hint(DefaultWidth, orient == wxVERTICAL ? 0 : DefaultWidth)%SEMI%\n        for (int pass = 0%SEMI% pass < 2%SEMI% pass++)\n            for (unsigned int i = 0%SEMI% i < w->m_ArrayOfInstrument.size()%SEMI% i++) {\n                TacticsInstrument *inst = w->m_ArrayOfInstrument.Item(i)->m_pInstrument%SEMI%\n                const wxSize need = inst->GetSize(orient, hint)%SEMI%\n                if (pass == 1) inst->SetMinSize(need)%SEMI%\n                else if (orient == wxVERTICAL) hint.x = wxMax(hint.x, need.x)%SEMI%\n                else hint.y = wxMax(hint.y, need.y)%SEMI%\n            }\n        return w->itemBoxSizer->CalcMin()%SEMI%\n    }%SEMI%\n    GetHandle()->setProperty(\"ocpnios_panel_natural\",\n                             QVariant::fromValue(reinterpret_cast<quintptr>(natural)))%SEMI%\n}"
+    # OCI-80 (Xander 12 Dec 2026): the panel's quick screen replaced its menu, and with it the
+    # switches for laylines, current, wind barb and polar on the chart. They are in the quick
+    # screen now, through a function the plugin gives the app. The stored value of the three in
+    # the preferences follows, and OK in the preferences applies it at once.
+    "src/tactics_pi.h@@      bool GetLaylineVisibility(wxWindow* parent)%SEMI%@@      bool GetLaylineVisibility(wxWindow* parent)%SEMI%\n      int OcpniosMissing(int which)%SEMI%  // iOS: what the overlay waits for"
+    "src/tactics_pi.cpp@@PlugIn_Waypoint *OcpniosTacticsMark() {@@#ifdef __OCPN__IOS__\nstatic void OcpniosRegisterOverlay(tactics_pi *p)%SEMI%\n#endif\nPlugIn_Waypoint *OcpniosTacticsMark() {"
+    # OCI-164: the bearing to the waypoint from OpenCPN's own active route while no RMB comes in
+    # from the boat; an RMB goes first (its watchdog runs out some seconds after the last).
+    "src/tactics_pi.cpp@@PlugIn_Waypoint *OcpniosTacticsMark() {@@#ifdef __OCPN__IOS__\nbool ocpnios_OwnRouteBearing(double *brg, double *rng, wxString *to)%SEMI%  // status_panel.cpp\n#endif\nPlugIn_Waypoint *OcpniosTacticsMark() {"
+    "src/tactics_pi.cpp@@    if (mBRG_Watchdog <= 0) {\n      SendSentenceToAllInstruments(OCPN_DBP_STC_BRG, NAN, _T(\"\\u00B0\"))%SEMI%\n    }@@    if (mBRG_Watchdog <= 0) {\n#ifdef __OCPN__IOS__\n      static bool own = false%SEMI%  // the last bearing came from the own route\n      double brg = NAN, rng = NAN%SEMI%\n      wxString to%SEMI%\n      if (ocpnios_OwnRouteBearing(&brg, &rng, &to)) {\n        own = true%SEMI%\n        SendSentenceToAllInstruments(OCPN_DBP_STC_BRG, brg, to)%SEMI%\n        SendSentenceToAllInstruments(OCPN_DBP_STC_DTW, rng, _T(\"Nm\"))%SEMI%\n      } else {\n        SendSentenceToAllInstruments(OCPN_DBP_STC_BRG, NAN, _T(\"\\u00B0\"))%SEMI%\n        if (own) SendSentenceToAllInstruments(OCPN_DBP_STC_DTW, NAN, _T(\"Nm\"))%SEMI%\n        own = false%SEMI%\n      }\n#else\n      SendSentenceToAllInstruments(OCPN_DBP_STC_BRG, NAN, _T(\"\\u00B0\"))%SEMI%\n#endif\n    }"
+    "src/tactics_pi.cpp@@void tactics_pi::ToggleWindbarbRender(wxWindow* parent)\n{\n    m_bShowWindbarbOnChart = m_bShowWindbarbOnChart ? false : true%SEMI%\n}\n@@void tactics_pi::ToggleWindbarbRender(wxWindow* parent)\n{\n    m_bShowWindbarbOnChart = m_bShowWindbarbOnChart ? false : true%SEMI%\n}\n#ifdef __OCPN__IOS__\n#include <wx/weakref.h>\n// iOS: the four switches \"On Chart\" of the panel's quick screen (opencpn-ios,\n// dashboard_prefs_ios.cpp): 0 laylines, 1 current, 2 wind barb, 3 polar%SEMI% on -1 only reads.\n// They act at once and are kept after a restart: the value of the preferences follows, and\n// so does the checkbox of a preferences dialog that is open.\nstatic tactics_pi *ocpnios_tactics = NULL%SEMI%\nstatic wxWeakRef<wxCheckBox> ocpnios_overlay_box[4]%SEMI%\nstatic int OcpniosTacticsMissing(int which)%SEMI%\nstatic int OcpniosTacticsOverlay(int which, int on) {\n    tactics_pi *p = ocpnios_tactics%SEMI%\n    if (!p) return 0%SEMI%\n    const bool now = which == 0 ? p->GetLaylineVisibility(NULL)\n                   : which == 1 ? p->GetCurrentVisibility(NULL)\n                   : which == 2 ? p->GetWindbarbVisibility(NULL)\n                                : p->GetPolarVisibility(NULL)%SEMI%\n    if (on == -2) return OcpniosTacticsMissing(which)%SEMI%\n    if (on < 0) return now%SEMI%\n    if (now != (on != 0)) {\n        if (which == 0) p->ToggleLaylineRender(NULL)%SEMI%\n        else if (which == 1) p->ToggleCurrentRender(NULL)%SEMI%\n        else if (which == 2) p->ToggleWindbarbRender(NULL)%SEMI%\n        else p->TogglePolarRender(NULL)%SEMI%\n    }\n    if (which == 1) g_bDisplayCurrentOnChart = on != 0%SEMI%\n    if (which == 2) g_bShowWindbarbOnChart = on != 0%SEMI%\n    if (which == 3) g_bShowPolarOnChart = on != 0%SEMI%\n    if (ocpnios_overlay_box[which]) ocpnios_overlay_box[which]->SetValue(on != 0)%SEMI%\n    p->SaveConfig()%SEMI%\n    RequestRefresh(GetOCPNCanvasWindow())%SEMI%\n    return on != 0%SEMI%\n}\n// What the plugin has no value for and needs before it draws that overlay: 1 position, 2 COG,\n// 4 heading, 8 STW, 16 wind, 32 heel, 64 the bearing to a waypoint (an RMB of the\n// boat or OpenCPN's active route), 128 a polar.\nstatic int OcpniosTacticsMissing(int which) {\n    tactics_pi *p = ocpnios_tactics%SEMI%\n    return p ? p->OcpniosMissing(which) : 0%SEMI%\n}\nint tactics_pi::OcpniosMissing(int which) {\n    int m = wxIsNaN(mlat) || wxIsNaN(mlon) ? 1 : 0%SEMI%\n    const bool way = which == 0 || (which == 1 && wxIsNaN(m_CurrentDirection))%SEMI%\n    if (way && wxIsNaN(mCOG)) m |= 2%SEMI%\n    if (way && wxIsNaN(mHdt)) m |= 4%SEMI%\n    if (way && wxIsNaN(mStW)) m |= 8%SEMI%\n    if (which == 0 && (wxIsNaN(mTWS) || wxIsNaN(mTWA))) m |= 16%SEMI%\n    if (which >= 2 && (wxIsNaN(mTWS) || wxIsNaN(mTWD))) m |= 16%SEMI%\n    // The current: the drift through the water comes from the heel.\n    if (which == 1 && wxIsNaN(m_CurrentDirection) && (wxIsNaN(mheel) || wxIsNaN(mLeeway))) m |= 32%SEMI%\n    if (which == 3) {\n        if (wxIsNaN(mBRG)) m |= 64%SEMI%\n        bool any = false%SEMI%\n        for (int tws = 6%SEMI% BoatPolar && tws <= 20 && !any%SEMI% tws += 2)\n            for (int twa = 40%SEMI% twa <= 160 && !any%SEMI% twa += 20) any = BoatPolar->GetPolarSpeed(twa, tws) > 0%SEMI%\n        if (!any) m |= 128%SEMI%\n    }\n    return m%SEMI%\n}\nvoid ocpnios_RegisterTacticsOverlay(int (*overlay)(int which, int on))%SEMI%\nstatic void OcpniosRegisterOverlay(tactics_pi *p) {\n    ocpnios_tactics = p%SEMI%\n    ocpnios_RegisterTacticsOverlay(p ? OcpniosTacticsOverlay : NULL)%SEMI%\n}\n#endif\n"
+    "src/tactics_pi.cpp@@    m_CurrentOnChart->SetToolTip(_(\"The default on program startup\"))%SEMI%\n@@    m_CurrentOnChart->SetToolTip(_(\"The default on program startup\"))%SEMI%\n#ifdef __OCPN__IOS__\n    ocpnios_overlay_box[1] = m_CurrentOnChart%SEMI%\n#endif\n"
+    "src/tactics_pi.cpp@@    m_ShowWindbarbOnChart->SetToolTip(_(\"The default on program startup\"))%SEMI%\n@@    m_ShowWindbarbOnChart->SetToolTip(_(\"The default on program startup\"))%SEMI%\n#ifdef __OCPN__IOS__\n    ocpnios_overlay_box[2] = m_ShowWindbarbOnChart%SEMI%\n#endif\n"
+    "src/tactics_pi.cpp@@    m_ShowPolarOnChart->SetToolTip(_(\"The default on program startup\"))%SEMI%\n@@    m_ShowPolarOnChart->SetToolTip(_(\"The default on program startup\"))%SEMI%\n#ifdef __OCPN__IOS__\n    ocpnios_overlay_box[3] = m_ShowPolarOnChart%SEMI%\n#endif\n"
+    "src/tactics_pi.cpp@@    g_bShowPolarOnChart = m_ShowPolarOnChart->GetValue()%SEMI%\n@@#ifdef __OCPN__IOS__\n    // iOS: not only the default at the next start, also what the chart shows now.\n    OcpniosTacticsOverlay(1, m_CurrentOnChart->GetValue())%SEMI%\n    OcpniosTacticsOverlay(2, m_ShowWindbarbOnChart->GetValue())%SEMI%\n    OcpniosTacticsOverlay(3, m_ShowPolarOnChart->GetValue())%SEMI%\n#else\n    g_bShowPolarOnChart = m_ShowPolarOnChart->GetValue()%SEMI%\n#endif\n"
+    "src/tactics_pi.cpp@@    AddLocaleCatalog( _T(\"opencpn-tactics_pi\") )%SEMI%\n@@    AddLocaleCatalog( _T(\"opencpn-tactics_pi\") )%SEMI%\n#ifdef __OCPN__IOS__\n    OcpniosRegisterOverlay(this)%SEMI%\n#endif\n"
+    "src/tactics_pi.cpp@@bool tactics_pi::DeInit(void)\n{\n@@bool tactics_pi::DeInit(void)\n{\n#ifdef __OCPN__IOS__\n    OcpniosRegisterOverlay(NULL)%SEMI%\n#endif\n"
   DEFINES TIXML_USE_STL PLUGIN_USE_SVG USE_S57)
 # climatology_pi (github.com/rgleason/climatology_pi, GPL-3.0-or-later): monthly climate
 # data and cyclone tracks; WeatherRouting uses it beyond the end of a GRIB (TestFlight #4).
@@ -551,7 +644,49 @@ ocpnios_ext_plugin(weather_routing_pi GLCOMPAT COMMON weatherrouting
   # Versie 1.15.45.9 (commit 64ca7af, zoals de catalogus); SailboatTransform zit niet in
   # de eigen bronlijst (Plugin.cmake).
   EXCLUDE "/src/SailboatTransform\\.cpp$"
+  # The plugin's window as an iOS sheet (OCI-91): built with the plugin, so that it can use
+  # the plugin's classes.
+  EXTRA_SRC "${OCPNIOS_ROOT}/app/ios/wr_sheet_ios.cpp"
   FIXUPS
+    "include/WeatherRouting.h@@class WeatherRouting : public WeatherRoutingBase {\nprivate:@@class WeatherRouting : public WeatherRoutingBase {\n  friend struct ocpnios_WrSheet%SEMI%\nprivate:"
+    # The polar editor and the graph as pages of the sheet (OCI-149): the plugin's own plots, in
+    # the colours of the page, its values and its polars.
+    "include/BoatDialog.h@@private:\n  void OnMouseEventsPolarPlot@@private:\n  friend struct ocpnios_WrSheet%SEMI%\n  void OnMouseEventsPolarPlot"
+    "include/BoatDialog.h@@  long SelectedPolar() {@@  // The sheet's, as the hidden list keeps no selection. Static: the size stays that of the\n  // plugin's own header, which some files still see.\n  static inline int ocpnios_polar = -1%SEMI%\n  __attribute__((always_inline)) long SelectedPolar() {\n    if (ocpnios_polar >= 0 && ocpnios_polar < (int)m_Boat.Polars.size()) return ocpnios_polar%SEMI%"
+    "include/Polar.h@@  friend class EditPolarDialog%SEMI%@@  friend class EditPolarDialog%SEMI%\n  friend struct ocpnios_WrSheet%SEMI%"
+    "include/PlotDialog.h@@private:\n  void OnMouseEventsPlot@@private:\n  friend struct ocpnios_WrSheet%SEMI%\n  void OnMouseEventsPlot"
+    "src/PlotDialog.cpp@@  wxPaintDC dc(window)%SEMI%\n  dc.Clear()%SEMI%@@  wxPaintDC dc(window)%SEMI%\n  dc.SetBackground(wxBrush(ocpnios_WrDark() ? wxColour(0x1c, 0x1c, 0x1e) : *wxWHITE))%SEMI%\n  dc.Clear()%SEMI%"
+    "src/BoatDialog.cpp@@  dc.SetBackground(*wxWHITE_BRUSH)%SEMI%@@  const bool ocpnios_dark = ocpnios_WrDark()%SEMI%\n  dc.SetBackground(wxBrush(ocpnios_dark ? wxColour(0x1c, 0x1c, 0x1e) : *wxWHITE))%SEMI%"
+    "src/BoatDialog.cpp@@  dc.SetPen(wxPen(wxColor(0, 0, 0)))%SEMI%@@  dc.SetPen(wxPen(ocpnios_dark ? wxColour(0x5a, 0x5a, 0x5e) : wxColour(0xb4, 0xb4, 0xb8)))%SEMI%"
+    "src/BoatDialog.cpp@@  dc.SetTextForeground(wxColour(0, 55, 75))%SEMI%@@  dc.SetTextForeground(ocpnios_dark ? wxColour(0xd0, 0xd0, 0xd0) : wxColour(0, 55, 75))%SEMI%"
+    "src/BoatDialog.cpp@@  dc.SetTextForeground(wxColour(0, 0, 155))%SEMI%@@  dc.SetTextForeground(ocpnios_dark ? wxColour(0x8a, 0xb8, 0xff) : wxColour(0, 0, 155))%SEMI%"
+    "src/BoatDialog.cpp@@void BoatDialog::OnMouseEventsPolarPlot(wxMouseEvent& event) {@@void BoatDialog::OnMouseEventsPolarPlot(wxMouseEvent& event) {\n  if (event.Leaving()) return%SEMI%  // the finger is up: its values stay"
+    "src/BoatDialog.cpp@@#include \"BoatDialog.h\"@@#include \"BoatDialog.h\"\nbool ocpnios_WrDark()%SEMI%  // wr_sheet_ios.cpp\nbool ocpnios_WrNight()%SEMI%\nwxColour ocpnios_WrNightShade(int)%SEMI%\nwxPen ocpnios_WrCurvePen(int, const wxColour&, int)%SEMI%\nvoid ocpnios_WrMaxCurve(wxDC&, Polar&, int, double, int, int, bool)%SEMI%"
+    "src/BoatDialog.cpp@@      dc.SetPen(wxPen(windColor, penWidth))%SEMI%@@      dc.SetPen(ocpnios_WrCurvePen(int(VWi), windColor, penWidth))%SEMI%"
+    "src/BoatDialog.cpp@@  /* vmg */\n@@  if (plottype == 0) ocpnios_WrMaxCurve(dc, polar, selection, m_PlotScale, cx, cy, full)%SEMI%\n  /* vmg */\n"
+    # The speed of the outermost circle stood on the 180 of the angles.
+    "src/BoatDialog.cpp@@      dc.DrawText(wxString::Format(_T(\"%.0f\"), V), xc,\n                  h / 2 + (int)V * m_PlotScale)%SEMI%@@      if (fabs(V * m_PlotScale + 8 - .9 * maxVB * m_PlotScale) > 18 && h / 2 + V * m_PlotScale + 16 < h)\n        dc.DrawText(wxString::Format(_T(\"%.0f\"), V), xc,\n                    h / 2 + (int)V * m_PlotScale)%SEMI%"
+    "src/BoatDialog.cpp@@full ? w / 2 : 0@@full ? w / 2 : 28"
+    "src/BoatDialog.cpp@@      dc.DrawText(str, x, 0)%SEMI%@@      static int ocpnios_end = 0%SEMI%  // a number without room is left out\n      if (!s) ocpnios_end = -8%SEMI%\n      if (x > ocpnios_end + 6) {\n        dc.DrawText(str, x, 0)%SEMI%\n        ocpnios_end = x + sw%SEMI%\n      }"
+    # At dusk and night the red filter keeps only how bright a colour is: lines and areas differ in
+    # that, and the lines of the graph in their width. In dark mode the blue ones lighter.
+    "src/PlotDialog.cpp@@    dc.SetPen(wxPen(colors[i], 3))%SEMI%@@    dc.SetPen(wxPen(colors[i], ocpnios_WrNight() ? (i == 0 ? 6 : i == 1 ? 3 : 2) : 3))%SEMI%"
+    "src/PlotDialog.cpp@@    colors[2] = wxColour(130, 180, 255)%SEMI%\n  }@@    colors[2] = wxColour(130, 180, 255)%SEMI%\n  }\n  if (ocpnios_WrNight())\n    for (int i = 0%SEMI% i < 3%SEMI% i++) colors[i] = ocpnios_WrNightShade(i == 0 ? 0 : i == 1 ? 2 : 3)%SEMI%"
+    "src/BoatDialog.cpp@@  return wxColor(r, g, b)%SEMI%@@  if (ocpnios_WrNight()) r = g = b = int(95 + 160 * ratio)%SEMI%\n  else if (ocpnios_WrDark()) r = 85 + r * 2 / 3, g = 85 + g * 2 / 3, b = 85 + b * 2 / 3%SEMI%\n  return wxColor(r, g, b)%SEMI%"
+    "src/BoatDialog.cpp@@  int c = 0%SEMI%\n  for (int i = 0%SEMI% i < (int)m_Boat.Polars.size()%SEMI% i++) {@@  if (ocpnios_WrNight())\n    for (int i = 0%SEMI% i < 6%SEMI% i++) colors[i] = ocpnios_WrNightShade(i % 4)%SEMI%\n  int c = 0%SEMI%\n  for (int i = 0%SEMI% i < (int)m_Boat.Polars.size()%SEMI% i++) {"
+    "src/BoatDialog.cpp@@wxMin(full ? w / 2 : w, h / 2) / 40.0@@wxMin(full ? w / 2 : w, h / 2) / 46.0"
+    "src/BoatDialog.cpp@@dc.DrawText(str, xc + .9 * x@@if (full || x > -1) dc.DrawText(str, xc + .9 * x"
+    "src/BoatDialog.cpp@@      dc.DrawText(wxString::Format(_T(\"%.0f\"), H), x, 0)%SEMI%@@      if (int(H) % 30 == 0) dc.DrawText(wxString::Format(_T(\"%.0f\"), H), x, 0)%SEMI%"
+    # The angles of the crossover chart stood on top of each other in its middle.
+    "src/BoatDialog.cpp@@      double x = scale * sin(deg2rad(H))%SEMI%\n      double y = scale * cos(deg2rad(H))%SEMI%@@      double x = 48 * scale * sin(deg2rad(H))%SEMI%\n      double y = 48 * scale * cos(deg2rad(H))%SEMI%"
+    # The legend covered the chart on a phone; the page says it in words.
+    "src/BoatDialog.cpp@@  // Draw legend to explain the two types of regions@@  if (m_CrossOverChart) return%SEMI%\n  // Draw legend to explain the two types of regions"
+    "src/WeatherRouting.cpp@@  return WeatherRoutingBase::Show(show)%SEMI%@@  extern void ocpnios_WrSheetShow(WeatherRouting*, bool)%SEMI%\n  const bool shown = WeatherRoutingBase::Show(show)%SEMI%\n  ocpnios_WrSheetShow(this, show)%SEMI%\n  return shown%SEMI%"
+    "src/WeatherRouting.cpp@@    bool messagedialog) {\n  std::list<RouteMapOverlay*> routemapoverlays%SEMI%@@    bool messagedialog) {\n  std::list<RouteMapOverlay*> routemapoverlays%SEMI%\n  extern bool ocpnios_WrCurrent(WeatherRouting*, std::list<RouteMapOverlay*>&)%SEMI%\n  if (ocpnios_WrCurrent(this, routemapoverlays)) return routemapoverlays%SEMI%"
+    # The title is the sheet's: without the name of the configuration file.
+    "src/WeatherRouting.cpp@@  SetTitle(_(\"Weather Routing\") + wxString(\" - \") + fn.GetFullName())%SEMI%@@  SetTitle(_(\"Weather Routing\"))%SEMI%"
+    # What the open GRIB covers (grib_pi, for the form's departure and its download button).
+    "src/weather_routing_pi.cpp@@  if (message_id == \"GRIB_VALUES\") {@@  if (message_id == \"GRIB_RANGE\") {\n    extern void ocpnios_WrGribRange(const wxString&)%SEMI%\n    ocpnios_WrGribRange(message_body)%SEMI%\n  } else if (message_id == \"GRIB_VALUES\") {"
     # Venstermaat zoals Android eigen regelt; anders 100x100 (minimum) op iOS.
     "src/WeatherRouting.cpp@@  SetSize(p.x, p.y, m_size.x, m_size.y)%SEMI%@@#ifdef __OCPN__IOS__\n  {\n    wxSize sz = ::wxGetDisplaySize()%SEMI%\n    m_size.x = sz.x - 20%SEMI%\n    m_size.y = sz.y / 2%SEMI%\n    p.x = 10%SEMI%\n    p.y = sz.y / 4%SEMI%\n  }\n#endif\n  SetSize(p.x, p.y, m_size.x, m_size.y)%SEMI%"
     # Inklapbaar paneel kreeg onder wxQt geen hoogte: Posities en Routings bleven een streep
@@ -599,10 +734,25 @@ ocpnios_ext_plugin(weather_routing_pi GLCOMPAT COMMON weatherrouting
     # Climatology 2.x keeps the three function pointers Weather Routing uses (its README and
     # ABI test); 1.15.45.9 only accepted 0.10 - 1.6 and then used no climatology at all
     # ("No climatology data will be available"). Accept 2.x.
+    # The plot on a dark page (dark mode, dusk, night): light lines, its blue and black were not seen.
+    "src/PlotDialog.cpp@@                        wxColour(0, 0, 200)}%SEMI%@@                        wxColour(0, 0, 200)}%SEMI%\n  const bool ocpnios_dark = ocpnios_WrDark()%SEMI%\n  if (ocpnios_dark) {\n    colors[0] = wxColour(255, 120, 110)%SEMI%\n    colors[1] = wxColour(110, 230, 130)%SEMI%\n    colors[2] = wxColour(130, 180, 255)%SEMI%\n  }"
+    "src/PlotDialog.cpp@@  dc.SetTextForeground(*wxBLACK)%SEMI%\n  dc.SetPen(wxPen(*wxBLACK, 1, wxPENSTYLE_DOT))%SEMI%@@  const wxColour ocpnios_ink = ocpnios_dark ? wxColour(190, 190, 190) : *wxBLACK%SEMI%\n  dc.SetTextForeground(ocpnios_ink)%SEMI%\n  dc.SetPen(wxPen(ocpnios_ink, 1, wxPENSTYLE_DOT))%SEMI%"
+    "src/PlotDialog.cpp@@        wxColour(c.Red() * 3 / 4, c.Green() * 3 / 4, c.Blue() * 3 / 4))%SEMI%@@        ocpnios_dark ? c : wxColour(c.Red() * 3 / 4, c.Green() * 3 / 4, c.Blue() * 3 / 4))%SEMI%"
+    "src/PlotDialog.cpp@@void PlotDialog::OnPaintPlot(wxPaintEvent& event) {@@bool ocpnios_WrDark()%SEMI%\nbool ocpnios_WrNight()%SEMI%\nwxColour ocpnios_WrNightShade(int)%SEMI%\nvoid PlotDialog::OnPaintPlot(wxPaintEvent& event) {"
+    "include/FilterRoutesDialog.h@@class FilterRoutesDialog : public FilterRoutesDialogBase {\npublic:@@class FilterRoutesDialog : public FilterRoutesDialogBase {\n  friend struct ocpnios_WrSheet%SEMI%\npublic:"
+    # The values at the finger in the plot itself, beside a line there: next to the choices they
+    # were cut off at the larger text sizes.
+    "src/WeatherRoutingUI.cpp@@  fgSizer97->Add(fgSizer78, 1, wxEXPAND, 5)%SEMI%@@  m_stMousePosition1->Hide()%SEMI%\n  m_stMousePosition2->Hide()%SEMI%\n  m_stMousePosition3->Hide()%SEMI%\n  fgSizer97->Add(fgSizer78, 1, wxEXPAND, 5)%SEMI%"
+    "src/PlotDialog.cpp@@void PlotDialog::OnMouseEventsPlot(wxMouseEvent& event) {@@static int s_ocpnios_y = -1%SEMI%\nvoid PlotDialog::OnMouseEventsPlot(wxMouseEvent& event) {\n  if (event.Leaving()) return%SEMI%\n  s_ocpnios_y = event.GetPosition().y%SEMI%\n  m_PlotWindow->Refresh()%SEMI%"
+    "src/PlotDialog.cpp@@    x += maxx + 5%SEMI%\n  }\n@@    x += maxx + 5%SEMI%\n  }\n  if (s_ocpnios_y >= 0 && s_ocpnios_y < h) {\n    dc.SetPen(wxPen(ocpnios_ink, 1))%SEMI%\n    dc.DrawLine(0, s_ocpnios_y, w, s_ocpnios_y)%SEMI%\n    int right = w - 8%SEMI%\n    for (int i = 2%SEMI% i >= 0%SEMI% i--) {\n      const wxString t = wxString::Format(\"%.1f\", (1.0 - double(s_ocpnios_y) / h) * (m_maxvalue[i] - m_minvalue[i]) + m_minvalue[i])%SEMI%\n      const wxSize z = dc.GetTextExtent(t)%SEMI%\n      right -= z.x%SEMI%\n      dc.SetTextForeground(colors[i])%SEMI%\n      dc.DrawText(t, right, s_ocpnios_y > z.y + 4 ? s_ocpnios_y - z.y - 2 : s_ocpnios_y + 2)%SEMI%\n      right -= 12%SEMI%\n    }\n  }\n"
+    # "1d 31h" in the plot: the hours of the day, not of the whole time.
+    "src/PlotDialog.cpp@@seconds / 86400, seconds / 3600)%SEMI%@@seconds / 86400,\n                          seconds / 3600 % 24)%SEMI%"
+    # The plot's times over each other at a phone's width: one that has no room is left out.
+    "src/PlotDialog.cpp@@    dc.DrawText(time, x - s.x / 2, 0)%SEMI%@@    static int ocpnios_end = 0%SEMI%\n    if (i < 1.5 / steps) ocpnios_end = 0%SEMI%\n    if (x - s.x / 2 > ocpnios_end + 8) {\n      dc.DrawText(time, x - s.x / 2, 0)%SEMI%\n      ocpnios_end = x + s.x / 2%SEMI%\n    }"
     "src/weather_routing_pi.cpp@@#define CLIMATOLOGY_MAX_MAJOR 1@@#define CLIMATOLOGY_MAX_MAJOR 2"
     # Settings on the way to the background (app/ios/suspend_save.cpp): the display settings
     # and the dialog's own state were saved only in ~WeatherRouting, which iOS never runs.
-    "src/WeatherRouting.cpp@@                       this)%SEMI%\n#endif\n}\n\nWeatherRouting::~WeatherRouting() {@@                       this)%SEMI%\n#endif\n  { ${_ocpnios_suspend_decl} ocpnios_AddSuspendSave([](void* p) { auto* wr = static_cast<WeatherRouting*>(p)%SEMI% wr->m_SettingsDialog.SaveSettings()%SEMI% wr->SaveXML(wr->m_FileName.GetFullPath())%SEMI% }, this)%SEMI% }\n}\n\nWeatherRouting::~WeatherRouting() {\n  { ${_ocpnios_suspend_decl} ocpnios_RemoveSuspendSave(this)%SEMI% }"
+    "src/WeatherRouting.cpp@@                       this)%SEMI%\n#endif\n}\n\nWeatherRouting::~WeatherRouting() {@@                       this)%SEMI%\n#endif\n  { ${_ocpnios_suspend_decl} ocpnios_AddSuspendSave([](void* p) { auto* wr = static_cast<WeatherRouting*>(p)%SEMI% wr->m_SettingsDialog.SaveSettings()%SEMI% wr->SaveXML(wr->m_FileName.GetFullPath())%SEMI% }, this)%SEMI% }\n  { extern void ocpnios_WrSheetMake(WeatherRouting*)%SEMI% ocpnios_WrSheetMake(this)%SEMI% }\n}\n\nWeatherRouting::~WeatherRouting() {\n  { extern void ocpnios_WrSheetGone(WeatherRouting*)%SEMI% ocpnios_WrSheetGone(this)%SEMI% }\n  { ${_ocpnios_suspend_decl} ocpnios_RemoveSuspendSave(this)%SEMI% }"
     # "Weather Route Position" in the chart and waypoint menu (TestFlight #3): upstream shows
     # it only while the Weather Routing window is open. On the iPhone that window covers the
     # chart, so a waypoint could never be used as a position. iOS: always in the menu.
@@ -658,9 +808,18 @@ ocpnios_ext_plugin(pypilot_pi GLCOMPAT
   FIXUPS
     # wx 3.3: wxTimerEvent zonder timer bestaat niet meer.
     "src/pypilotDialog.cpp@@wxTimerEvent e%SEMI%@@wxTimerEvent e(m_ManualTimer)%SEMI%"
+    # Closed with Done instead of its button the window left the button checked (OCI-188, as
+    # Watchdog has it).
+    "src/pypilot_pi.cpp@@        m_pypilotDialog = new pypilotDialog(*this, GetOCPNCanvasWindow())%SEMI%@@        m_pypilotDialog = new pypilotDialog(*this, GetOCPNCanvasWindow())%SEMI%\n#ifdef __OCPN__IOS__\n        m_pypilotDialog->Bind(wxEVT_SHOW, [this](wxShowEvent &event) {\n            event.Skip()%SEMI%\n            SetToolbarItemState(m_leftclick_tool_id, event.IsShown())%SEMI%\n        })%SEMI%\n#endif"
   DEFINES TIXML_USE_STL PLUGIN_USE_SVG USE_S57)
 ocpnios_ext_plugin(autopilot_route_pi GLCOMPAT
   LIBS tinyxml jsoncpp wxJSON plugin_dc nmea0183
+  FIXUPS
+    # GL overlay as WeatherRouting: overlay projection, OpenCPN's vertex buffers unbound and
+    # the viewport passed to piDC, which sets up its shaders only in SetVP (plugin_dc is
+    # built with USE_ANDROID_GLES2 here). Without it the red line to the target and the
+    # green marks were not drawn (OCI-126).
+    "src/autopilot_route_pi.cpp@@    piDC odc%SEMI%\n    glEnable( GL_BLEND )%SEMI%@@    ocpnios_glcompat_begin_overlay()%SEMI%\n    glBindBuffer(GL_ARRAY_BUFFER, 0)%SEMI%\n    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0)%SEMI%\n    piDC odc%SEMI%\n    odc.SetVP(vp)%SEMI%\n    glEnable( GL_BLEND )%SEMI%"
   DEFINES TIXML_USE_STL PLUGIN_USE_SVG USE_S57)
 # Eigen Navico-autopilotplugin (B&G/Simrad NAC via Simnet-PGN's over de N2K-verbinding van
 # OpenCPN; aparte repo, opgehaald met fetch-upstream.sh). Alleen de plugin-API en wx.
@@ -674,7 +833,23 @@ ocpnios_ext_plugin(navico_autopilot_pi COMMON navicoautopilot
   # de markering ocpnios_panel wordt het een paneel onderin, zoals GRIB.
   FIXUPS
     "src/navico_autopilot_pi.cpp@@#include <chrono>@@#include <chrono>\n#include <QWidget>"
-    "src/navico_autopilot_pi.cpp@@    m_panel->ApplyColours(m_scheme)%SEMI%@@    m_panel->ApplyColours(m_scheme)%SEMI%\n    m_panel->GetHandle()->setProperty(\"ocpnios_panel\", true)%SEMI% /* iOS */")
+    "src/navico_autopilot_pi.cpp@@    m_panel->ApplyColours(m_scheme)%SEMI%@@    m_panel->ApplyColours(m_scheme)%SEMI%\n    m_panel->GetHandle()->setProperty(\"ocpnios_panel\", true)%SEMI% /* iOS */"
+    # Ten average characters is less than "Change" in the iOS font: the text ran over the edge
+    # of the button. As wide as its text, also for ocpnios_FitToWidth (OCI-161).
+    "src/ap_panel.cpp@@#include \"ap_panel.h\"@@#include \"ap_panel.h\"\n#include <QWidget>"
+    "src/ap_panel.cpp@@change->SetMinSize(wxSize(GetCharWidth() * 10, GetCharHeight() + 10))%SEMI%@@change->SetMinSize(wxSize(change->GetBestSize().x, GetCharHeight() + 10))%SEMI%\n        change->GetHandle()->setProperty(\"ocpnios_textw\", change->GetBestSize().x)%SEMI%")
+
+# course_predictor_pi (OCI-96, OCI-174): own plugin in its own repo (fetch-upstream.sh), with the
+# libraries of a plugin that has them.
+set(_cpr "${OCPNIOS_ROOT}/upstream/course_predictor_pi")
+if(EXISTS "${_cpr}/CMakeLists.txt")
+  if(NOT EXISTS "${_cpr}/opencpn-libs")
+    file(CREATE_LINK "${OCPNIOS_ROOT}/upstream/autopilot_route_pi/opencpn-libs" "${_cpr}/opencpn-libs" SYMBOLIC)
+  endif()
+  ocpnios_ext_plugin(course_predictor_pi GLCOMPAT COMMON "course predictor"
+    LIBS wxJSON plugin_dc
+    DEFINES PLUGIN_USE_SVG)
+endif()
 
 # mayara_pi (github.com/opencpn-radar-pi/mayara_pi, GPL-3.0): radarbeeld van een mayara-server
 # via REST en WebSocket (TCP 6502), dus zonder radar-multicast op het toestel. Besluit Xander

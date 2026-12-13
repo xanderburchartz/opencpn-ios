@@ -11,6 +11,13 @@
 // While the application is not active, resize events for QOpenGLWidgets are dropped and
 // the widget is remembered. When the app becomes active again, each remembered widget gets
 // one resize event with its current size, so the framebuffers match the final geometry.
+//
+// And one resize event that Qt loses (OCI-160). A widget that is resized while hidden gets its
+// event just before it is shown; when its handler resizes it once more, Qt forgets that second
+// size: the mark for it is taken away after the handler. radar_pi's window on an iPhone went from
+// 134 to 256 pt wide that way and kept a framebuffer of 134: drawn wider than it is, its right
+// side cut off and the red night filter over the left half only. So: once it shows, a GL widget
+// with another size than in its last resize event gets one with its size.
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <QCoreApplication>
@@ -19,6 +26,7 @@
 #include <QOpenGLWidget>
 #include <QPointer>
 #include <QResizeEvent>
+#include <QTimer>
 #include <vector>
 
 namespace {
@@ -33,7 +41,21 @@ public:
   }
 
   bool eventFilter(QObject* obj, QEvent* ev) override {
-    if (ev->type() != QEvent::Resize || m_replaying) return false;
+    if (ev->type() == QEvent::Show) {
+      if (auto* gl = qobject_cast<QOpenGLWidget*>(obj))
+        if (gl->property(kGiven).isValid() && gl->property(kGiven).toSize() != gl->size())
+          QTimer::singleShot(0, gl, [gl] {
+            if (gl->property(kGiven).toSize() == gl->size()) return;
+            QResizeEvent re(gl->size(), gl->property(kGiven).toSize());
+            QCoreApplication::sendEvent(gl, &re);
+            gl->update();
+          });
+      return false;
+    }
+    if (ev->type() != QEvent::Resize) return false;
+    if (auto* gl = qobject_cast<QOpenGLWidget*>(obj))
+      gl->setProperty(kGiven, static_cast<QResizeEvent*>(ev)->size());
+    if (m_replaying) return false;
     if (QGuiApplication::applicationState() == Qt::ApplicationActive) return false;
     auto* gl = qobject_cast<QOpenGLWidget*>(obj);
     if (!gl) return false;
@@ -57,6 +79,7 @@ private:
     m_replaying = false;
   }
 
+  static constexpr const char* kGiven = "ocpnios_gl_size";  // of the last resize event
   std::vector<QPointer<QOpenGLWidget>> m_pending;
   bool m_replaying = false;
 };

@@ -1,26 +1,26 @@
-// o-charts_pi op iOS: hulpfuncties aan de plugin-kant (zie ocharts_ios_backend.h).
-// Ingesloten door de iOS-delen van patches/o-charts_pi/0001-ios.patch.
+// o-charts_pi on iOS: helpers on the plugin side (see ocharts_ios_backend.h).
+// Included by the iOS parts of patches/o-charts_pi/0001-ios.patch.
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-// Waarde van g_sencutil_bin op iOS. Geen pad: elke "aanroep" van dit programma gaat naar
-// de functies in ocharts_ios_backend.h (ocharts_ios_glue.cpp).
+// Value of g_sencutil_bin on iOS. Not a path: every "call" of this program goes to the
+// functions in ocharts_ios_backend.h (ocharts_ios_glue.cpp).
 #define OCIOS_SENCUTIL_SENTINEL "ocharts-ios-backend"
 
-// Start de ontsleuteling (eenmalig) op de plek waar de plugin anders oexserverd start.
-// Geeft een nep-procesnummer (>0) als het lukte, anders 0. Bij 0 heeft de functie de
-// gebruiker al gemeld dat de ontsleuteling op iOS niet beschikbaar is (eenmaal per sessie).
+// Starts the decryption (once) where the plugin otherwise starts oexserverd.
+// Returns a fake process number (>0) when it worked, else 0. With 0 the function has
+// already told the user that decryption is not available on iOS (once per session).
 long OcIosStartServer(bool debug);
 
-// true als de ontsleuteling draait (of nu gestart kan worden). Meldt niets.
+// true when the decryption runs (or can be started now). Tells nothing.
 bool OcIosBackendUsable();
 
-// Toont "o-charts-ontsleuteling niet beschikbaar op iOS". Met always=false hooguit
-// eenmaal per sessie (automatische paden zoals een kaart openen), met always=true bij elke
-// handeling van de gebruiker.
+// Shows "o-charts decryption is not available on iOS". With always=false at most once
+// per session (automatic paths such as opening a chart), with always=true on every
+// action of the user.
 void OcIosReportUnavailable(bool always);
 
-// Voor de veiligheidspal in libs/wxcurl: de plugin maakt geen verbinding met de
-// o-charts-winkel zolang er geen ontsleuteling is (zonder kan niets geregistreerd of
-// gebruikt worden).
+// For the safety catch in libs/wxcurl: the plugin does not connect to the o-charts
+// shop as long as there is no decryption (without it nothing can be registered or
+// used).
 extern "C" int OcIosOchartsNetworkAllowed(void);

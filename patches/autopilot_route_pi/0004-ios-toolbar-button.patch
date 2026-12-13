@@ -1,0 +1,86 @@
+iOS: a toolbar button that opens the preferences of this plugin (OCI-127). The plugin has no
+button of its own; on iOS every plugin that is switched on has one. The button activates
+nothing. Its icon is ap_route.svg drawn as lines, because wxWidgets does not draw SVG text.
+Other platforms are unchanged.
+
+--- a/src/autopilot_route_pi.cpp
++++ b/src/autopilot_route_pi.cpp
+@@ -151,6 +151,15 @@
+ #ifdef __OCPN__IOS__
+     s_ios_instance = this;
+     if( ocpnios_RegisterPluginRoute ) ocpnios_RegisterPluginRoute( IosRouteInfoC, IosDeactivateC );
++
++    // iOS: a toolbar button that opens the preferences (OCI-127). It activates nothing.
++    wxFileName icon;
++    icon.SetPath( GetPluginDataDir( "autopilot_route_pi" ) );
++    icon.AppendDir( "data" );
++    icon.SetFullName( "ap_route_ios.svg" );
++    const wxString svg = icon.GetFullPath();
++    m_leftclick_tool_id = InsertPlugInToolSVG( "Autopilot Route", svg, svg, svg, wxITEM_NORMAL,
++                                               _("Autopilot Route"), "", NULL, -1, 0, this );
+ #endif
+ 
+ #ifdef __OCPN__IOS__
+@@ -207,7 +216,12 @@
+     m_Timer.Connect(wxEVT_TIMER, wxTimerEventHandler
+                     ( autopilot_route_pi::OnTimer ), NULL, this);
+ 
+-    return (WANTS_OVERLAY_CALLBACK |
++    return (
++#ifdef __OCPN__IOS__
++            WANTS_TOOLBAR_CALLBACK    |
++            INSTALLS_TOOLBAR_TOOL     |
++#endif
++            WANTS_OVERLAY_CALLBACK |
+             WANTS_OPENGL_OVERLAY_CALLBACK |
+             WANTS_CURSOR_LATLON       |
+             WANTS_NMEA_SENTENCES      |
+@@ -385,7 +399,20 @@
+     
+     delete m_PreferencesDialog;
+     m_PreferencesDialog = NULL;
++}
++
++#ifdef __OCPN__IOS__
++int autopilot_route_pi::GetToolbarToolCount(void)
++{
++    return 1;
++}
++
++void autopilot_route_pi::OnToolbarToolCallback(int id)
++{
++    if( id == m_leftclick_tool_id && !m_PreferencesDialog )
++        ShowPreferencesDialog( GetOCPNCanvasWindow() );
+ }
++#endif
+ 
+ bool autopilot_route_pi::RenderOverlay(wxDC &dc, PlugIn_ViewPort *vp)
+ {
+--- a/src/autopilot_route_pi.h
++++ b/src/autopilot_route_pi.h
+@@ -112,6 +112,11 @@
+ 
+     void SetColorScheme(PI_ColorScheme cs);
+     void ShowPreferencesDialog( wxWindow* parent );
++#ifdef __OCPN__IOS__
++    // iOS: a toolbar button that opens the preferences (OCI-127).
++    int GetToolbarToolCount(void);
++    void OnToolbarToolCallback(int id);
++#endif
+ 
+     bool RenderOverlay(wxDC &dc, PlugIn_ViewPort *vp);
+     bool RenderGLOverlay(wxGLContext *pcontext, PlugIn_ViewPort *vp);
+--- /dev/null
++++ b/data/ap_route_ios.svg
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!-- iOS: ap_route.svg ("RTE" over "AP") drawn as lines; wxWidgets does not draw SVG text. -->
++<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
++  <g fill="none" stroke="#b3b3b3" stroke-width="2.6" stroke-linejoin="round">
++    <path d="M3.5 14.3 V4.3 H7 A2.9 2.9 0 0 1 7 10.1 H3.5 M7 10.1 L10.3 14.3"/>
++    <path d="M12 4.3 H20.4 M16.2 4.3 V14.3"/>
++    <path d="M29.5 4.3 H23.7 V13 H29.5 M23.7 8.7 H28.7"/>
++    <path d="M11.6 28.5 L16 18.2 L20.4 28.5 M13.4 25.2 H18.6"/>
++    <path d="M23.7 28.5 V18.5 H26.6 A2.9 2.9 0 0 1 26.6 24.3 H23.7"/>
++  </g>
++</svg>

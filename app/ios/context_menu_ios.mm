@@ -47,6 +47,8 @@ void ocpnios_SecondaryClick(const QPointF& global);    // pinch_zoom.cpp
 bool ocpnios_AppIsOnMac();                             // app_window.mm
 void ocpnios_ToolbarMenuHold(bool on);                 // toolbar_ios.cpp
 void ocpnios_LongPressMenuOpened();                    // pinch_zoom.cpp
+bool ocpnios_TakeMenuPressAt(QPoint* at);              // pinch_zoom.cpp
+bool ocpnios_InstrumentMenuShortcut(QMenu* menu);     // dashboard_prefs_ios.cpp
 
 // Secondary click: right mouse button on a Mac or a mouse on the iPad, two-finger click
 // on a trackpad. iOS delivers it as a touch only with the button mask asked for; Qt does
@@ -115,6 +117,8 @@ void ocpnios_LongPressMenuOpened();                    // pinch_zoom.cpp
 }
 @end
 
+void ocpnios_NoteTap();  // window_fit.cpp: the times in the log start at this choice
+
 namespace {
 
 struct Session {
@@ -177,6 +181,16 @@ QPointer<QWidget> DropTextFocus() {
   return was;
 }
 
+// The keyboard away when no field that takes text has the focus.
+void NoStrayKeyboard() {
+  const QWidget* f = QApplication::focusWidget();
+  if (f && f->testAttribute(Qt::WA_InputMethodEnabled)) return;
+  for (UIScene* sc in UIApplication.sharedApplication.connectedScenes)
+    if ([sc isKindOfClass:[UIWindowScene class]])
+      for (UIWindow* w in ((UIWindowScene*)sc).windows) [w endEditing:YES];
+  if (QInputMethod* im = QGuiApplication::inputMethod()) im->hide();
+}
+
 UIImage* SymbolImage(const QString& name) {
   if (name.isEmpty()) return nil;
   return [UIImage systemImageNamed:name.toNSString()];
@@ -185,8 +199,20 @@ UIImage* SymbolImage(const QString& name) {
 // An item's own picture (mark icons in a choice list), at the size of a menu image.
 UIImage* IconImage(const QIcon& icon) {
   const CGFloat scale = UIScreen.mainScreen.scale;
-  const QImage img = icon.pixmap(QSize(24, 24), scale).toImage();
+  QImage img = icon.pixmap(QSize(24, 24), scale).toImage();
   if (img.isNull()) return nil;
+  // Dusk and night: in red like the lines; the red filter (night_filter.cpp) does not reach
+  // an iOS menu.
+  if (ocpnios_UiNight()) {
+    img = img.convertToFormat(QImage::Format_ARGB32);
+    for (int y = 0; y < img.height(); y++) {
+      QRgb* line = reinterpret_cast<QRgb*>(img.scanLine(y));
+      for (int x = 0; x < img.width(); x++) {
+        const int g = qGray(line[x]);
+        line[x] = qRgba(g * 85 / 100, g * 35 / 100, g * 35 / 100, qAlpha(line[x]));
+      }
+    }
+  }
   CGImageRef cg = img.toCGImage();
   if (!cg) return nil;
   UIImage* ui = [UIImage imageWithCGImage:cg scale:scale orientation:UIImageOrientationUp];
@@ -224,6 +250,11 @@ NSArray<UIMenuElement*>* Elements(QMenu* m, std::shared_ptr<Session> s) {
     } else if (!ocpnios_ContextMenuItem(a->text(), &shown, &symbol, &destructive)) {
       continue;
     }
+    // A menu of the iOS layer names its symbols itself (wr_sheet_ios.cpp).
+    if (const QString own = a->property("ocpnios_symbol").toString(); !own.isEmpty()) {
+      symbol = own;
+      destructive = own == "trash";
+    }
     if (QMenu* sub = a->menu()) {
       NSArray<UIMenuElement*>* kids = Elements(sub, s);
       if (kids.count == 0) continue;
@@ -244,10 +275,16 @@ NSArray<UIMenuElement*>* Elements(QMenu* m, std::shared_ptr<Session> s) {
                                    identifier:nil
                                       handler:^(__kindof UIAction*) {
                                         ss->chosen = true;
+                                        ocpnios_NoteTap();
                                         // Via Qt, after UIKit is done with the tap: the
                                         // choice is stored (wxQt patch) and runs once exec()
                                         // has returned.
                                         QTimer::singleShot(0, qApp, [pa, ss, startsRoute]() {
+                                          // Only while exec() still waits: once the menu
+                                          // is closed, wxQt keeps the QMenu and its actions
+                                          // but the wxMenu and its handler may be gone
+                                          // (OCI-97).
+                                          if (!ss->menu || !ss->menu->isVisible()) return;
                                           if (pa && pa->isEnabled()) pa->trigger();
                                           if (ss->menu) ss->menu->close();
                                           // After exec() has returned and OpenCPN
@@ -258,6 +295,18 @@ NSArray<UIMenuElement*>* Elements(QMenu* m, std::shared_ptr<Session> s) {
                                           }
                                         });
                                       }];
+    // Own tests only: OCPNIOS_TEST_MENU_ROUTE=1 chooses "Route from Here" as a tap would.
+    if (startsRoute && getenv("OCPNIOS_TEST_MENU_ROUTE") && a->isEnabled())
+      QTimer::singleShot(800, qApp, [pa, ss]() {
+        if (!ss->menu || !ss->menu->isVisible()) return;
+        ss->chosen = true;
+        if (@available(iOS 17.4, *))
+          if (s_openButton) [s_openButton.contextMenuInteraction dismissMenu];
+        if (pa) pa->trigger();
+        if (ss->menu) ss->menu->close();
+        const QPoint at = ss->at;
+        QTimer::singleShot(150, qApp, [at]() { TapAt(at); });
+      });
     if (!a->isEnabled()) act.attributes |= UIMenuElementAttributesDisabled;
     // Dusk and night: every line red, as the rest of the interface (design review 28 Nov
     // 2026). A UIMenu line takes no text colour; the destructive style is the only red.
@@ -277,6 +326,11 @@ NSArray<UIMenuElement*>* Elements(QMenu* m, std::shared_ptr<Session> s) {
 }
 
 void PresentFor(QMenu* menu) {
+  // A Dashboard or Tactics panel: its preferences at once (B-20), not the menu.
+  if (ocpnios_InstrumentMenuShortcut(menu)) {
+    ocpnios_LongPressMenuOpened();  // the haptic tap of a long press
+    return;
+  }
   auto s = std::make_shared<Session>();
   s->menu = menu;
   // Where the menu was asked for (finger, pointer), in Qt's global points; kept when
@@ -325,6 +379,12 @@ void PresentFor(QMenu* menu) {
     };
     [host addSubview:b];
     s_openButton = b;
+    // Nothing in the window asks for text (DropTextFocus), yet the waiting QMenu becoming the
+    // active window made Qt's view the first responder and iOS brought the keyboard with it
+    // (Weather Routing's menu, OCI-91). Without one before the menu comes, there is none.
+    [host.window endEditing:YES];
+    for (UIWindow* w in host.window.windowScene.windows) [w endEditing:YES];
+    if (QInputMethod* im = QGuiApplication::inputMethod()) im->hide();
     [b performPrimaryAction];
     ocpnios_LongPressMenuOpened();  // a haptic tap, if a long press asked for this menu
     return;
@@ -332,6 +392,26 @@ void PresentFor(QMenu* menu) {
   // Older iOS: the action sheet of the toolbar's "More" (action_sheet.mm).
   QTimer::singleShot(0, menu, [s]() { if (s->menu) s->menu->close(); });
 }
+
+}  // namespace
+
+// Own tests only (wr_progress_ios.cpp, "choose:"): chooses a line of the open menu by its
+// text, as a tap on it.
+bool ocpnios_TestChooseMenu(const QString& text) {
+  QPointer<QMenu> menu = s_waiting;
+  if (!menu) return false;
+  for (QAction* a : menu->actions()) {
+    if (a->text().trimmed() != text.trimmed() || !a->isEnabled()) continue;
+    if (@available(iOS 17.4, *))
+      if (s_openButton) [s_openButton.contextMenuInteraction dismissMenu];
+    a->trigger();
+    if (menu) menu->close();
+    return true;
+  }
+  return false;
+}
+
+namespace {
 
 class MenuFilter : public QObject {
  public:
@@ -344,9 +424,11 @@ class MenuFilter : public QObject {
             !m->property("ocpnios_ios_menu").toBool()) {
           m->setProperty("ocpnios_ios_menu", true);
           // Out of sight before it is drawn: the desktop menu flashed for a moment
-          // before the iOS menu opened (Xander, 27 Nov 2026). Its place is the place
-          // that was asked for.
-          m->setProperty("ocpnios_menu_at", m->pos());
+          // before the iOS menu opened (Xander, 27 Nov 2026). Its place is where the
+          // finger or pointer asked for it; Qt's place may be moved to fit (OCI-101).
+          QPoint at = m->pos();
+          ocpnios_TakeMenuPressAt(&at);
+          m->setProperty("ocpnios_menu_at", at);
           m->setWindowOpacity(0.0);
           m->move(-20000, -20000);
           QPointer<QMenu> pm(m);
@@ -359,13 +441,27 @@ class MenuFilter : public QObject {
     } else if (ev->type() == QEvent::Hide) {
       if (auto* m = qobject_cast<QMenu*>(obj)) {
         m->setProperty("ocpnios_ios_menu", false);
-        if (s_waiting == m) s_waiting = nullptr;
+        if (s_waiting == m) {
+          s_waiting = nullptr;
+          // Qt closes its menus when the app is not active for a moment (a question of iOS,
+          // a look at another app). The iOS menu stayed on the screen and a choice in it did
+          // nothing (OCI-166): it goes as well. Refusing to close makes Qt try for ever.
+          if (QGuiApplication::applicationState() != Qt::ApplicationActive && s_openButton)
+            if (@available(iOS 17.4, *)) [s_openButton.contextMenuInteraction dismissMenu];
+        }
       }
     } else if ((ev->type() == QEvent::MouseButtonPress || ev->type() == QEvent::TouchBegin) &&
                s_waiting) {
+      // Now, before Qt handles the press: a press beside an open QMenu closes it and is
+      // posted again, but not its release. UIKit hands over a tap that closed its menu in one
+      // go, so the button under it saw only a press and its long press fired ("Customise
+      // Toolbar" for every short tap on Settings, OCI-155).
       QPointer<QMenu> m = s_waiting;
       s_waiting = nullptr;
-      QTimer::singleShot(0, qApp, [m]() { if (m) m->close(); });
+      if (m) m->close();
+      // Qt's view became the first responder again and an iPad brought the keyboard, with
+      // nothing that takes text.
+      for (int ms : {0, 300, 1000, 1800}) QTimer::singleShot(ms, qApp, []() { NoStrayKeyboard(); });
     }
     return false;
   }

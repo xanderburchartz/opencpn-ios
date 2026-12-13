@@ -4,20 +4,27 @@
 // once the result or the message is on screen. Without the variable nothing here runs; the
 // actions also need OCPNIOS_TEST_CONFIG=1 (the filled config), as they change routes,
 // connections and plugins.
-//   catalogus-openen          Download Charts, "Testwater binnen": its charts
+//   catalogus-openen          Download Charts, "Testwater binnen" (or OCPNIOS_TEST_CATALOGUE):
+//                             its charts
 //   catalogus-niet-bijgewerkt Download Charts, "Testwater kust" (not fetched yet): the app
 //                             fetches it as it opens; its charts or the message
 //   catalogus-bijwerken       "Testwater kust", then "Update Catalog": result or message
 //   catalogus-oud-bijwerken   "Testwater oude installatie" (old container, 404): the message
 //   catalogus-toevoegen       "Add new catalogue": the form
+//   catalogus-map             the same form, page "Custom", "Select a different directory":
+//                             the system's folder picker (OCI-123); logs when it was asked
 //   kaart-downloaden          "Testwater binnen", the first chart not up to date: after the
 //                             download, the result or the message
 //   kaart-downloaden-gereed   the same in the catalogue OCPNIOS_TEST_CATALOGUE (default
 //                             "Testwater binnen"), then Done: the chart once the chart
 //                             database update is over (logs "Done after download")
+//   knopuitleg                the tooltip of the first toolbar button, as when a pointer stays on it (OCI-98)
+//   enc-voorbereiden          prepares all ENC charts, as after a chart database update; logs when done
 //   route-aanmaken            New route, two points tapped: the chart while making it
 //   route-aangemaakt          the same, finished: the Route Manager with the new route
 //   route-actief              the same, finished and activated: the chart with the route box
+//   route-deactiveren         route-actief, then after 8 s Deactivate as in the route box's sheet:
+//                             the chart without the route and its line (OCI-122)
 //   route-afronden-in-vraag   the same, unfinished; a tap on its first point asks "Use nearby
 //                             waypoint?", and while it is open the route is finished (as the
 //                             chart menu's End Route can do, opened by the long press that
@@ -37,6 +44,26 @@
 //   ais-doelinfo              the AIS target list, the first target, Target info
 //   polar-laden               Polar, Load: the file in OCPNIOS_TEST_POLAR (Documents/polar.csv)
 //   tactics-polar-laden       Tactics settings, Performance Parameters, Load: the same file
+//   tactics-snel              the quick screen of the Tactics panel, left open
+//   tactics-rij, tactics-kolom Tactics' settings (its quick screen with one panel), Layout Row or
+//                             Column, Done: the panel as it is drawn then (OCI-117)
+//   plugin-voorkeuren         the preferences of the plugin with the name in OCPNIOS_TEST_PLUGIN
+//   plugins-ronde             Settings > Plugins: every plugin that is off is switched on, then
+//                             what it opened (new windows) and whether it has a toolbar button
+//                             are logged, and it is switched off again (OCI-127)
+//   plugin-aan-sluiten        Settings > Plugins: OCPNIOS_TEST_PLUGIN switched on, Settings closed
+//                             with Done: the chart then, new windows and toolbar logged (OCI-127)
+//                             (OCPNIOS_TEST_PLUGIN_OFF=1: switched off)
+//   panelen-tactics-dashboard Tactics' panel, then the Dashboard's, with their toolbar buttons:
+//                             the chart with both, their windows logged (OCI-83). With
+//                             OCPNIOS_TEST_MAAN=1 then the toolbar's colour scheme button;
+//                             with OCPNIOS_TEST_PREFS=1 the Dashboard's preferences, Cancel
+//                             (=ok: OK, which applies them). OCPNIOS_TEST_PANEL_PRESS=1: a
+//                             long press on the Dashboard's panel, the window it opens logged.
+//   instellingen-meten        Settings opened from the toolbar and closed, five times (Done three
+//                             times, then Cancel twice): per time the milliseconds of the tap itself,
+//                             until Settings is painted, of Done/Cancel itself and until the chart is
+//                             painted again (OCI-124)
 //   grib-openen, grib-kapot   the GRIB panel, Documents/GRIB/noordzee_gfs.grb2 or kapot.grb2
 //   grib-ophalen              the same file, then "Get forecast..."
 //                             (the panel names a broken file in its title; no message)
@@ -52,6 +79,8 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <CoreFoundation/CoreFoundation.h>
+
 #include <functional>
 #include <memory>
 #include <set>
@@ -59,16 +88,23 @@
 #include <vector>
 
 #include <QAbstractButton>
+#include <QElapsedTimer>
+#include <QEvent>
 #include <QApplication>
+#include <QDir>
+#include <QFile>
+#include <QEventLoop>
 #include <QLabel>
 #include <QPointer>
 #include <QPushButton>
+#include <QHelpEvent>
 #include <QTimer>
 #include <QWidget>
 
 #include <wx/button.h>
 #include <wx/checkbox.h>
 #include <wx/listctrl.h>
+#include <wx/notebook.h>
 #include <wx/radiobut.h>
 #include <wx/stdpaths.h>
 #include <wx/textctrl.h>
@@ -80,15 +116,19 @@
 #include "chartdb.h"
 #include "options.h"
 #include "chcanv.h"
+#include "send_to_gps_dlg.h"  // naar-gps
+#include "gl_chart_canvas.h"  // glChartCanvas (instellingen-meten)
 #include "connection_edit.h"
 #include "model/idents.h"  // ID_ROUTE, ID_ROUTEMANAGER
 #include "model/plugin_loader.h"  // PluginLoader
 #include "model/route.h"
 #include "model/route_point.h"
 #include "model/routeman.h"  // g_pRouteMan, pRouteList
+#include "model/select.h"
 #include "ocpn_frame.h"
 #include "ocpn_platform.h"  // g_Platform
 #include "pluginmanager.h"  // g_pi_manager
+#include "toolbar_ios.h"   // ocpnios_ToolbarPlugins (plugins-ronde)
 
 bool ocpnios_TestToolbar(const wxString& what);              // toolbar_ios.cpp
 bool ocpnios_TestOpenCatalogue(const wxString& name);         // chartdldr_ios.cpp
@@ -96,6 +136,12 @@ bool ocpnios_TestChartsShown();                               // chartdldr_ios.c
 bool ocpnios_TestDownloading();                               // chartdldr_ios.cpp
 bool ocpnios_TestPress(bool add);                             // chartdldr_ios.cpp
 bool ocpnios_TestDownloadFirst();                             // chartdldr_ios.cpp
+void ocpnios_TestRouteBoxDeactivate();                        // status_panel.cpp
+bool ocpnios_TestQuickLayout(int style);                      // dashboard_prefs_ios.cpp
+void ocpnios_TestLongPress(QWidget* target, const QPointF& global);  // pinch_zoom.cpp
+
+void ocpnios_NoteTap();  // window_fit.cpp
+void ocpnios_TestRouteFigures(const char* when);  // status_panel.cpp
 
 namespace {
 
@@ -142,6 +188,15 @@ T* FindOpen() {
   return nullptr;
 }
 
+// After `ms`, from a timer of the system's run loop, as a tap comes in: code that runs inside a
+// Qt timer or a posted event keeps the other Qt timers waiting in a nested loop (wxYield).
+void Later(int ms, std::function<void()> f) {
+  CFRunLoopTimerRef t = CFRunLoopTimerCreateWithHandler(
+      nullptr, CFAbsoluteTimeGetCurrent() + ms / 1000.0, 0, 0, 0, ^(CFRunLoopTimerRef) { f(); });
+  CFRunLoopAddTimer(CFRunLoopGetMain(), t, kCFRunLoopCommonModes);
+  CFRelease(t);
+}
+
 void Press(wxButton* b) {
   if (!b) return;
   wxCommandEvent ev(wxEVT_BUTTON, b->GetId());
@@ -167,6 +222,7 @@ wxButton* ButtonLabelled(const wxString& label, const wxString& domain = wxEmpty
 }
 
 // After f's result is on screen: a second for it to settle, then the log.
+
 void Settle(Done log, bool ok) {
   QTimer::singleShot(1000, qApp, [log, ok]() { log(ok); });
 }
@@ -192,6 +248,12 @@ void TapChart(ChartCanvas* cc, const wxPoint& at) {
   wxMouseEvent up(wxEVT_LEFT_UP);
   up.SetPosition(at);
   up.SetEventObject(cc);
+  // Qt moves the pointer to a touch before the press. The chart bar takes the first event
+  // outside it (Piano::MouseEvent, "leaving"): without the move that was the press.
+  wxMouseEvent move(wxEVT_MOTION);
+  move.SetPosition(at);
+  move.SetEventObject(cc);
+  cc->GetEventHandler()->ProcessEvent(move);
   cc->GetEventHandler()->ProcessEvent(down);
   cc->GetEventHandler()->ProcessEvent(up);
 }
@@ -395,6 +457,100 @@ void PolarLoad(const wxString& title, const wxString& label, Done log) {
         });
       });
 }
+
+// The time since `clock` when `w` is next painted (OCI-124), once; -1 after 5 s without.
+class FirstPaint : public QObject {
+ public:
+  FirstPaint(QWidget* w, std::shared_ptr<QElapsedTimer> clock, std::function<void(qint64)> then)
+      : QObject(w), clock_(clock), then_(then) {
+    w->installEventFilter(this);
+    QTimer::singleShot(5000, this, [this]() { Report(-1); });
+  }
+  bool eventFilter(QObject*, QEvent* e) override {
+    if (e->type() == QEvent::Paint || e->type() == QEvent::UpdateRequest) Report(clock_->elapsed());
+    return false;
+  }
+
+ private:
+  void Report(qint64 ms) {
+    if (done_) return;
+    done_ = true;
+    auto then = then_;
+    deleteLater();
+    then(ms);
+  }
+  std::shared_ptr<QElapsedTimer> clock_;
+  std::function<void(qint64)> then_;
+  bool done_ = false;
+};
+
+// The time since `clock` when Settings is shown, checked at every free moment; -1 after 10 s.
+void WhenShown(std::shared_ptr<QElapsedTimer> clock, int tries, std::function<void(qint64)> then) {
+  if (g_options && g_options->IsShown()) return then(clock->elapsed());
+  if (clock->elapsed() > 10000) return then(-1);
+  QTimer::singleShot(0, qApp, [clock, tries, then]() { WhenShown(clock, tries + 1, then); });
+}
+
+// One opening and closing of Settings for instellingen-meten, then the next (n left).
+void MeasureSettings(int i, int n, Done log) {
+  if (i >= n) return log(true);
+  QTimer::singleShot(2500, qApp, [i, n, log]() {
+    auto clock = std::make_shared<QElapsedTimer>();
+    clock->start();
+    // The toolbar posts the tap as an event (toolbar_ios.cpp Activate): the time until
+    // Settings is shown is the work of opening it.
+    ocpnios_NoteTap();
+    ocpnios_TestToolbar(wxString::Format("id:%d", ID_SETTINGS));
+    WhenShown(clock, 0, [i, n, log, clock](qint64 tapMs) {
+    QWidget* sw = g_options ? static_cast<QWidget*>(g_options->GetHandle()) : nullptr;
+    if (tapMs < 0 || !sw) {
+      wxLogMessage("ocpnios test: instellingen-meten %d: Settings did not open", i + 1);
+      return log(false);
+    }
+    new FirstPaint(sw, clock, [i, n, log, tapMs](qint64 paintMs) {
+      QTimer::singleShot(1500, qApp, [i, n, log, tapMs, paintMs]() {
+        // Cancel when the header has one (it is "Back" on a section page), otherwise Done.
+        const bool cancel = i >= 3 && ButtonLabelled("Cancel") != nullptr;
+        wxButton* b = cancel ? ButtonLabelled("Cancel") : ButtonLabelled("Done", "opencpn");
+        if (!b) {
+          wxLogMessage("ocpnios test: instellingen-meten %d: no %s button", i + 1,
+                       cancel ? "Cancel" : "Done");
+          return log(false);
+        }
+        ChartCanvas* cc = gFrame ? gFrame->GetPrimaryCanvas() : nullptr;
+        // The chart is drawn by its GL canvas when there is one.
+        wxWindow* chart = cc && cc->GetglCanvas() ? static_cast<wxWindow*>(cc->GetglCanvas())
+                                                  : static_cast<wxWindow*>(cc);
+        QWidget* cw = chart ? static_cast<QWidget*>(chart->GetHandle()) : nullptr;
+        auto clock2 = std::make_shared<QElapsedTimer>();
+        clock2->start();
+        ocpnios_NoteTap();
+        Press(b);
+        // Done lets the sheet go down first and does its work after that.
+        while (g_options && g_options->IsShown() && clock2->elapsed() < 10000)
+          QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+        const qint64 closeMs = clock2->elapsed();
+        auto report = [i, n, log, tapMs, paintMs, closeMs, cancel](qint64 freeMs, qint64 chartMs) {
+          wxLogMessage(
+              "ocpnios test: instellingen-meten %d open tap %lld ms, painted %lld ms; %s %lld ms, "
+              "free %lld ms, chart painted %lld ms",
+              i + 1, (long long)tapMs, (long long)paintMs, cancel ? "Cancel" : "Done",
+              (long long)closeMs, (long long)freeMs, (long long)chartMs);
+          MeasureSettings(i + 1, n, log);
+        };
+        auto freeMs = std::make_shared<qint64>(-1);
+        QTimer::singleShot(0, qApp, [clock2, freeMs]() { *freeMs = clock2->elapsed(); });
+        if (!cw) return report(*freeMs, -1);
+        new FirstPaint(cw, clock2, [report, freeMs](qint64 chartMs) {
+          // The free moment comes before the paint; wait for it when the paint came first.
+          QTimer::singleShot(0, qApp, [report, freeMs, chartMs]() { report(*freeMs, chartMs); });
+        });
+      });
+    });
+    });
+  });
+}
+
 }  // namespace
 
 // From test_screen_ios.cpp: true when `name` is an action of this file. log(ok) logs
@@ -409,7 +565,9 @@ bool ocpnios_TestAction(const wxString& name, Done log, OpenSettingsFn openSetti
     return true;
   }
   if (name == "catalogus-openen") {
-    Catalogue("Testwater binnen", openSettings, [log](bool ok) { Settle(log, ok); });
+    const char* c = std::getenv("OCPNIOS_TEST_CATALOGUE");
+    Catalogue(c ? wxString::FromUTF8(c) : wxString("Testwater binnen"), openSettings,
+              [log](bool ok) { Settle(log, ok); });
   } else if (name == "catalogus-niet-bijgewerkt") {
     Catalogue("Testwater kust", openSettings, [log](bool ok) { Settle(log, ok); });
   } else if (name == "catalogus-bijwerken") {
@@ -434,6 +592,42 @@ bool ocpnios_TestAction(const wxString& name, Done log, OpenSettingsFn openSetti
       Retry(20, []() { return ocpnios_TestPress(true); }, [log](bool ok) {
         if (!ok) return log(false);
         Retry(20, []() { return ModalUp() != nullptr; }, [log](bool ok2) { Settle(log, ok2); });
+      });
+    });
+  } else if (name == "catalogus-map") {
+    openSettings("kaarten-getij/downloaden", [log]() {
+      Retry(20, []() { return ocpnios_TestPress(true); }, [log](bool ok) {
+        if (!ok) return log(false);
+        Retry(20, []() { return ModalUp() != nullptr; }, [log](bool ok2) {
+          if (!ok2) return log(false);
+          // The form's notebook to "Custom", then its folder button, posted so the
+          // picker's own wait does not hold up this test.
+          wxDialog* dlg = nullptr;
+          for (wxWindow* w : wxTopLevelWindows)
+            if (auto* d = dynamic_cast<wxDialog*>(w); d && d->IsShown() && d->IsModal()) dlg = d;
+          wxNotebook* nb = nullptr;
+          wxButton* dirButton = nullptr;
+          const wxString want = wxGetTranslation("Select a different directory");
+          std::function<void(wxWindow*)> walk = [&](wxWindow* w) {
+            for (wxWindow* c : w->GetChildren()) {
+              if (auto* n = dynamic_cast<wxNotebook*>(c); n && !nb) nb = n;
+              if (auto* b = dynamic_cast<wxButton*>(c); b && b->GetLabel() == want) dirButton = b;
+              walk(c);
+            }
+          };
+          if (dlg) walk(dlg);
+          wxLogMessage("ocpnios test: catalogus-map dialog %d notebook %d button %d", dlg != nullptr,
+                       nb != nullptr, dirButton != nullptr);
+          if (!nb || !dirButton) return log(false);
+          nb->SetSelection(1);
+          QTimer::singleShot(1000, qApp, [dirButton, log]() {
+            wxCommandEvent ev(wxEVT_BUTTON, dirButton->GetId());
+            ev.SetEventObject(dirButton);
+            wxPostEvent(dirButton, ev);
+            wxLogMessage("ocpnios test: catalogus-map folder button pressed");
+            Settle(log, true);
+          });
+        });
       });
     });
   } else if (name == "kaart-downloaden") {
@@ -467,6 +661,36 @@ bool ocpnios_TestAction(const wxString& name, Done log, OpenSettingsFn openSetti
         });
       });
     });
+  } else if (name == "knopuitleg") {
+    QWidget* b = nullptr;
+    for (QWidget* t : QApplication::topLevelWidgets())
+      for (QWidget* w : t->findChildren<QWidget*>())
+        if (!b && w->isVisible() && !w->toolTip().isEmpty() && w->width() < 80) b = w;
+    if (!b) return log(false), true;
+    const QPoint at = b->rect().center();
+    QHelpEvent ev(QEvent::ToolTip, at, b->mapToGlobal(at));
+    QApplication::sendEvent(b, &ev);
+    QTimer::singleShot(700, qApp, [log, want = b->toolTip()] {
+      bool ok = false;
+      for (QWidget* t : QApplication::topLevelWidgets())
+        if (auto* l = qobject_cast<QLabel*>(t); l && l->isVisible() && t->inherits("QTipLabel")) {
+          ok = true;
+          const QPalette p = l->palette();
+          wxLogMessage("ocpnios test: tooltip '%s' want '%s' %dx%d hint %dx%d text %s window %s opacity %.2f font %d sheet '%s' at %d,%d",
+                       l->text().toUtf8().constData(), want.toUtf8().constData(), l->width(), l->height(),
+                       l->sizeHint().width(), l->sizeHint().height(),
+                       p.color(QPalette::ToolTipText).name(QColor::HexArgb).toUtf8().constData(),
+                       p.color(QPalette::ToolTipBase).name(QColor::HexArgb).toUtf8().constData(),
+                       l->windowOpacity(), l->font().pixelSize(), l->styleSheet().toUtf8().constData(), l->x(), l->y());
+        }
+      log(ok);
+    });
+  } else if (name == "enc-voorbereiden") {
+    extern void ParseAllENC(wxWindow * parent);
+    QTimer::singleShot(3000, qApp, [log] {
+      ParseAllENC(gFrame);
+      log(true);
+    });
   } else if (name == "route-aanmaken") {
     MakeRoute([log](bool ok) { Settle(log, ok); });
   } else if (name == "route-aangemaakt") {
@@ -482,9 +706,127 @@ bool ocpnios_TestAction(const wxString& name, Done log, OpenSettingsFn openSetti
     MakeRoute([log](bool ok) {
       ChartCanvas* cc = gFrame ? gFrame->GetPrimaryCanvas() : nullptr;
       if (!ok || !cc || !g_pRouteMan || !pRouteList || pRouteList->empty()) return log(false);
-      cc->FinishRoute();
-      Route* r = pRouteList->back();
+      cc->FinishRoute();  // deletes a route of one point
+      Route* r = pRouteList->empty() ? nullptr : pRouteList->back();
       Settle(log, r && g_pRouteMan->ActivateRoute(r));
+    });
+  } else if (name == "route-volgen") {
+    // A route through the points of OCPNIOS_TEST_ROUTE="lat,lon;lat,lon;..." activated, in
+    // memory only; the figures of the boxes in the log every 5 s (OCI-126). The script ends
+    // it with Documents/ocpnios_test_deactivate: Deactivate as the route box does.
+    const char* e = std::getenv("OCPNIOS_TEST_ROUTE");
+    if (!e || !pRouteList || !g_pRouteMan) {
+      log(false);
+      return true;
+    }
+    RemoveTestRoutes();
+    auto* r = new Route();
+    r->m_RouteNameString = kTestRoute;
+    int n = 0;
+    for (const wxString& pt : wxSplit(wxString::FromUTF8(e), ';', '\0')) {
+      const wxArrayString ll = wxSplit(pt, ',', '\0');
+      double lat, lon;
+      if (ll.size() != 2 || !ll[0].ToCDouble(&lat) || !ll[1].ToCDouble(&lon)) continue;
+      r->AddPoint(new RoutePoint(lat, lon, "diamond", wxString::Format("P%d", ++n)));
+    }
+    if (std::getenv("OCPNIOS_TEST_TEMPROUTE")) r->m_bDeleteOnArrival = true;
+    pRouteList->push_back(r);
+    if (pSelect) {  // a long press finds it, as any route
+      pSelect->AddAllSelectableRoutePoints(r);
+      pSelect->AddAllSelectableRouteSegments(r);
+    }
+    const bool ok = n > 1 && g_pRouteMan->ActivateRoute(r);
+    const QString off = QDir::homePath() + "/Documents/ocpnios_test_deactivate";
+    QFile::remove(off);
+    auto* t = new QTimer(qApp);
+    QObject::connect(t, &QTimer::timeout, qApp, [off]() {
+      if (QFile::exists(off) && QFile::remove(off)) ocpnios_TestRouteBoxDeactivate();
+      ocpnios_TestRouteFigures("now");
+    });
+    t->start(5000);
+    Settle(log, ok);
+  } else if (name == "naar-gps") {
+    // Send to GPS (OCI-102): a route of three points (OCPNIOS_TEST_WPT=1: a waypoint) to
+    // OCPNIOS_TEST_SENDTO="TCP:127.0.0.1:17611"; Send tapped at once, OCPNIOS_TEST_TWICE=1:
+    // again after 0.3 s, OCPNIOS_TEST_CANCEL=<ms>: Cancel after that. In the log when which
+    // window is up and the longest time without reaction.
+    const char* to = std::getenv("OCPNIOS_TEST_SENDTO");
+    if (!to) {
+      log(false);
+      return true;
+    }
+    g_uploadConnection = wxString::FromUTF8(to);
+    auto* r = new Route();
+    r->m_RouteNameString = kTestRoute;
+    for (int i = 0; i < 3; i++)
+      r->AddPoint(new RoutePoint(52.3 + i * 0.01, 5.0 + i * 0.02, "diamond", wxString::Format("G%d", i + 1)));
+    auto clock = std::make_shared<QElapsedTimer>();
+    auto last = std::make_shared<qint64>(0), worst = std::make_shared<qint64>(0);
+    auto up = std::make_shared<QString>();
+    auto* beat = new QTimer(qApp);
+    QObject::connect(beat, &QTimer::timeout, qApp, [clock, last, worst, up]() {
+      if (!clock->isValid()) return;
+      const qint64 now = clock->elapsed();
+      *worst = std::max(*worst, now - *last);
+      *last = now;
+      QWidget* m = ModalUp();
+      const QString t = m ? m->windowTitle() + "/" + QString::fromLatin1(m->metaObject()->className()) : "none";
+      if (t == *up) return;
+      *up = t;
+      wxLogMessage("ocpnios test: naar-gps %lld ms: window '%s', longest block %lld ms", (long long)now,
+                   t.toUtf8().constData(), (long long)*worst);
+      *worst = 0;
+      for (QLabel* l : m ? m->findChildren<QLabel*>() : QList<QLabel*>())
+        if (l->isVisible()) wxLogMessage("ocpnios test: naar-gps text '%s'", l->text().toUtf8().constData());
+      if (wxLog* g = wxLog::GetActiveTarget()) g->Flush();
+    });
+    beat->start(10);
+    auto press = [](const char* label) {
+      // Cancel is in the sheet's header; the dialog's own button is hidden.
+      QWidget* m = ModalUp();
+      auto* q = m && QString(label) == "Cancel" ? m->findChild<QPushButton*>("ocpnios_sheet_cancel") : nullptr;
+      wxButton* b = ButtonLabelled(label, "opencpn");
+      if (q) q->click();
+      else if (b) Press(b);
+      wxLogMessage("ocpnios test: naar-gps pressed %s (%s)", label, q || b ? "found" : "not found");
+    };
+    Later(1500, [clock, press]() {
+      clock->start();
+      press("Send");
+      wxLogMessage("ocpnios test: naar-gps Send returned after %lld ms", (long long)clock->elapsed());
+    });
+    if (std::getenv("OCPNIOS_TEST_TWICE")) Later(1800, [press]() { press("Send"); });
+    if (const char* c = std::getenv("OCPNIOS_TEST_CANCEL"))
+      Later(1500 + atoi(c), [press]() { press("Cancel"); });
+    Later(50, [r, clock]() {
+      SendToGpsDlg dlg;
+      if (std::getenv("OCPNIOS_TEST_WPT")) dlg.SetWaypoint(r->GetPoint(1));
+      else dlg.SetRoute(r);
+      dlg.Create(nullptr, -1, _("Send to GPS") + "...", "");
+      dlg.ShowModal();
+      wxLogMessage("ocpnios test: naar-gps dialog closed, %lld ms", (long long)clock->elapsed());
+      if (wxLog* g = wxLog::GetActiveTarget()) g->Flush();
+    });
+    log(true);
+  } else if (name == "route-deactiveren") {
+    // The same, then Deactivate as the route box's sheet does (OCI-122): no line to the
+    // next point stays behind, also with autopilot_route_pi following the route.
+    MakeRoute([log](bool ok) {
+      ChartCanvas* cc = gFrame ? gFrame->GetPrimaryCanvas() : nullptr;
+      if (!ok || !cc || !g_pRouteMan || !pRouteList || pRouteList->empty()) return log(false);
+      cc->FinishRoute();  // deletes a route of one point
+      Route* r = pRouteList->empty() ? nullptr : pRouteList->back();
+      // OCPNIOS_TEST_TEMPROUTE=1: marked temporary, as Navigate To Here does (OCI-122).
+      if (r && std::getenv("OCPNIOS_TEST_TEMPROUTE")) r->m_bDeleteOnArrival = true;
+      if (!r || !g_pRouteMan->ActivateRoute(r)) return log(false);
+      QTimer::singleShot(8000, qApp, [log]() {
+        wxLogMessage("ocpnios test: route-deactiveren routes before %d", (int)pRouteList->size());
+        ocpnios_TestRouteBoxDeactivate();
+        wxLogMessage("ocpnios test: route-deactiveren routes after %d", (int)pRouteList->size());
+        wxLogMessage("ocpnios test: route-deactiveren active route %s",
+                     g_pRouteMan && g_pRouteMan->GetpActiveRoute() ? "still there" : "none");
+        Settle(log, !(g_pRouteMan && g_pRouteMan->GetpActiveRoute()));
+      });
     });
   } else if (name == "lang-zonder-menu") {
     // A long press where no menu opens (the right button down is eaten here, as an overlay
@@ -751,6 +1093,207 @@ bool ocpnios_TestAction(const wxString& name, Done log, OpenSettingsFn openSetti
     if (!tactics) return log(false), true;
     wxTheApp->CallAfter([tactics]() { tactics->ShowPreferencesDialog(GetOCPNCanvasWindow()); });
     PolarLoad("Tactics", wxGetTranslation("Load", "opencpn-tactics_pi"), log);
+  } else if (name == "tactics-snel") {
+    // The quick screen of the Tactics panel, left open (OCI-80).
+    opencpn_plugin* tactics = nullptr;
+    if (const ArrayOfPlugIns* arr = PluginLoader::GetInstance()->GetPlugInArray())
+      for (unsigned k = 0; k < arr->GetCount(); k++)
+        if ((*arr)[k]->m_pplugin && (*arr)[k]->m_common_name.Lower().Contains("tactics"))
+          tactics = (*arr)[k]->m_pplugin;
+    if (!tactics) return log(false), true;
+    wxTheApp->CallAfter([tactics]() { tactics->ShowPreferencesDialog(GetOCPNCanvasWindow()); });
+    // OCPNIOS_TEST_PREFS=1: the preferences' own checkboxes for current, wind barb and polar
+    // tapped, then Done.
+    const bool prefs = std::getenv("OCPNIOS_TEST_PREFS") != nullptr;
+    QTimer::singleShot(4000, qApp, [log, prefs]() {
+      if (!prefs) return log(true);
+      std::set<wxWindow*> done;  // a dialog is also found as the child of its parent
+      std::function<void(wxWindow*)> flip = [&flip, &done](wxWindow* w) {
+        auto* cb = dynamic_cast<wxCheckBox*>(w);
+        if (cb && done.insert(cb).second && cb->GetLabel().Contains("on Chart")) {
+          wxLogMessage("ocpnios test: '%s' was %d", cb->GetLabel(), cb->GetValue() ? 1 : 0);
+          cb->SetValue(!cb->GetValue());
+        }
+        for (wxWindow* c : w->GetChildren()) flip(c);
+      };
+      for (wxWindow* w : wxTopLevelWindows)
+        if (w->IsShown()) flip(w);
+      log(ocpnios_TestQuickLayout(0));
+    });
+  } else if (name == "plugin-voorkeuren") {
+    const char* want = std::getenv("OCPNIOS_TEST_PLUGIN");
+    opencpn_plugin* pi = nullptr;
+    if (const ArrayOfPlugIns* arr = PluginLoader::GetInstance()->GetPlugInArray())
+      for (unsigned k = 0; want && k < arr->GetCount(); k++)
+        if ((*arr)[k]->m_pplugin && (*arr)[k]->m_common_name == want) pi = (*arr)[k]->m_pplugin;
+    if (!pi) return log(false), true;
+    wxTheApp->CallAfter([pi]() { pi->ShowPreferencesDialog(GetOCPNCanvasWindow()); });
+    QTimer::singleShot(3000, qApp, [log]() { log(true); });
+  } else if (name == "tactics-rij" || name == "tactics-kolom") {
+    opencpn_plugin* tactics = nullptr;
+    if (const ArrayOfPlugIns* arr = PluginLoader::GetInstance()->GetPlugInArray())
+      for (unsigned k = 0; k < arr->GetCount(); k++)
+        if ((*arr)[k]->m_pplugin && (*arr)[k]->m_common_name.Lower().Contains("tactics"))
+          tactics = (*arr)[k]->m_pplugin;
+    if (!tactics) return log(false), true;
+    const int style = name == "tactics-rij" ? 1 : 0;
+    // OCPNIOS_TEST_TACTICS_TOOL=1: first the panel shown with its toolbar button.
+    const bool tool = std::getenv("OCPNIOS_TEST_TACTICS_TOOL") != nullptr;
+    if (tool) wxLogMessage("ocpnios test: tactics tool %d", ocpnios_TestToolbar("tactics_pi") ? 1 : 0);
+    QTimer::singleShot(tool ? 5000 : 0, qApp, [tactics]() {
+      wxTheApp->CallAfter([tactics]() { tactics->ShowPreferencesDialog(GetOCPNCanvasWindow()); });
+    });
+    QTimer::singleShot(tool ? 9000 : 4000, qApp, [log, style]() {
+      const bool ok = ocpnios_TestQuickLayout(style);
+      wxLogMessage("ocpnios test: tactics layout %d %s", style, ok ? "done" : "no quick screen");
+      QTimer::singleShot(3000, qApp, [log, ok]() { log(ok); });
+    });
+  } else if (name == "panelen-tactics-dashboard") {
+    // Tactics' panel, then the Dashboard's, with their toolbar buttons; their places logged.
+    wxLogMessage("ocpnios test: tactics tool %d", ocpnios_TestToolbar("tactics_pi") ? 1 : 0);
+    QTimer::singleShot(3000, qApp, []() {
+      wxLogMessage("ocpnios test: dashboard tool %d", ocpnios_TestToolbar("dashboard_pi") ? 1 : 0);
+    });
+    // OCPNIOS_TEST_MAAN=1: then the colour scheme button of the toolbar, as a tap (B-79).
+    const bool maan = std::getenv("OCPNIOS_TEST_MAAN") != nullptr;
+    if (maan)
+      QTimer::singleShot(6000, qApp, []() {
+        wxLogMessage("ocpnios test: scheme tool %d", ocpnios_TestToolbar("id:1564") ? 1 : 0);
+      });
+    // OCPNIOS_TEST_PREFS=1: then the Dashboard's preferences, closed with Cancel (OCI-106).
+    const bool prefs = std::getenv("OCPNIOS_TEST_PREFS") != nullptr;
+    if (prefs) {
+      QTimer::singleShot(6000, qApp, []() {
+        opencpn_plugin* dash = nullptr;
+        if (const ArrayOfPlugIns* arr = PluginLoader::GetInstance()->GetPlugInArray())
+          for (unsigned k = 0; k < arr->GetCount(); k++)
+            if ((*arr)[k]->m_pplugin && (*arr)[k]->m_common_name.Lower() == "dashboard")
+              dash = (*arr)[k]->m_pplugin;
+        wxLogMessage("ocpnios test: dashboard prefs %d", dash ? 1 : 0);
+        if (dash)
+          wxTheApp->CallAfter([dash]() { dash->ShowPreferencesDialog(GetOCPNCanvasWindow()); });
+      });
+      QTimer::singleShot(10000, qApp, []() {
+        // OCPNIOS_TEST_PREFS=ok: its OK button (Done) instead, which applies the settings.
+        const bool ok = std::string(std::getenv("OCPNIOS_TEST_PREFS")) == "ok";
+        QWidget* up = ModalUp();
+        auto* d = up ? dynamic_cast<wxDialog*>(wxWindow::QtRetrieveWindowPointer(up)) : nullptr;
+        auto* b = d ? dynamic_cast<wxButton*>(d->FindWindow(ok ? wxID_OK : wxID_CANCEL)) : nullptr;
+        wxLogMessage("ocpnios test: prefs %s %d %d", ok ? "ok" : "cancel", d ? 1 : 0, b ? 1 : 0);
+        if (b) Press(b);
+        else if (d) d->EndModal(wxID_CANCEL);
+      });
+    }
+    // OCPNIOS_TEST_PANEL_PRESS=1: then a long press in the middle of the Dashboard's panel,
+    // which opens its preferences (B-20); logs the window that is then up (OCI-101).
+    const bool press = std::getenv("OCPNIOS_TEST_PANEL_PRESS") != nullptr;
+    if (press) {
+      QTimer::singleShot(6000, qApp, []() {
+        for (QWidget* top : QApplication::topLevelWidgets())
+          if (top->isVisible() && top->windowTitle() == "Dashboard") {
+            const QPoint g = top->mapToGlobal(top->rect().center());
+            QWidget* w = QApplication::widgetAt(g);
+            wxLogMessage("ocpnios test: panel press %d,%d %d", g.x(), g.y(), w ? 1 : 0);
+            if (w) ocpnios_TestLongPress(w, QPointF(g));
+          }
+      });
+      QTimer::singleShot(9000, qApp, []() {
+        QWidget* m = ModalUp();
+        wxLogMessage("ocpnios test: after panel press '%s'",
+                     m ? m->windowTitle().toUtf8().constData() : "(none)");
+        if (auto* d = dynamic_cast<wxDialog*>(wxWindow::QtRetrieveWindowPointer(m)))
+          d->EndModal(wxID_CANCEL);
+      });
+    }
+    QTimer::singleShot(prefs || press ? 13000 : maan ? 9000 : 6000, qApp, [log]() {
+      for (QWidget* top : QApplication::topLevelWidgets())
+        if (top->isVisible())
+          wxLogMessage("ocpnios test: window '%s' %s %d,%d %dx%d",
+                       top->windowTitle().toUtf8().constData(),
+                       top->metaObject()->className(), top->x(), top->y(), top->width(),
+                       top->height());
+      log(true);
+    });
+  } else if (name == "plugins-ronde") {
+    openSettings("plugins", [log]() {
+      QTimer::singleShot(1500, qApp, [log]() {
+        // The switches of the plugins that are off, by their names.
+        auto names = std::make_shared<std::vector<QString>>();
+        for (QWidget* top : QApplication::topLevelWidgets()) {
+          if (!top->isVisible()) continue;
+          for (QWidget* q : top->findChildren<QWidget*>()) {
+            const QString n = q->property("ocpnios_plugin_switch").toString();
+            auto* cb = dynamic_cast<wxCheckBox*>(wxWindow::QtRetrieveWindowPointer(q));
+            if (!n.isEmpty() && cb && !cb->GetValue() &&
+                std::find(names->begin(), names->end(), n) == names->end())
+              names->push_back(n);
+          }
+        }
+        wxLogMessage("ocpnios test: plugins-ronde %d plugins off", (int)names->size());
+        auto next = std::make_shared<std::function<void(size_t)>>();
+        *next = [names, next, log](size_t i) {
+          if (i >= names->size()) return log(true);
+          const QString n = (*names)[i];
+          const wxString part = wxString::FromUTF8(n.toUtf8().constData());
+          auto before = std::make_shared<std::vector<QWidget*>>();
+          for (QWidget* top : QApplication::topLevelWidgets())
+            if (top->isVisible()) before->push_back(top);
+          const size_t tools0 = ocpnios_ToolbarPlugins().size();
+          TogglePlugin(part, true, [names, next, n, part, before, tools0, i](bool ok) {
+            QTimer::singleShot(3000, qApp, [names, next, n, part, before, tools0, i, ok]() {
+              QStringList opened;
+              for (QWidget* top : QApplication::topLevelWidgets())
+                if (top->isVisible() &&
+                    std::find(before->begin(), before->end(), top) == before->end())
+                  opened << (top->windowTitle().isEmpty() ? QString(top->metaObject()->className())
+                                                          : top->windowTitle());
+              const size_t tools1 = ocpnios_ToolbarPlugins().size();
+              wxLogMessage("ocpnios test: plugins-ronde '%s' on %d, toolbar %d -> %d, opened [%s]",
+                           part, ok ? 1 : 0, (int)tools0, (int)tools1,
+                           wxString::FromUTF8(opened.join(", ").toUtf8().constData()));
+              TogglePlugin(part, false, [next, i](bool) {
+                QTimer::singleShot(1000, qApp, [next, i]() { (*next)(i + 1); });
+              });
+            });
+          });
+        };
+        (*next)(0);
+      });
+    });
+  } else if (name == "plugin-aan-sluiten") {
+    // OCPNIOS_TEST_PLUGIN (part of a plugin's name): switched on in Settings > Plugins, Settings
+    // closed with Done; 4 s later the new windows and the toolbar's plugins are logged (OCI-127).
+    const char* p = std::getenv("OCPNIOS_TEST_PLUGIN");
+    if (!p || !*p) return log(false), true;
+    const wxString part = wxString::FromUTF8(p);
+    auto before = std::make_shared<std::vector<QWidget*>>();
+    for (QWidget* top : QApplication::topLevelWidgets())
+      if (top->isVisible()) before->push_back(top);
+    openSettings("plugins", [log, part, before]() {
+      // OCPNIOS_TEST_PLUGIN_OFF=1: switched off instead.
+      const bool on = !std::getenv("OCPNIOS_TEST_PLUGIN_OFF");
+      TogglePlugin(part, on, [log, part, before](bool ok) {
+        if (!ok) return log(false);
+        Press(ButtonLabelled("Done", "opencpn"));
+        QTimer::singleShot(4000, qApp, [log, part, before]() {
+          QStringList opened;
+          for (QWidget* top : QApplication::topLevelWidgets())
+            if (top->isVisible() &&
+                std::find(before->begin(), before->end(), top) == before->end())
+              opened << (top->windowTitle().isEmpty() ? QString(top->metaObject()->className())
+                                                      : top->windowTitle());
+          QStringList tools;
+          for (const auto& t : ocpnios_ToolbarPlugins())
+            tools << QString::fromUtf8(t.key.utf8_str().data()) + "=" + t.label;
+          wxLogMessage("ocpnios test: plugin-aan-sluiten '%s' opened [%s] toolbar [%s]", part,
+                       wxString::FromUTF8(opened.join(", ").toUtf8().constData()),
+                       wxString::FromUTF8(tools.join(", ").toUtf8().constData()));
+          log(true);
+        });
+      });
+    });
+  } else if (name == "instellingen-meten") {
+    MeasureSettings(0, 5, log);
   } else if (name == "grib-openen") {
     OpenGribFile("noordzee_gfs.grb2", log);
   } else if (name == "grib-ophalen") {

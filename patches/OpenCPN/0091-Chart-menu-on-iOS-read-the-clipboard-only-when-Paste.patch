@@ -1,0 +1,149 @@
+From 98a4c24ef6079bfa68c50dd1316321391c4bb8db Mon Sep 17 00:00:00 2001
+From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 09:43:42 +0100
+Subject: [PATCH] Chart menu: on iOS, read the clipboard only when Paste is
+ chosen
+
+Opening the menu read the clipboard to see which kind of object it held, and
+iOS asks the user for permission to do that when another app copied it. The
+menu now has one line Paste there. Pasting also no longer warns about the
+scale when the new point is visible. Other platforms are not changed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/src/canvas_menu.cpp         | 12 ++++++++++++
+ gui/src/chcanv.cpp              |  9 +++++++++
+ gui/src/kml.cpp                 |  7 +++++++
+ model/include/model/ios_hooks.h |  7 +++++++
+ 4 files changed, 35 insertions(+)
+
+diff --git a/gui/src/canvas_menu.cpp b/gui/src/canvas_menu.cpp
+index f167b24a6..aad0b0a7e 100644
+--- a/gui/src/canvas_menu.cpp
++++ b/gui/src/canvas_menu.cpp
+@@ -92,6 +92,7 @@
+ // iOS: "Drop Mark at Boat" was only in the menu bar, which iOS does not have.
+ // Own id above the group range (ID_DEF_MENU_GROUPBASE grows dynamically).
+ static const int ID_IOS_MENU_DROP_WP_BOAT = 31900;
++static const int ID_IOS_MENU_PASTE = 31901;
+ #endif
+ 
+ enum {
+@@ -541,6 +542,12 @@ void CanvasMenuHandler::CanvasPopupMenu(int x, int y, int seltype) {
+         g_pRouteMan->GetCurrentXTEToActivePoint() > 0.)
+       MenuAppend1(contextMenu, ID_DEF_ZERO_XTE, _("Zero XTE"));
+ 
++#ifdef __OCPN__IOS__
++    // Reading the clipboard makes iOS ask the user for permission, so it is
++    // read only when Paste is chosen.
++    if (ocpnios_ClipboardHasText())
++      MenuAppend1(contextMenu, ID_IOS_MENU_PASTE, _("Paste"));
++#else
+     Kml *kml = new Kml;
+     int pasteBuffer = kml->ParsePasteBuffer();
+     if (pasteBuffer != KML_PASTE_INVALID) {
+@@ -565,6 +572,7 @@ void CanvasMenuHandler::CanvasPopupMenu(int x, int y, int seltype) {
+       }
+     }
+     delete kml;
++#endif
+ 
+     if (!parent->GetVP().b_quilt && parent->m_singleChart &&
+         (parent->m_singleChart->GetChartType() == CHART_TYPE_CM93COMP)) {
+@@ -1234,6 +1242,10 @@ void CanvasMenuHandler::PopupMenuHandler(wxCommandEvent &event) {
+     case ID_IOS_MENU_DROP_WP_BOAT:
+       top_frame::Get()->DropMarker(true);
+       break;
++
++    case ID_IOS_MENU_PASTE:
++      ocpnios_PasteOnChart(parent);
++      break;
+ #endif
+ 
+     case ID_DEF_MENU_DROP_WP: {
+diff --git a/gui/src/chcanv.cpp b/gui/src/chcanv.cpp
+index a1df434de..e2bfda58c 100644
+--- a/gui/src/chcanv.cpp
++++ b/gui/src/chcanv.cpp
+@@ -11178,7 +11178,12 @@ void pupHandler_PasteWaypoint() {
+     pWayPointMan->AddRoutePoint(newPoint);
+     if (pRouteManagerDialog && pRouteManagerDialog->IsShown())
+       pRouteManagerDialog->UpdateWptListCtrl();
++#ifdef __OCPN__IOS__
++    // The warning is for a point that is not visible at this scale.
++    if (!RoutePointGui(*newPoint).IsVisibleSelectable(g_focusCanvas))
++#else
+     if (RoutePointGui(*newPoint).IsVisibleSelectable(g_focusCanvas))
++#endif
+       RoutePointGui(*newPoint).ShowScaleWarningMessage(g_focusCanvas);
+   }
+ 
+@@ -11304,7 +11309,11 @@ void pupHandler_PasteRoute() {
+     top_frame::Get()->InvalidateAllGL();
+     top_frame::Get()->RefreshAllCanvas(false);
+   }
++#ifdef __OCPN__IOS__
++  if (!RoutePointGui(*newPoint).IsVisibleSelectable(g_focusCanvas))
++#else
+   if (RoutePointGui(*newPoint).IsVisibleSelectable(g_focusCanvas))
++#endif
+     RoutePointGui(*newPoint).ShowScaleWarningMessage(g_focusCanvas);
+ }
+ 
+diff --git a/gui/src/kml.cpp b/gui/src/kml.cpp
+index 6432db0d1..83cc4c983 100644
+--- a/gui/src/kml.cpp
++++ b/gui/src/kml.cpp
+@@ -43,6 +43,9 @@
+ #include <wx/log.h>
+ #include <wx/string.h>
+ 
++#ifdef __OCPN__IOS__
++#include "model/ios_hooks.h"
++#endif
+ #include "model/ocpn_types.h"
+ #include "model/own_ship.h"
+ #include "model/route.h"
+@@ -202,6 +205,9 @@ KmlPastebufferType Kml::ParseOnePlacemarkPoint(TiXmlNode* node,
+ }
+ 
+ KmlPastebufferType Kml::ParsePasteBuffer() {
++#ifdef __OCPN__IOS__
++  kmlText = ocpnios_ClipboardText();
++#else
+   if (!wxTheClipboard->IsOpened())
+     if (!wxTheClipboard->Open()) return KML_PASTE_INVALID;
+ 
+@@ -209,6 +215,7 @@ KmlPastebufferType Kml::ParsePasteBuffer() {
+   wxTheClipboard->GetData(data);
+   kmlText = data.GetText();
+   wxTheClipboard->Close();
++#endif
+ 
+   if (kmlText.Find("<kml") == wxNOT_FOUND) return KML_PASTE_INVALID;
+ 
+diff --git a/model/include/model/ios_hooks.h b/model/include/model/ios_hooks.h
+index d62a5d260..4217f95db 100644
+--- a/model/include/model/ios_hooks.h
++++ b/model/include/model/ios_hooks.h
+@@ -68,6 +68,11 @@ void ocpnios_ChartBarInfo(ChartCanvas* cc, int key,
+ void ocpnios_ChartBarKeyText(ocpnDC& dc, const wxRect& key, int y, int family,
+                              int type, int scale, bool active,
+                              bool eclipsed);
++/** Whether there is text on the clipboard, without reading it: iOS asks the user
++ * before an app reads what another app copied. */
++bool ocpnios_ClipboardHasText();
++/** The text on the clipboard, read once for each thing copied. */
++wxString ocpnios_ClipboardText();
+ void ocpnios_ConfigLocaleResetOnce(MyConfig* cfg);
+ void ocpnios_ConfigTextScaleDefault(MyConfig* cfg);
+ wxString ocpnios_DisplayPath(const wxString& path);
+@@ -106,6 +111,8 @@ int ocpnios_ChartBarInsetBottom(wxWindow* canvas);
+ int ocpnios_ChartBarKeyHeight(int height);
+ int ocpnios_OverlayInsetLeft(wxWindow* canvas, int top, int bottom);
+ int ocpnios_OverlayInsetRight(wxWindow* canvas, int top, int bottom);
++/** Paste in the chart's menu: the waypoint, route or track on the clipboard. */
++void ocpnios_PasteOnChart(ChartCanvas* cc);
+ wxColour ocpnios_PluginCardBg();
+ wxColour ocpnios_PluginPageBg();
+ wxString ocpnios_PluginWrap(wxWindow* win, const wxString& text, int width);

@@ -1,0 +1,120 @@
+From f47cbd2cd5665d736b0ad6699e7e6640bd1ec51d Mon Sep 17 00:00:00 2001
+From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 18:28:02 +0100
+Subject: [PATCH] Route menu, Route Manager: on iOS, Deactivate for a route a
+ plugin follows
+
+autopilot_route_pi takes an activated route over, OpenCPN itself then has no
+active route. Both menus offered Activate for it and the route could not be
+ended there. Other platforms are not affected.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/src/canvas_menu.cpp         | 15 +++++++++++++++
+ gui/src/routemanagerdialog.cpp  | 12 ++++++++++++
+ model/include/model/ios_hooks.h |  5 +++++
+ 3 files changed, 32 insertions(+)
+
+diff --git a/gui/src/canvas_menu.cpp b/gui/src/canvas_menu.cpp
+index 89e11cf19..f167b24a6 100644
+--- a/gui/src/canvas_menu.cpp
++++ b/gui/src/canvas_menu.cpp
+@@ -88,6 +88,7 @@
+ 
+ //    Constants for right click menus
+ #ifdef __OCPN__IOS__
++#include "model/ios_hooks.h"
+ // iOS: "Drop Mark at Boat" was only in the menu bar, which iOS does not have.
+ // Own id above the group range (ID_DEF_MENU_GROUPBASE grows dynamically).
+ static const int ID_IOS_MENU_DROP_WP_BOAT = 31900;
+@@ -736,6 +737,10 @@ void CanvasMenuHandler::CanvasPopupMenu(int x, int y, int seltype) {
+             }
+             MenuAppend1(menuRoute, ID_RT_MENU_DEACTIVATE, _("Deactivate"));
+             MenuAppend1(menuRoute, ID_DEF_ZERO_XTE, _("Zero XTE"));
++#ifdef __OCPN__IOS__
++          } else if (ocpnios_RouteIsFollowed(m_pSelectedRoute)) {
++            MenuAppend1(menuRoute, ID_RT_MENU_DEACTIVATE, _("Deactivate"));
++#endif
+           } else {
+             MenuAppend1(menuRoute, ID_RT_MENU_ACTIVATE, _("Activate"));
+           }
+@@ -753,6 +758,10 @@ void CanvasMenuHandler::CanvasPopupMenu(int x, int y, int seltype) {
+             }
+             MenuAppend1(menuRoute, ID_RT_MENU_DEACTIVATE, _("Deactivate"));
+             MenuAppend1(menuRoute, ID_DEF_ZERO_XTE, _("Zero XTE"));
++#ifdef __OCPN__IOS__
++          } else if (ocpnios_RouteIsFollowed(m_pSelectedRoute)) {
++            MenuAppend1(menuRoute, ID_RT_MENU_DEACTIVATE, _("Deactivate"));
++#endif
+           } else {
+             MenuAppend1(menuRoute, ID_RT_MENU_ACTIVATE, _("Activate"));
+           }
+@@ -1621,6 +1630,12 @@ void CanvasMenuHandler::PopupMenuHandler(wxCommandEvent &event) {
+     }
+ 
+     case ID_RT_MENU_DEACTIVATE:
++#ifdef __OCPN__IOS__
++      if (ocpnios_RouteIsFollowed(m_pSelectedRoute)) {
++        ocpnios_DeactivateRoute();
++        break;
++      }
++#endif
+       g_pRouteMan->DeactivateRoute();
+       m_pSelectedRoute->m_bRtIsSelected = false;
+ 
+diff --git a/gui/src/routemanagerdialog.cpp b/gui/src/routemanagerdialog.cpp
+index 7174cedd2..610d628c4 100644
+--- a/gui/src/routemanagerdialog.cpp
++++ b/gui/src/routemanagerdialog.cpp
+@@ -1375,6 +1375,10 @@ void RouteManagerDialog::UpdateRteButtons() {
+   if (!g_pRouteMan->IsAnyRouteActive()) {
+     btnRteActivate->Enable(enable1);
+     if (enable1) btnRteActivate->SetLabel(_("Activate"));
++#ifdef __OCPN__IOS__
++    if (enable1 && ocpnios_RouteIsFollowed(route))
++      btnRteActivate->SetLabel(_("Deactivate"));
++#endif
+ 
+   } else {
+     if (enable1) {
+@@ -1722,6 +1726,14 @@ void RouteManagerDialog::OnRteActivateClick(wxCommandEvent &event) {
+ 
+   if (!route) return;
+ 
++#ifdef __OCPN__IOS__
++  if (ocpnios_RouteIsFollowed(route)) {
++    ocpnios_DeactivateRoute();
++    UpdateRouteListCtrl();
++    top_frame::Get()->RefreshAllCanvas();
++    return;
++  }
++#endif
+   if (!route->m_bRtIsActive) {
+     if (!route->IsVisible()) {
+       route->SetVisible(true);
+diff --git a/model/include/model/ios_hooks.h b/model/include/model/ios_hooks.h
+index 2fba44a38..d62a5d260 100644
+--- a/model/include/model/ios_hooks.h
++++ b/model/include/model/ios_hooks.h
+@@ -36,6 +36,7 @@ class EventVar;
+ class LLRegion;
+ struct DateTimeFormatOptions;
+ class MyConfig;
++class Route;
+ class ViewPort;
+ class ocpnDC;
+ class wxAuiManager;
+@@ -111,6 +112,10 @@ wxString ocpnios_PluginWrap(wxWindow* win, const wxString& text, int width);
+ void ocpnios_RmdFitButtons(wxWindow* dlg, int margin, wxScrolledWindow* winr,
+                            wxScrolledWindow* wint, wxScrolledWindow* winw,
+                            wxScrolledWindow* winl);
++/** True for the route autopilot_route_pi follows: OpenCPN itself has no active
++ * route then. ocpnios_DeactivateRoute() ends it. */
++bool ocpnios_RouteIsFollowed(const Route* route);
++void ocpnios_DeactivateRoute();
+ /** Colour of the scale bar: UBLCK, which is black in every colour scheme, is
+  * changed for dusk and night; otherwise it is returned as it is. */
+ wxColour ocpnios_ScaleBarColour(const wxColour& colour);
+-- 
+2.54.0 (Apple Git-157)
+

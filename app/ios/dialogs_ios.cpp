@@ -29,6 +29,9 @@
 #include "ocpn_platform.h"  // g_Platform
 #include "share_sheet.h"
 
+wxString ocpnios_Tr(const char* en, const char* nl);  // ios_tr.cpp
+void ocpnios_OpenUrl(const wxString& url);             // app_version.mm
+
 #ifdef __OCPN__IOS__
 QString ocpnios_AppVersionLine();  // app_version.mm
 QString ocpnios_PortLine();
@@ -101,6 +104,25 @@ void AboutFrameImpl::IosPhoneLayout() {
   if (auto* row = dynamic_cast<wxBoxSizer*>(m_hyperlinkLogFile->GetContainingSizer())) {
     if (wxSizerItem* it = m_scrolledWindowAbout->GetSizer()->GetItem(row))
       it->SetProportion(0);
+  }
+  // - The source of the background map and of the coastline for Weather Routing, as the
+  //   licence of OpenStreetMap (ODbL) asks (OCI-173). The notice itself is not translated.
+  {
+    auto* col = new wxBoxSizer(wxVERTICAL);
+    col->Add(new wxStaticText(m_scrolledWindowAbout, wxID_ANY,
+                              ocpnios_Tr("Background map and coastline", "Achtergrondkaart en kustlijn")));
+    auto* osm = new wxHyperlinkCtrl(m_scrolledWindowAbout, wxID_ANY,
+                                    wxString::FromUTF8("© OpenStreetMap contributors, ODbL"),
+                                    "https://www.openstreetmap.org/copyright", wxDefaultPosition,
+                                    wxDefaultSize, wxHL_ALIGN_LEFT | wxNO_BORDER);
+    osm->SetNormalColour(wxColour(0, 122, 255));
+    wxFont plain = m_hyperlinkLogFile->GetFont();  // not underlined, as the other links
+    plain.SetUnderlined(false);
+    osm->SetFont(plain);
+    osm->SetMinSize(wxSize(osm->GetBestSize().x, 44));
+    osm->Bind(wxEVT_HYPERLINK, [](wxHyperlinkEvent& e) { ocpnios_OpenUrl(e.GetURL()); });
+    col->Add(osm);
+    m_scrolledWindowAbout->GetSizer()->Add(col, 0, wxALL | wxEXPAND, 5);
   }
   for (wxSizerItem* it : m_scrolledWindowAbout->GetSizer()->GetChildren())
     it->SetProportion(0);

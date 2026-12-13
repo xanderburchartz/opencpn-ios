@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Files that can be shared with OpenCPN (app/ios/open_in.mm). Merged into Info.plist (app/CMakeLists.txt). -->
+<plist version="1.0">
+<dict>
+  <key>UTImportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key><string>com.topografix.gpx</string>
+      <key>UTTypeDescription</key><string>GPX</string>
+      <key>UTTypeConformsTo</key><array><string>public.xml</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key><array><string>gpx</string></array>
+        <key>public.mime-type</key><array><string>application/gpx+xml</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>local.opencpnios.grib</string>
+      <key>UTTypeDescription</key><string>GRIB</string>
+      <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>grb</string><string>grb2</string><string>grib</string><string>grib2</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>local.opencpnios.polar</string>
+      <key>UTTypeDescription</key><string>Polar</string>
+      <key>UTTypeConformsTo</key><array><string>public.plain-text</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict><key>public.filename-extension</key><array><string>pol</string></array></dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>local.opencpnios.mbtiles</string>
+      <key>UTTypeDescription</key><string>MBTiles</string>
+      <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict><key>public.filename-extension</key><array><string>mbtiles</string></array></dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>local.opencpnios.bsb-kap</string>
+      <key>UTTypeDescription</key><string>BSB chart</string>
+      <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict><key>public.filename-extension</key><array><string>kap</string></array></dict>
+    </dict>
+  </array>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>OpenCPN files</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Owner</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>com.topografix.gpx</string>
+        <string>local.opencpnios.grib</string>
+        <string>local.opencpnios.polar</string>
+        <string>local.opencpnios.mbtiles</string>
+        <string>local.opencpnios.bsb-kap</string>
+      </array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>Polars, packed GRIB and charts</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>public.comma-separated-values-text</string>
+        <string>public.bzip2-archive</string>
+        <string>org.gnu.gnu-zip-archive</string>
+        <string>public.zip-archive</string>
+      </array>
+    </dict>
+  </array>
+</dict>
+</plist>

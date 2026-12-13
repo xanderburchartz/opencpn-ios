@@ -46,6 +46,7 @@
 #include <TargetConditionals.h>
 #include <dirent.h>
 #include <dispatch/dispatch.h>
+#include <vector>
 #include <sys/sysctl.h>
 #include <mach/mach.h>
 #include <pthread.h>
@@ -687,16 +688,40 @@ QStringList HangLines(NSDictionary* h) {
   return out;
 }
 
-// The same diagnosis delivered again has the same stack and metadata.
+// The same diagnosis delivered again has the same stack and metadata. The stack tree is
+// walked with a list of its own, not written as JSON: NSJSONSerialization recurses per level,
+// and the tree of a deep stack (a stack overflow, or a hang) overflowed the main thread's
+// stack here, a crash while reading a crash report (OCI-108, build 14, 10 Dec 2026).
 QString Fingerprint(NSDictionary* d) {
-  NSDictionary* key = @{
-    @"stack" : d[@"callStackTree"] ?: @{},
-    @"meta" : d[@"diagnosticMetaData"] ?: @{}
-  };
-  NSData* json = [NSJSONSerialization dataWithJSONObject:key options:NSJSONWritingSortedKeys error:nil];
-  if (!json) return QString();
-  return QString::fromLatin1(
-      QCryptographicHash::hash(QByteArray::fromNSData(json), QCryptographicHash::Sha256).toHex().left(16));
+  QCryptographicHash h(QCryptographicHash::Sha256);
+  std::vector<id> todo;
+  if (id tree = d[@"callStackTree"]) todo.push_back(tree);
+  size_t seen = 0;
+  while (!todo.empty() && seen < 20000) {
+    id o = todo.back();
+    todo.pop_back();
+    seen++;
+    if ([o isKindOfClass:[NSArray class]]) {
+      h.addData("[");
+      for (id c in [(NSArray*)o reverseObjectEnumerator]) todo.push_back(c);
+    } else if ([o isKindOfClass:[NSDictionary class]]) {
+      NSDictionary* dict = o;
+      for (NSString* k in [dict.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+        id v = dict[k];
+        if ([v isKindOfClass:[NSArray class]] || [v isKindOfClass:[NSDictionary class]]) {
+          todo.push_back(v);
+        } else {
+          h.addData(QString::fromNSString([NSString stringWithFormat:@"%@=%@;", k, v]).toUtf8());
+        }
+      }
+    }
+  }
+  if (NSDictionary* meta = d[@"diagnosticMetaData"]; [meta isKindOfClass:[NSDictionary class]])
+    if (NSData* json = [NSJSONSerialization dataWithJSONObject:meta
+                                                       options:NSJSONWritingSortedKeys
+                                                         error:nil])
+      h.addData(QByteArray::fromNSData(json));
+  return QString::fromLatin1(h.result().toHex().left(16));
 }
 
 // Fingerprints of the diagnoses used, the last 200 (seen.txt).
@@ -1473,6 +1498,15 @@ void ocpnios_Crumb(const char* utf8) {
     return;
   }
   AddCrumb(Sanitize(QString::fromUtf8(utf8)));
+}
+
+// From options_ios.cpp: the app ends at once (iOS ended it during the ENC prepare), before
+// the will-terminate notice reaches this file: a normal end, not an unexpected stop.
+// The app ends right after this (_exit): wait for the crumb queue, so "quit" is on disk.
+void ocpnios_CrashReportEnding() {
+  AddCrumb("quit");
+  SetRunning(false);
+  dispatch_sync(CrumbQueue(), ^{});
 }
 
 // From toolbar_ios.cpp: a tap on a tool, with its label.

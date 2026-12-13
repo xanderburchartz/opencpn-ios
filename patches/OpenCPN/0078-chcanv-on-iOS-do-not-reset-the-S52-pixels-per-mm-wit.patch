@@ -1,0 +1,40 @@
+From 0a8cf700cfb976bf4198fd3685f87e45592c0df3 Mon Sep 17 00:00:00 2001
+From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 11:24:01 +0100
+Subject: [PATCH 78/79] chcanv: on iOS, do not reset the S52 pixels per mm with
+ the display size
+
+SetDisplaySizeMM() gave the S52 library logical pixels per mm, after which the
+iOS layer set device pixels per mm again and reloaded all chart symbols, on
+each Done in Options. On iOS only the iOS layer sets them, so the symbols are
+loaded again only when the value changes. Other platforms are not changed
+(inside __OCPN__IOS__).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/src/chcanv.cpp | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/gui/src/chcanv.cpp b/gui/src/chcanv.cpp
+index 4da550853..a1df434de 100644
+--- a/gui/src/chcanv.cpp
++++ b/gui/src/chcanv.cpp
+@@ -2423,10 +2423,15 @@ void ChartCanvas::SetDisplaySizeMM(double size) {
+   if (g_bopengl) m_canvas_scale_factor *= GetContentScaleFactor();
+ #endif
+ 
++#ifndef __OCPN__IOS__
++  // iOS: IosClampViewPoint() (app/ios/canvas_ios.cpp) gives the library device
++  // pixels per mm and loads the symbols again when they change. Setting logical
++  // pixels here first made each Done in Options load all symbols again.
+   if (ps52plib) {
+     ps52plib->SetDisplayWidth(g_monitor_info[g_current_monitor].width);
+     ps52plib->SetPPMM(m_pix_per_mm);
+   }
++#endif
+ 
+   wxString msg;
+   msg.Printf(
+-- 
+2.54.0 (Apple Git-157)
+

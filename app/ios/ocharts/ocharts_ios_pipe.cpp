@@ -1,5 +1,5 @@
-// o-charts_pi op iOS: in-app vervanging van de FIFO's naar oexserverd (zie
-// ocharts_ios_pipe.h). Hoort bij de plugin (statisch gelinkt in de app).
+// o-charts_pi on iOS: in-app replacement of the FIFOs to oexserverd (see
+// ocharts_ios_pipe.h). Part of the plugin (statically linked into the app).
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <errno.h>
@@ -25,21 +25,21 @@ int OcIosPipeUnlink(const char* path);
 
 namespace {
 
-// Zelfde waarde als PUBLIC in Osenc.h en oernc_inStream.h.
+// Same value as PUBLIC in Osenc.h and oernc_inStream.h.
 const char kPublic[] = "/tmp/OCPN_PIPEX";
 
-// Nep-descriptors ver boven wat het systeem uitdeelt, zodat ze nooit samenvallen.
+// Fake descriptors far above what the system hands out, so they never collide.
 const int kFdBase = 0x3C000000;
 
 struct Fd {
   bool is_public = false;
-  ocios_stream* stream = nullptr;  // alleen private
+  ocios_stream* stream = nullptr;  // private only
 };
 
 std::mutex g_m;
 int g_next = kFdBase;
 std::map<int, Fd> g_fds;
-// Geregistreerde private namen (mkfifo) en het antwoord dat erop wacht.
+// Registered private names (mkfifo) and the answer waiting on them.
 struct Pending {
   bool answered = false;
   ocios_stream* stream = nullptr;
@@ -52,7 +52,7 @@ bool IsOurs(int fd) { return fd >= kFdBase; }
 
 int OcIosPipeOpen(const char* path, int flags, ...) {
   if (path && strcmp(path, kPublic) == 0) {
-    // De "server" is bereikbaar als de ontsleuteling draait.
+    // The "server" is reachable when the decryption runs.
     if (!OcIosBackendUsable()) {
       errno = ENXIO;
       return -1;
@@ -67,7 +67,7 @@ int OcIosPipeOpen(const char* path, int flags, ...) {
     auto it = path ? g_names.find(path) : g_names.end();
     if (it != g_names.end()) {
       if (!it->second.answered || !it->second.stream) {
-        errno = ENOENT;  // geen (geslaagd) verzoek op deze naam
+        errno = ENOENT;  // no (successful) request on this name
         return -1;
       }
       int fd = g_next++;
@@ -107,7 +107,7 @@ ssize_t OcIosPipeWrite(int fd, const void* buf, size_t n) {
       return -1;
     }
   }
-  // fifo_msg en rnc_fifo_msg: 1 byte opdracht, dan fifo_name[256].
+  // fifo_msg and rnc_fifo_msg: 1 byte command, then fifo_name[256].
   if (n < 2) {
     errno = EINVAL;
     return -1;
@@ -140,8 +140,8 @@ ssize_t OcIosPipeRead(int fd, void* buf, size_t n) {
     s = it->second.stream;
   }
   long r = ocios_stream_read(s, buf, n);
-  // De plugin telt de uitkomst op in een size_t; een fout als einde van de stroom
-  // doorgeven (0), zoals een FIFO waarvan de schrijver weg is.
+  // The plugin adds the result into a size_t; pass an error on as end of stream (0),
+  // as a FIFO whose writer is gone.
   return r > 0 ? static_cast<ssize_t>(r) : 0;
 }
 
@@ -176,7 +176,7 @@ int OcIosPipeUnlink(const char* path) {
       }
     }
     if (s) ocios_stream_close(s);
-    // CreateTempFileName maakte ook een echt (leeg) bestand met deze naam; dat mag weg.
+    // CreateTempFileName also made a real (empty) file with this name; it may go.
     if (ours) {
       ::unlink(path);
       return 0;

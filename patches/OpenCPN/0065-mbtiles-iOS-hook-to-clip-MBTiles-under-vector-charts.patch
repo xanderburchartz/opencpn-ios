@@ -1,0 +1,83 @@
+From 94100277c02d4559887242c984706f8400a93b13 Mon Sep 17 00:00:00 2001
+From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 22:59:07 +0100
+Subject: [PATCH] mbtiles: iOS hook to clip MBTiles under vector charts
+
+On iOS the MBTiles overlay is drawn after the quilt, so it covered the
+vector charts in view. RenderRegionViewOnGL now builds one clip region
+for both the big-chart and the normal case and, on iOS only, lets the
+app layer take the area of the vector charts in the quilt out of it
+(ocpnios_MbTilesClip). The MBTiles then show only where there is no
+vector chart.
+
+Other platforms: the clip region is the same as before (the two
+SetClipRegion calls are folded into one); no change in behaviour.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/src/mbtiles/mbtiles.cpp     | 15 ++++++++++-----
+ model/include/model/ios_hooks.h |  5 +++++
+ 2 files changed, 15 insertions(+), 5 deletions(-)
+
+diff --git a/gui/src/mbtiles/mbtiles.cpp b/gui/src/mbtiles/mbtiles.cpp
+index 8841b353f..44606890b 100644
+--- a/gui/src/mbtiles/mbtiles.cpp
++++ b/gui/src/mbtiles/mbtiles.cpp
+@@ -49,6 +49,9 @@
+ #include "gl_chart_canvas.h"
+ #include "navutil.h"
+ #include "top_frame.h"
++#ifdef __OCPN__IOS__
++#include "model/ios_hooks.h"
++#endif
+ 
+ #ifdef ocpnUSE_GL
+ #include "shaders.h"
+@@ -866,12 +869,14 @@ bool ChartMbTiles::RenderRegionViewOnGL(const wxGLContext& glc,
+   LLRegion screenLLRegion = vp.GetLLRegion(screen_region);
+   LLBBox screenBox = screenLLRegion.GetBox();
+ 
+-  if ((m_lon_max - m_lon_min) > 180) {  // big chart
+-    LLRegion valid_region = m_min_zoom_region;
++  LLRegion valid_region = m_min_zoom_region;
++  if ((m_lon_max - m_lon_min) > 180)  // big chart
+     valid_region.Intersect(screenLLRegion);
+-    glChartCanvas::SetClipRegion(vp, valid_region);
+-  } else
+-    glChartCanvas::SetClipRegion(vp, m_min_zoom_region);
++#ifdef __OCPN__IOS__
++  // iOS: the app layer takes out the area of the vector charts in view.
++  ocpnios_MbTilesClip(vp, valid_region);
++#endif
++  glChartCanvas::SetClipRegion(vp, valid_region);
+ 
+   /* setup opengl parameters */
+   glEnable(GL_TEXTURE_2D);
+diff --git a/model/include/model/ios_hooks.h b/model/include/model/ios_hooks.h
+index 9fa2f99dd..4958910b9 100644
+--- a/model/include/model/ios_hooks.h
++++ b/model/include/model/ios_hooks.h
+@@ -33,8 +33,10 @@
+ 
+ class ChartCanvas;
+ class EventVar;
++class LLRegion;
+ struct DateTimeFormatOptions;
+ class MyConfig;
++class ViewPort;
+ class wxAuiManager;
+ class wxCheckBox;
+ class wxColour;
+@@ -77,6 +79,9 @@ wxString ocpnios_LocalizedDateTime(const DateTimeFormatOptions& options,
+                                    const wxDateTime& date_time);
+ void ocpnios_MapBundleDataPath(wxString& val);
+ void ocpnios_MapContainerChartDir(wxString& dirname, int& nAdjustChartDirs);
++/** MBTiles: take the area that vector charts cover in \a vp out of \a region,
++ * so the MBTiles show only where there is no vector chart. */
++void ocpnios_MbTilesClip(const ViewPort& vp, LLRegion& region);
+ void ocpnios_NetmaskRowLayout(wxPanel* row, wxStaticText* text,
+                               wxSpinCtrl* spin, const wxSizerFlags& flags);
+ wxGridCellRenderer* ocpnios_NewSwitchCellRenderer();
+-- 
+2.54.0 (Apple Git-157)
+

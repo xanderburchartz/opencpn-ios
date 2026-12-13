@@ -182,6 +182,11 @@ namespace {
 // Oorspronkelijke minimumbreedte onthouden (als Qt-eigenschap van het widget), zodat
 // een volgende passing (bv. na draaien naar liggend) eerst kan terugzetten.
 const char* const kOrigMinProp = "ocpnios_origmin";
+// A button a plugin draws itself says how wide its text is; wx and Qt cannot tell (the Navico
+// autopilot's "Change", OCI-161).
+int OwnTextWidth(wxWindow* c) {
+  return c->GetHandle() ? c->GetHandle()->property("ocpnios_textw").toInt() : 0;
+}
 void SetMinWidth(wxWindow* c, int w) {
   // Knoppen niet smaller dan hun tekst (Tactics: "oevoege", "epass").
   if (dynamic_cast<wxButton*>(c) && w >= 0 && w < c->GetBestSize().x) return;
@@ -212,6 +217,7 @@ void SetMinWidth(wxWindow* c, int w) {
     }
   }
   QWidget* q = c->GetHandle();
+  if (w >= 0) w = std::max(w, OwnTextWidth(c));
   if (q && !q->property(kOrigMinProp).isValid()) q->setProperty(kOrigMinProp, c->GetMinSize().x);
   c->SetMinSize(wxSize(w, c->GetMinSize().y));
 }
@@ -1299,6 +1305,56 @@ static void InlineButtons(wxWindow* root) {
   });
 }
 
+// After layout: an inline button (InlineButtons) that lies over the value beside it goes
+// on a line of its own under that value, at the right edge (Weather Routing configuration,
+// iPhone mini, large text: "11-12-2026" ran under "GRIB-tijd", 11 Dec 2026). The grid of
+// "label | value | button" becomes "label | value" with "- | button" below each row.
+static std::set<wxSizer*> g_buttonBelowGrids;
+static bool InlineButtonsBelow(wxWindow* root) {
+  std::vector<wxFlexGridSizer*> grids;
+  ForEachSizer(root, [&](wxSizer* sz) {
+    auto* fg = dynamic_cast<wxFlexGridSizer*>(sz);
+    if (!fg || g_buttonBelowGrids.count(sz) || fg->GetEffectiveColsCount() != 3) return;
+    std::vector<wxSizerItem*> v(fg->GetChildren().begin(), fg->GetChildren().end());
+    if (v.size() % 3) return;
+    for (size_t r = 0; r < v.size(); r += 3) {
+      wxWindow* val = v[r + 1]->IsWindow() ? v[r + 1]->GetWindow() : nullptr;
+      auto* b = v[r + 2]->IsWindow() ? dynamic_cast<wxButton*>(v[r + 2]->GetWindow()) : nullptr;
+      if (!val || !b || !b->IsShown() || !b->GetHandle() ||
+          !b->GetHandle()->property("ocpnios_inlinebtn").toBool() ||
+          val->GetParent() != b->GetParent())
+        continue;
+      if (b->GetPosition().x < val->GetPosition().x + val->GetSize().x) {
+        grids.push_back(fg);
+        return;
+      }
+    }
+  });
+  for (wxFlexGridSizer* fg : grids) {
+    g_buttonBelowGrids.insert(fg);
+    std::vector<wxSizerItem*> v(fg->GetChildren().begin(), fg->GetChildren().end());
+    for (int i = 15; i >= 0; i--)
+      if (fg->IsColGrowable(i)) fg->RemoveGrowableCol(i);
+    for (int i = 15; i >= 0; i--)
+      if (fg->IsRowGrowable(i)) fg->RemoveGrowableRow(i);
+    // From the last row up, so the indexes of the rows before stay valid.
+    for (size_t r = v.size(); r >= 3; r -= 3) {
+      wxSizerItem* third = v[r - 1];
+      if (third->IsWindow()) {
+        third->SetFlag((third->GetFlag() | wxALIGN_RIGHT | wxALIGN_CENTER_VERTICAL) & ~wxEXPAND);
+        third->SetProportion(0);
+        fg->Insert(r - 1, 0, 0);  // the empty cell under the label
+      } else {
+        fg->Remove(int(r - 1));
+      }
+    }
+    fg->SetCols(2);
+    fg->AddGrowableCol(1, 1);
+  }
+  return !grids.empty();
+}
+
+void ocpnios_PositionFields(wxWindow* root);       // position_field_ios.cpp
 void ocpnios_DashboardPrefsEarly(wxWindow* root);  // dashboard_prefs_ios.cpp
 static void ForgetSizerEverywhere(wxSizer* sz);  // at the end of this file
 
@@ -1326,6 +1382,7 @@ void ocpnios_FitToWidth(wxWindow* root) {
   // Eerst terug naar de oorspronkelijke maten: liggend is er meer ruimte dan staand.
   Restore(root);
   RestoreSizers(root);
+  ocpnios_PositionFields(root);  // position_field_ios.cpp: boxes for a latitude and longitude
   ocpnios_DashboardPrefsEarly(root);  // dashboard_prefs_ios.cpp: rows before the first pass
   ocpnios_TideWindowForm(root);  // tc_win_ios.cpp: tide window rows over the width
   CenterRowItems(root);
@@ -1483,6 +1540,7 @@ void ocpnios_FitToWidth(wxWindow* root) {
   FitSplitters(root, limit);
   relayout(root);
   if (SwitchGridsToColumn(root, limit)) relayout(root);
+  if (InlineButtonsBelow(root)) relayout(root);
   anyOver = false;
   findOver(root);
   if (!anyOver) {
@@ -1497,11 +1555,15 @@ void ocpnios_FitToWidth(wxWindow* root) {
   // anders braken labels al op een smalle breedte, "Graadverdeli ng") (Route- en
   // markbeheer: "Importeer GPX-bestand…" naast "Exporteer wat zichtbaar is"):
   // onder elkaar.
-  bool reflowed = false;
+  bool reflowed = false, shrunk = false;
   std::vector<wxBoxSizer*> toWrap;
   ForEachSizer(root, [&](wxSizer* sz) {
     auto* bs = dynamic_cast<wxBoxSizer*>(sz);
     if (!bs || bs->GetOrientation() != wxHORIZONTAL) return;
+    // A row wrapped by an earlier pass (WrapRow) runs on by itself. Fitted again (a
+    // change of look or a rotation) it was set upright as a plain row too wide: its
+    // items stood in columns (GRIB's buttons on an iPad card, 9 Dec 2026).
+    if (dynamic_cast<wxWrapSizer*>(bs)) return;
     // A header bar (Cancel | title | Done, connection editor) stays one row: its title
     // is shortened with "..." instead. Wrapped, Cancel stood alone over the full width
     // and the title with Done on a line below.
@@ -1524,6 +1586,36 @@ void ocpnios_FitToWidth(wxWindow* root) {
         rowW += it->CalcMin().x + bw;
     }
     if (rowW <= limit) return;
+    // A choice list that asks for more than its longest text needs gives way first: with the
+    // 12-hour clock GRIB's Next button stood on a line of its own beside room to spare
+    // (iPhone of 402 pt, OCI-159).
+    wxChoice* only = nullptr;
+    int choices = 0;
+    for (wxSizerItem* it : bs->GetChildren())
+      if (auto* ch = it->IsWindow() && it->IsShown() ? dynamic_cast<wxChoice*>(it->GetWindow()) : nullptr)
+        only = ch, choices++;
+    if (choices == 1) {
+      int need = 0;
+      for (unsigned int k = 0; k < only->GetCount(); k++)
+        need = std::max(need, TextWidth(only, only->GetString(k)));
+      const int room = only->GetBestSize().x - (rowW - limit);
+      if (need > 0 && room >= need + 36) {  // the text and its arrows
+        if (only->GetHandle()) {
+          only->GetHandle()->setMinimumWidth(room);
+          only->GetHandle()->setProperty("ocpnios_fixedw", true);  // LockChoiceWidths
+        }
+        only->SetMinSize(wxSize(room, only->GetMinSize().y));
+        shrunk = true;
+        return;
+      }
+    }
+    // A row marked as one segmented control (Polar's View sheet) stays one row:
+    // ocpnios_Segments makes its letter smaller instead, as an iOS segmented control
+    // does. Wrapped with large text, "Handmatig" stood alone on a second row.
+    for (wxSizerItem* it : bs->GetChildren())
+      if (it->IsWindow() && it->GetWindow()->GetHandle() &&
+          it->GetWindow()->GetHandle()->property("ocpnios_one_row").toBool())
+        return;
     int windows = 0;
     for (wxSizerItem* it : bs->GetChildren())
       if (it->IsWindow() && it->GetWindow()->IsShown()) windows++;
@@ -1540,7 +1632,7 @@ void ocpnios_FitToWidth(wxWindow* root) {
     reflowed = true;
   });
   for (wxBoxSizer* bs : toWrap) WrapRow(root, bs);
-  if (reflowed || !toWrap.empty()) relayout(root);
+  if (reflowed || shrunk || !toWrap.empty()) relayout(root);
   // Elke pagina van een tabblad-element op de doelbreedte zetten en indelen, zodat ook
   // verborgen pagina's echte posities krijgen.
   std::function<void(wxWindow*)> sizePages = [&](wxWindow* w) {
@@ -1621,7 +1713,7 @@ void ocpnios_FitToWidth(wxWindow* root) {
           // Begint het element zo ver rechts dat het niet meer past, dan moet iets links
           // ervan in dezelfde rij smaller (Dashboard: invulvak rechts naast het vinkje
           // "Use internal Sumlog").
-          const int needed = IsTextLike(c) ? 130 : 40;
+          const int needed = IsTextLike(c) ? 130 : std::max(40, OwnTextWidth(c));
           if (avail < needed && c->GetParent()) {
             const int over = r.GetRight() - (limit - kMargin);
             // Laatste redmiddel: het element zelf smaller (invulvak, keuzelijst).
@@ -1664,7 +1756,7 @@ void ocpnios_FitToWidth(wxWindow* root) {
               if (sr.x >= r.x + r.width / 2 && sr.y < r.GetBottom() && sr.GetBottom() > r.y)
                 rightOf = std::max(rightOf, sr.GetRight() - r.GetRight());
             }
-            const int w = avail - std::max(0, rightOf);
+            const int w = std::max(avail - std::max(0, rightOf), OwnTextWidth(c));
             if (w >= 40 && c->GetMinSize().x != w) {
               SetMinWidth(c, w);
               changed = true;
@@ -1684,6 +1776,27 @@ void ocpnios_FitToWidth(wxWindow* root) {
     relayout(root);
     if (!changed) break;
   }
+  // A label broken for less room than its column, one that takes the spare room, got in the
+  // end: broken again for the column
+  // ("Wendsn / elheid" beside free room, the Navico autopilot's settings, OCI-159).
+  bool wider = false;
+  ForEachSizer(root, [&](wxSizer* sz) {
+    auto* fs = dynamic_cast<wxFlexGridSizer*>(sz);
+    if (!fs || fs->GetCols() < 2) return;
+    // Not rows with a switch, whose columns stand by the switches (GRIB: the short labels lost
+    // their last letter).
+    for (wxSizerItem* it : fs->GetChildren())
+      if (it->IsWindow() && dynamic_cast<wxCheckBox*>(it->GetWindow())) return;
+    const wxArrayInt widths = fs->GetColWidths();
+    int k = 0;
+    for (wxSizerItem* it : fs->GetChildren()) {
+      const int col = k++ % fs->GetCols();
+      auto* st = it->IsWindow() && it->IsShown() ? dynamic_cast<wxStaticText*>(it->GetWindow()) : nullptr;
+      if (!st || !st->GetLabel().Contains('\n') || col >= int(widths.size()) || !fs->IsColGrowable(col)) continue;
+      if (widths[col] > st->GetSize().x + 8) wider |= FitText(st, widths[col]);
+    }
+  });
+  if (wider) relayout(root);
   // Containers die nog te breed zijn (wx rekende voor een Dashboard-pagina 775 pt terwijl
   // de inhoud op 414 paste): breedte vastleggen op wat er is. Een vaste minimumbreedte
   // gaat in wx vóór de berekende "beste" maat.
@@ -2355,6 +2468,10 @@ void ocpnios_FitRowHeights(wxWindow* root);
 void ocpnios_Segments(wxWindow* root);
 void ocpnios_FixControls(wxWindow* root);
 void ocpnios_WatchdogAlarmForm(wxWindow* root);  // watchdog_ios.cpp
+int ocpnios_OwnCols(wxFlexGridSizer* g) {
+  const auto it = g_origLayout.find(g);
+  return it != g_origLayout.end() && it->second > 0 ? it->second : g->GetCols();
+}
 void ocpnios_DashboardPrefsForm(wxWindow* root);   // dashboard_prefs_ios.cpp
 void ocpnios_PlainPageCard(wxWindow* root);
 void ocpnios_FormGrids(wxWindow* root);
@@ -2796,6 +2913,7 @@ static void InfoRows(wxWindow* root) {
     cb->SetMinSize(wxSize(52, 44));
     info->SetBitmap(ocpnios_PluginSymbol("info.circle", 20));
     qb->setStyleSheet("QPushButton { border: none; background: transparent; padding: 0px; }");
+    qb->setProperty("ocpnios_tinticon", true);  // ocpnios_RetintIconButtons, after a switch
     info->SetMinSize(wxSize(32, 32));
     while (hs->GetItemCount() > 0) hs->Detach(0);
     hs->Add(label, 1, wxALIGN_CENTER_VERTICAL);
@@ -4790,9 +4908,12 @@ void ocpnios_Segments(wxWindow* root) {
       // The margin in the box: where the first segment starts (as much on the right).
       int margin = radios[0]->GetWindow()->GetPosition().x;
       if (margin <= 0 || margin > 60) margin = 12;
+      // 6 per segment: the 4 + 2 that the width set below adds to text and padding (with
+      // 4 the last segment lost a few pixels when the row was tight: "Bereik" with large
+      // text in Polar's Filter page).
       const int avail = dynamic_cast<wxStaticBox*>(par) && par->GetClientSize().x > 0
-                            ? par->GetClientSize().x - 2 * margin - 4 * n
-                            : root->GetClientSize().x - 2 * (kCardSide + kCardInner) - 4 * n;
+                            ? par->GetClientSize().x - 2 * margin - 6 * n
+                            : root->GetClientSize().x - 2 * (kCardSide + kCardInner) - 6 * n;
       if (root->GetClientSize().x > 0 && texts > 0)
         pad = std::max(3, std::min(pad, (avail - texts) / (2 * n)));
       // Still too wide with the least room: a smaller letter, as an iOS segmented
@@ -5470,6 +5591,18 @@ void ocpnios_SheetLook(wxWindow* root) {
         QString("color: %1; font-size: %2px;").arg(ocpnios_SecondaryText()).arg(px);
     if (c->styleSheet() != style) c->setStyleSheet(style);
   }
+  // The folders of Chart Groups: wx clears the corners outside the round card in the colour
+  // of the look the tree was made in (white corners at night after a switch, OCI-162).
+  {
+    const wxColour sheet = dark ? *wxBLACK : wxColour(0xf2, 0xf2, 0xf7);
+    for (QWidget* c : q->findChildren<QWidget*>())
+      if (auto* dc = dynamic_cast<wxGenericDirCtrl*>(wxWindow::QtRetrieveWindowPointer(c)))
+        for (wxWindow* w : {static_cast<wxWindow*>(dc), static_cast<wxWindow*>(dc->GetTreeCtrl())})
+          if (w && w->GetBackgroundColour() != sheet) {
+            w->SetBackgroundColour(sheet);
+            w->Refresh();
+          }
+  }
   // A panel the window adds later (Watchdog's alarm panel in "Edit alarm") with a white
   // or light grey background of its own: the sheet colour, as the panels below get it.
   if (q->property("ocpnios_look_dark").toInt() == (dark ? 2 : 1)) {
@@ -5579,10 +5712,13 @@ void ocpnios_SheetLook(wxWindow* root) {
       }
     }
   }
-  ocpnios_FitColumns(q);
+  // Settings, once its pages are there: they set their own sizes (options_ios.cpp, IosFitPage).
+  // A change of day and night laid them out here as well, and rows moved 5 to 16 pt (OCI-165).
+  const bool sizes = !q->property("ocpnios_ownsizes").toBool();
+  if (sizes) ocpnios_FitColumns(q);
   // Keuzelijst met een vaste kleine breedte (Raymarine: 40 pt voor "1".."10"): met de
   // iOS-chevron rechts paste de waarde niet meer ("‘"). Minstens langste keuze + chevron.
-  {
+  if (sizes) {
     std::set<wxWindow*> grown;
     std::function<void(wxWindow*)> visit = [&](wxWindow* w) {
       for (wxWindow* c : w->GetChildren()) {
@@ -5627,7 +5763,7 @@ void ocpnios_SheetLook(wxWindow* root) {
   }
   // Rasterregel die rechts buiten beeld valt (Raymarine-voorkeuren: "Reset" half weg,
   // iPad 10 nov 2026): de breedste tekst in die regel smaller afbreken.
-  for (int pass = 0; pass < 3; pass++) {
+  for (int pass = 0; sizes && pass < 3; pass++) {
     bool fitted = false;
     const int limit = q->width() - 8;
     ForEachSizer(root, [&](wxSizer* sz) {
@@ -5715,6 +5851,7 @@ void ocpnios_SheetLook(wxWindow* root) {
       pb->style()->polish(pb);
     }
   }
+  if (!sizes) return;
   // Knoppen onder elkaar (radar: "Selecteer radartypes", "Verberg Radar"): als iOS-
   // actieregels zo breed als de kaarten erboven, met ruimte ertussen; ze plakten tegen
   // elkaar en tegen de kaart erboven (iPad, 10 nov 2026).
@@ -6101,6 +6238,11 @@ void ocpnios_RefreshSheetLooks() {
   for (QWidget* top : QApplication::topLevelWidgets()) {
     if (!top->property("ocpnios_look_dark").isValid() || !top->isVisible()) continue;
     if (wxWindow* ww = wxWindow::QtRetrieveWindowPointer(top)) ocpnios_SheetLook(ww);
+    // A form in the sheet that was laid out by itself has a style of its own (the connection
+    // editor in Settings: light cards with the white text of the sheet at night, OCI-162).
+    for (QWidget* c : top->findChildren<QWidget*>())
+      if (!c->isWindow() && c->property("ocpnios_look_dark").isValid())
+        if (wxWindow* ww = wxWindow::QtRetrieveWindowPointer(c)) ocpnios_SheetLook(ww);
     for (QTabBar* bar : top->findChildren<QTabBar*>())
       if (bar->property("ocpnios_segment").toBool()) SegmentBarLook(bar);
     ocpnios_RetintTabPickers(top);
@@ -6889,11 +7031,20 @@ void ocpnios_FixControls(wxWindow* root) {
           // Ruimte: tot de rechterrand van de ouder, en binnen het venster met dezelfde
           // marge rechts als links (de ouder kan breder zijn dan wat zichtbaar is).
           const int xr = q->mapTo(rq, QPoint(0, 0)).x();
-          const int room = std::min(par->width() - q->x() - 12, rq->width() - xr - std::max(16, xr));
+          // A parent as wide as its content (GRIB's cursor data) narrows with a label
+          // wrapped here; measured again after a change of look it gave less room each
+          // time ("cursorpositi / e" on an iPhone, 9 Dec 2026). While the label is still a
+          // wrapping of its text, the parent's room is at least what it was then.
+          int parRoom = par->width() - q->x() - 12;
+          const QVariant kept = q->property("ocpnios_fixroom");
+          if (kept.isValid() && st->GetLabel() != ocpnios_OrigLabel(c))
+            parRoom = std::max(parRoom, kept.toInt());
+          const int room = std::min(parRoom, rq->width() - xr - std::max(16, xr));
           int longest = 0;
           for (const wxString& line : wxSplit(st->GetLabel(), '\n', '\0'))
             longest = std::max(longest, TextWidth(c, line));
           if (room > 80 && longest > room) {
+            q->setProperty("ocpnios_fixroom", parRoom);
             st->SetLabel(WrapWords(c, ocpnios_OrigLabel(c), room));
             c->InvalidateBestSize();
             any = true;
@@ -7294,4 +7445,5 @@ static void ForgetSizerEverywhere(wxSizer* sz) {
   g_mixedGrids.erase(sz);
   g_sliderCols.erase(sz);
   g_unitGrids.erase(sz);
+  g_buttonBelowGrids.erase(sz);
 }

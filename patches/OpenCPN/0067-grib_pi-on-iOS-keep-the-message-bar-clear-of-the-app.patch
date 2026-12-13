@@ -1,0 +1,93 @@
+From a4d42b2deb618604ee551457c3a2247e115f2a0c Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 02:57:10 +0100
+Subject: [PATCH] grib_pi: on iOS, keep the message bar clear of the app's
+ panels
+
+On iOS the app floats boxes over the chart (speed and course, a narrow
+GRIB panel on an iPad). The GRIB message bar ("No valid GRIB file") is
+drawn at the bottom left of the chart and ended up half under them. The
+app now gives the bar a place above those boxes, and the colour of the
+current colour scheme: unchanged yellow by day, red at dusk and night.
+
+Two hooks implemented in the iOS app layer, called only under
+__OCPN__IOS__. Other platforms are not affected.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ plugins/grib_pi/src/GribOverlayFactory.cpp | 27 ++++++++++++++++++++--
+ 1 file changed, 25 insertions(+), 2 deletions(-)
+
+diff --git a/plugins/grib_pi/src/GribOverlayFactory.cpp b/plugins/grib_pi/src/GribOverlayFactory.cpp
+index 7917047fb..d8eaaf41d 100644
+--- a/plugins/grib_pi/src/GribOverlayFactory.cpp
++++ b/plugins/grib_pi/src/GribOverlayFactory.cpp
+@@ -2467,18 +2467,30 @@ void GRIBOverlayFactory::DrawProjectedPosition(int x, int y) {
+   }
+ }
+ 
++#ifdef __OCPN__IOS__
++// app/ios: the app floats boxes (speed and course) over the chart, so the
++// message moves up above them, and takes the red of the dusk and night colour
++// schemes.
++int ocpnios_CanvasLabelTop(wxWindow *canvas, int top, int width, int height);
++wxColour ocpnios_MessageBarColour(const wxColour &colour);
++#endif
++
+ void GRIBOverlayFactory::DrawMessageWindow(wxString msg, int x, int y,
+                                            wxFont *mfont) {
+   if (msg.empty()) return;
+ 
+   int ScaleBare_H = 30;  // futur : get the position/size from API?
++  wxColour back_colour(243, 229, 47);
++#ifdef __OCPN__IOS__
++  back_colour = ocpnios_MessageBarColour(back_colour);
++#endif
+ 
+   if (m_pdc) {
+     wxDC &dc = *m_pdc;
+     dc.SetFont(*mfont);
+     dc.SetPen(*wxTRANSPARENT_PEN);
+ 
+-    dc.SetBrush(wxColour(243, 229, 47));
++    dc.SetBrush(back_colour);
+     int w, h;
+     dc.GetMultiLineTextExtent(msg, &w, &h);
+     h += 2;
+@@ -2486,6 +2498,9 @@ void GRIBOverlayFactory::DrawMessageWindow(wxString msg, int x, int y,
+ 
+     int label_offset = 10;
+     int wdraw = w + (label_offset * 2);
++#ifdef __OCPN__IOS__
++    yp = ocpnios_CanvasLabelTop(GetOCPNCanvasWindow(), yp, wdraw, h);
++#endif
+     dc.DrawRectangle(0, yp, wdraw, h);
+     dc.DrawLabel(msg, wxRect(label_offset, yp, wdraw, h),
+                  wxALIGN_LEFT | wxALIGN_CENTRE_VERTICAL);
+@@ -2494,7 +2509,7 @@ void GRIBOverlayFactory::DrawMessageWindow(wxString msg, int x, int y,
+       m_oDC->SetFont(*mfont);
+       m_oDC->SetPen(*wxTRANSPARENT_PEN);
+ 
+-      m_oDC->SetBrush(wxColour(243, 229, 47));
++      m_oDC->SetBrush(back_colour);
+       int w, h;
+       m_oDC->GetTextExtent(msg, &w, &h);
+       h += 2;
+@@ -2504,6 +2519,14 @@ void GRIBOverlayFactory::DrawMessageWindow(wxString msg, int x, int y,
+       wdraw *= g_ContentScaleFactor;
+       h *= g_ContentScaleFactor;
+       int yp = y - (ScaleBare_H + GetChartbarHeight() + h);
++#ifdef __OCPN__IOS__
++      // The canvas works in physical pixels here, the app in points.
++      if (g_ContentScaleFactor > 0)
++        yp = ocpnios_CanvasLabelTop(
++                 GetOCPNCanvasWindow(), yp / g_ContentScaleFactor,
++                 wdraw / g_ContentScaleFactor, h / g_ContentScaleFactor) *
++             g_ContentScaleFactor;
++#endif
+ 
+       m_oDC->DrawRectangle(0, yp, wdraw, h);
+       m_oDC->DrawText(msg, label_offset, yp);
+-- 
+2.54.0 (Apple Git-157)
+

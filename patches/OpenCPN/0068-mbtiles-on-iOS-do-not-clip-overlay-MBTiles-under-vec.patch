@@ -1,0 +1,40 @@
+From 0cbe9f671b94cd57eeeb747b46692099d5cf207f Mon Sep 17 00:00:00 2001
+From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 04:35:28 +0100
+Subject: [PATCH] mbtiles: on iOS, do not clip overlay MBTiles under vector
+ charts
+
+The iOS hook from "mbtiles: iOS hook to clip MBTiles under vector
+charts" takes the area of the vector charts in view out of the MBTiles
+clip region. That is right for a base layer, but an MBTiles set of type
+overlay (sea marks and the like) is meant to lie on top of the vector
+charts, and it disappeared wherever there was one. The hook is now only
+called when the set is not an overlay.
+
+Other platforms: no change; the code is inside #ifdef __OCPN__IOS__.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/src/mbtiles/mbtiles.cpp | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/gui/src/mbtiles/mbtiles.cpp b/gui/src/mbtiles/mbtiles.cpp
+index 44606890b..5f5328ce7 100644
+--- a/gui/src/mbtiles/mbtiles.cpp
++++ b/gui/src/mbtiles/mbtiles.cpp
+@@ -873,8 +873,10 @@ bool ChartMbTiles::RenderRegionViewOnGL(const wxGLContext& glc,
+   if ((m_lon_max - m_lon_min) > 180)  // big chart
+     valid_region.Intersect(screenLLRegion);
+ #ifdef __OCPN__IOS__
+-  // iOS: the app layer takes out the area of the vector charts in view.
+-  ocpnios_MbTilesClip(vp, valid_region);
++  // iOS: the app layer takes out the area of the vector charts in view. An
++  // overlay (e.g. sea marks) is meant to lie on top of them and keeps its area.
++  if (m_tile_type != MbTilesType::OVERLAY)
++    ocpnios_MbTilesClip(vp, valid_region);
+ #endif
+   glChartCanvas::SetClipRegion(vp, valid_region);
+ 
+-- 
+2.54.0 (Apple Git-157)
+

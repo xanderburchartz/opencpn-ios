@@ -1,0 +1,46 @@
+From 88601e877ce73ac89a612cd5fae2f19ba2b926c9 Mon Sep 17 00:00:00 2001
+From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 11:57:06 +0100
+Subject: [PATCH] dashboard_pi: on iOS, only fit a floating frame to the
+ instruments
+
+A dashboard window that is built again, after an instrument was added or
+removed, has the main frame as its parent until AUI floats it. Fitting the
+parent then gave the main window the height of the instruments: the chart
+was drawn in the upper part only and the rest of the screen stayed black
+until the device was turned. Other platforms are not changed (inside
+__OCPN__IOS__).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ plugins/dashboard_pi/src/dashboard_pi.cpp | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/plugins/dashboard_pi/src/dashboard_pi.cpp b/plugins/dashboard_pi/src/dashboard_pi.cpp
+index ef998b13c..ca7fae601 100644
+--- a/plugins/dashboard_pi/src/dashboard_pi.cpp
++++ b/plugins/dashboard_pi/src/dashboard_pi.cpp
+@@ -40,6 +40,9 @@
+ 
+ #include <typeinfo>
+ #include "dashboard_pi.h"
++#ifdef __OCPN__IOS__
++#include <wx/aui/floatpane.h>
++#endif
+ #include "icons.h"
+ #include "wx/jsonreader.h"
+ #include "wx/jsonwriter.h"
+@@ -5815,7 +5818,9 @@ void DashboardWindow::OnSize(wxSizeEvent &event) {
+   wxWindow *frame = GetParent();
+   // The frame, not this window: at startup with the pane restored, the window had
+   // its height and the frame below it stayed black.
+-  if (!busy && frame && frame->IsTopLevel() && need.y > 0 &&
++  // Only a floating frame: a window that is built again has the main frame as its
++  // parent until AUI floats it, and the chart got the height of the instruments.
++  if (!busy && dynamic_cast<wxAuiFloatingFrame *>(frame) && need.y > 0 &&
+       abs(frame->GetClientSize().y - need.y) > 2) {
+     busy = true;
+     frame->SetClientSize(wxSize(frame->GetClientSize().x, need.y));
+-- 
+2.54.0 (Apple Git-157)
+

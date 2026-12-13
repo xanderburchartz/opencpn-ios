@@ -1,0 +1,284 @@
+From 19b3562d461756e353b1dfd14199740c23d43d1b Mon Sep 17 00:00:00 2001
+From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 12:19:32 +0100
+Subject: [PATCH] gps upload: on iOS, stop waiting for a connection that fails;
+ send waypoints over the network
+
+Sending a route to a TCP connection waited up to 10 s in steps of 1 s, in
+which the dialog did not respond. On iOS wait in short steps and stop when
+the connection is refused or the user cancels. Without a connection report an
+error: for a connection that is set up already it said Transmitted. Find the
+driver of a network connection by its full name for a waypoint too, as for a
+route; a waypoint could not be sent to one. A second tap on Send while the
+dialog waits is ignored. Other platforms are not changed (inside
+__OCPN__IOS__).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/include/gui/n0183_ctx_factory.h      |  3 ++
+ gui/include/gui/send_to_gps_dlg.h        |  7 ++++
+ gui/src/route_gui.cpp                    |  3 ++
+ gui/src/route_point_gui.cpp              |  3 ++
+ gui/src/send_to_gps_dlg.cpp              | 10 ++++++
+ model/include/model/comm_drv_n0183_net.h |  8 +++++
+ model/include/model/comm_n0183_output.h  |  3 ++
+ model/src/comm_drv_n0183_net.cpp         |  6 ++++
+ model/src/comm_n0183_output.cpp          | 44 ++++++++++++++++++++++++
+ 9 files changed, 87 insertions(+)
+
+diff --git a/gui/include/gui/n0183_ctx_factory.h b/gui/include/gui/n0183_ctx_factory.h
+index 89cc4f12b..355cd5caa 100644
+--- a/gui/include/gui/n0183_ctx_factory.h
++++ b/gui/include/gui/n0183_ctx_factory.h
+@@ -61,6 +61,9 @@ static N0183DlgCtx GetDialogCtx(SendToGpsDlg* dialog) {
+     dialog->SetMessage(wxString(s));
+   };
+   dlg_ctx.confirm_overwrite = []() { return ConfirmOverwrite(); };
++#ifdef __OCPN__IOS__
++  dlg_ctx.is_cancelled = [dialog]() { return dialog && dialog->IsCancelled(); };
++#endif
+   return dlg_ctx;
+ }
+ 
+diff --git a/gui/include/gui/send_to_gps_dlg.h b/gui/include/gui/send_to_gps_dlg.h
+index 24b68e311..15b86ddfd 100644
+--- a/gui/include/gui/send_to_gps_dlg.h
++++ b/gui/include/gui/send_to_gps_dlg.h
+@@ -76,6 +76,9 @@ public:
+   void SetWaypoint(RoutePoint* pRoutePoint) { m_pRoutePoint = pRoutePoint; }
+   wxGauge* GetProgressGauge() { return m_pgauge; }
+   void SetMessage(wxString message);
++#ifdef __OCPN__IOS__
++  bool IsCancelled() const { return m_cancelled; }
++#endif
+ 
+ private:
+   void CreateControls(const wxString& hint);
+@@ -90,6 +93,10 @@ private:
+   wxButton* m_CancelButton;
+   wxButton* m_SendButton;
+   wxStaticText* premtext;
++#ifdef __OCPN__IOS__
++  bool m_sending = false;    // the dialog responds while it waits to connect
++  bool m_cancelled = false;  // Cancel meanwhile: OnSendClick closes the dialog
++#endif
+ };
+ 
+ #endif  // SENDTOGPSDLG_H_
+diff --git a/gui/src/route_gui.cpp b/gui/src/route_gui.cpp
+index 5d32b9ad6..d3845b4b5 100644
+--- a/gui/src/route_gui.cpp
++++ b/gui/src/route_gui.cpp
+@@ -626,6 +626,9 @@ int RouteGui::SendToGPS(const wxString &com_name, bool bsend_waypoints,
+   result = SendRouteToGPS_N0183(&m_route, com_name, bsend_waypoints, *g_pMUX,
+                                 dlg_ctx);
+   ::wxEndBusyCursor();
++#ifdef __OCPN__IOS__
++  if (result != 0 && dlg_ctx.is_cancelled()) return false;  // no message
++#endif
+ 
+   wxString msg;
+   if (0 == result)
+diff --git a/gui/src/route_point_gui.cpp b/gui/src/route_point_gui.cpp
+index 687d1c555..22c8a0173 100644
+--- a/gui/src/route_point_gui.cpp
++++ b/gui/src/route_point_gui.cpp
+@@ -916,6 +916,9 @@ bool RoutePointGui::SendToGPS(const wxString &com_name, SendToGpsDlg *dialog) {
+   ::wxBeginBusyCursor();
+   int result = SendWaypointToGPS_N0183(&m_point, com_name, *g_pMUX, dlg_ctx);
+   ::wxEndBusyCursor();
++#ifdef __OCPN__IOS__
++  if (result != 0 && dlg_ctx.is_cancelled()) return false;  // no message
++#endif
+ 
+   wxString msg;
+   if (0 == result)
+diff --git a/gui/src/send_to_gps_dlg.cpp b/gui/src/send_to_gps_dlg.cpp
+index c3ea9325c..b57bb786a 100644
+--- a/gui/src/send_to_gps_dlg.cpp
++++ b/gui/src/send_to_gps_dlg.cpp
+@@ -214,6 +214,10 @@ void SendToGpsDlg::SetMessage(wxString msg) {
+ }
+ 
+ void SendToGpsDlg::OnSendClick(wxCommandEvent& event) {
++#ifdef __OCPN__IOS__
++  if (m_sending) return;
++  m_sending = true;
++#endif
+   //    Get the selected comm port
+   wxString src = m_itemCommListBox->GetValue();
+   int tail = src.Find(" - ");
+@@ -242,6 +246,12 @@ void SendToGpsDlg::OnSendClick(wxCommandEvent& event) {
+ }
+ 
+ void SendToGpsDlg::OnCancelClick(wxCommandEvent& event) {
++#ifdef __OCPN__IOS__
++  if (m_sending) {
++    m_cancelled = true;
++    return;
++  }
++#endif
+   //    Show( false );
+   //    event.Skip();
+   Close();
+diff --git a/model/include/model/comm_drv_n0183_net.h b/model/include/model/comm_drv_n0183_net.h
+index e09ef19fe..d6f234a6e 100644
+--- a/model/include/model/comm_drv_n0183_net.h
++++ b/model/include/model/comm_drv_n0183_net.h
+@@ -75,6 +75,11 @@ public:
+ 
+   const wxSocketBase* GetSock() const { return m_sock; }
+ 
++#ifdef __OCPN__IOS__
++  /** Last attempt to connect failed, e. g. refused; false while trying. */
++  bool IsConnectFailed() const { return m_connect_failed; }
++#endif
++
+   bool SendMessage(std::shared_ptr<const NavMsg> msg,
+                    std::shared_ptr<const NavAddr> addr) override;
+ 
+@@ -129,6 +134,9 @@ private:
+   int m_dog_value;
+   std::chrono::time_point<std::chrono::steady_clock> m_connect_time;
+   bool m_rx_connect_event;
++#ifdef __OCPN__IOS__
++  bool m_connect_failed = false;
++#endif
+ 
+   SocketTimer m_socket_timer;
+   SocketReadWatchdogTimer m_socketread_watchdog_timer;
+diff --git a/model/include/model/comm_n0183_output.h b/model/include/model/comm_n0183_output.h
+index 827204ad6..96833ff0d 100644
+--- a/model/include/model/comm_n0183_output.h
++++ b/model/include/model/comm_n0183_output.h
+@@ -60,6 +60,9 @@ public:
+   std::function<void(void)> pulse;
+   std::function<void(const std::string&)> set_message;
+   std::function<bool()> confirm_overwrite;
++#ifdef __OCPN__IOS__
++  std::function<bool()> is_cancelled = []() { return false; };
++#endif
+ 
+   N0183DlgCtx()
+       : set_value([](int) {}),
+diff --git a/model/src/comm_drv_n0183_net.cpp b/model/src/comm_drv_n0183_net.cpp
+index ca0c31ae8..16fa57b4b 100644
+--- a/model/src/comm_drv_n0183_net.cpp
++++ b/model/src/comm_drv_n0183_net.cpp
+@@ -308,6 +308,9 @@ void CommDriverN0183Net::OnTimerSocket() {
+       m_rx_connect_event = false;
+       //  Stop DATA watchdog, may be restarted on successful connection.
+       m_socketread_watchdog_timer.Stop();
++#ifdef __OCPN__IOS__
++      m_connect_failed = false;
++#endif
+       tcp_socket->Connect(m_addr, false);
+ 
+       // schedule another connection attempt, in case this one fails
+@@ -389,6 +392,9 @@ void CommDriverN0183Net::OnSocketEvent(wxSocketEvent& event) {
+     }
+ 
+     case wxSOCKET_LOST: {
++#ifdef __OCPN__IOS__
++      m_connect_failed = true;
++#endif
+       m_driver_stats.available = GetSock()->IsOk();
+       using namespace std::chrono;
+       if (m_params.NetProtocol == TCP || m_params.NetProtocol == GPSD) {
+diff --git a/model/src/comm_n0183_output.cpp b/model/src/comm_n0183_output.cpp
+index c2ae9c850..98a5949df 100644
+--- a/model/src/comm_n0183_output.cpp
++++ b/model/src/comm_n0183_output.cpp
+@@ -22,6 +22,7 @@
+  */
+ 
+ // For compilers that support precompilation, includes "wx.h".
++#include <chrono>
+ #include <wx/wxprec.h>
+ #ifndef WX_PRECOMP
+ #include <wx/wx.h>
+@@ -228,16 +229,33 @@ bool CreateOutputConnection(const wxString& com_name,
+       dlg_ctx.pulse();
+ 
+       if (drv_net_n0183) {
++#ifdef __OCPN__IOS__
++        // iOS: the same 10 s in short steps, so that the dialog keeps
++        // responding, and no longer than needed: until the connection is
++        // refused or the user cancels.
++        const auto give_up =
++            std::chrono::steady_clock::now() + std::chrono::seconds(10);
++        int loopCount = 1;
++#else
+         int loopCount = 10;  // seconds
++#endif
+         bool bconnected;
+         for (bconnected = false; !bconnected && (loopCount > 0); loopCount--) {
+           if (drv_net_n0183->GetSock()->IsConnected()) {
+             bconnected = true;
+             break;
+           }
++#ifdef __OCPN__IOS__
++          if (drv_net_n0183->IsConnectFailed() || dlg_ctx.is_cancelled()) break;
++          dlg_ctx.pulse();
++          wxYield();
++          wxMilliSleep(20);
++          if (std::chrono::steady_clock::now() < give_up) loopCount = 2;
++#else
+           dlg_ctx.pulse();
+           wxYield();
+           wxSleep(1);
++#endif
+         }
+         if (bconnected) {
+           msg = _("Connected to ");
+@@ -360,8 +378,16 @@ int SendRouteToGPS_N0183(Route* pr, const wxString& com_name,
+ 
+   auto& registry = CommDriverRegistry::GetInstance();
+ 
++#ifdef __OCPN__IOS__
++  // iOS: without a connection nothing is sent; it was reported as transmitted.
++  if (PrepareOutputChannel(com_name, dlg_ctx, params_save, b_restoreStream,
++                           btempStream) != 0 &&
++      com_name.Lower().StartsWith("tcp"))
++    return ERR_GPS_DRIVER_NOT_AVAILAIBLE;
++#else
+   PrepareOutputChannel(com_name, dlg_ctx, params_save, b_restoreStream,
+                        btempStream);
++#endif
+ 
+   std::string target_iface =
+       com_name.AfterFirst(':').ToStdString();  // For serial ports
+@@ -857,12 +883,30 @@ int SendWaypointToGPS_N0183(RoutePoint* prp, const wxString& com_name,
+ 
+   auto& registry = CommDriverRegistry::GetInstance();
+ 
++#ifdef __OCPN__IOS__
++  // iOS: without a connection nothing is sent; it was reported as transmitted.
++  if (PrepareOutputChannel(com_name, dlg_ctx, params_save, b_restoreStream,
++                           btempStream) != 0 &&
++      com_name.Lower().StartsWith("tcp"))
++    return ERR_GPS_DRIVER_NOT_AVAILAIBLE;
++#else
+   PrepareOutputChannel(com_name, dlg_ctx, params_save, b_restoreStream,
+                        btempStream);
++#endif
+ 
++#ifdef __OCPN__IOS__
++  // iOS: network drivers by their full name, as for a route; without it a
++  // waypoint could not be sent to a network connection.
++  std::string target_iface = com_name.AfterFirst(':').ToStdString();
++  if (com_name.Lower().StartsWith("udp") || com_name.Lower().StartsWith("tcp"))
++    target_iface = com_name.ToStdString();
++  auto& target_driver =
++      FindDriver(registry.GetDrivers(), target_iface, NavAddr::Bus::N0183);
++#else
+   auto& target_driver =
+       FindDriver(registry.GetDrivers(), com_name.AfterFirst(':').ToStdString(),
+                  NavAddr::Bus::N0183);
++#endif
+ 
+ #ifdef USE_GARMINHOST
+ #ifdef __WXMSW__
+-- 
+2.54.0 (Apple Git-157)
+

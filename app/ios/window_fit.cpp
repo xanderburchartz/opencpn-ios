@@ -31,6 +31,8 @@
 #include <QLineF>
 #include <QRegularExpression>
 #include <QElapsedTimer>
+#include <QEasingCurve>
+#include <QPropertyAnimation>
 #include <QGuiApplication>
 #include <QPointer>
 #include <QScreen>
@@ -70,6 +72,8 @@
 #include <QWidget>
 #include <QWindow>
 
+#include <wx/scrolwin.h>
+#include <wx/weakref.h>
 #include <wx/app.h>
 #include <wx/display.h>
 #include <wx/aui/floatpane.h>
@@ -116,10 +120,13 @@ void ocpnios_RelayoutOverlays();  // frame_ios.cpp
 void ocpnios_ListButtons(wxWindow* top);  // connections_ios.cpp
 void ocpnios_RoundWindow(QWidget* w, double radius);  // action_sheet.mm
 QRect ocpnios_ToolbarRect();  // toolbar_ios.cpp
+void ocpnios_PanelScaleFit(QWidget* top);  // panel_resize_ios.cpp
+QRect ocpnios_StatusBoxRect();  // status_panel.cpp
 void ocpnios_ShowMenuSheet(const QList<QAction*>& menus, QWidget* anchor,
                            const QString& cancel);  // action_sheet.mm
 void ocpnios_AlertLook(QWidget* dialog);  // fit_width.cpp
 void ocpnios_SecondaryClick(const QPointF& global);  // pinch_zoom.cpp
+bool ocpnios_UnderModal(QWidget* top);               // modal_guard_ios.cpp
 void ocpnios_AlertStyle(QWidget* dialog);  // fit_width.cpp
 void ocpnios_HideStartupBusy();            // startup_busy.mm
 QRect ocpnios_AppWindowRect();            // app_window.mm
@@ -189,6 +196,9 @@ void ocpnios_PopoverArrow(QWidget* w, int side, const QPoint& tip, const QColor&
                           bool edge);
 void ocpnios_PopoverArrowHide(QWidget* w);
 QColor ocpnios_NightTint(const QColor& c);  // night_filter.cpp
+void ocpnios_WatchdogSwitches(wxListCtrl* lc);  // watchdog_ios.cpp
+
+void ocpnios_GrabAbove(QWidget* sheet, bool on);  // app_window.mm
 
 namespace {
 
@@ -423,6 +433,17 @@ void FitMessageBox(QMessageBox* mb) {
 // (simulator 11 nov 2026).
 void RoundPanel(QWidget* w) { ocpnios_RoundWindow(w, 10); }
 
+// Rounded corners for a sheet or card, once each time it is shown: the window's native
+// view lost them when the panel was closed and opened again (GRIB on an iPad, 9 Dec 2026).
+void RoundOncePerShow(QWidget* w) {
+  const qint64 seq = w->property("ocpnios_shownseq").toLongLong();
+  const QVariant done = w->property("ocpnios_rounded");
+  if (done.isValid() && done.toLongLong() == seq) return;
+  w->setProperty("ocpnios_rounded", seq);
+  QPointer<QWidget> guard(w);
+  QTimer::singleShot(0, w, [guard]() { if (guard) ocpnios_RoundWindow(guard, 12); });
+}
+
 // Groot scherm (iPad, iPad-app op de Mac): ook de korte kant minstens 700 pt.
 bool LargeScreen(const QRect& avail) { return std::min(avail.width(), avail.height()) >= 700; }
 
@@ -434,12 +455,30 @@ int HalfPanelHeight(const QRect& avail) {
                                                                 : avail.height() / 2;
 }
 
+// A panel (kind 3) on an iPad: a card floating at the left, as in Apple Maps (Xander,
+// 5 Dec 2026: "Bouw het op de iPad maar als Apple kaarten"), with a margin all round and
+// the same detents as on an iPhone. The chart beside and behind it stays in use.
+constexpr int kCardWidth = 400;
+constexpr int kCardMargin = 10;
+bool PanelCard(const QRect& avail) { return LargeScreen(avail); }
+
 // Breedte van een blad. iPad: als een iOS-blad in het midden, hooguit 720 pt, ook
 // liggend; schermvullend oogde als een desktopvenster (Xander 26 nov 2026: "bij kantelen
 // zijn de menuschermen op de iPad helemaal schermvullend"). iPhone: de volle breedte.
 int SheetWidth(const QRect& avail, int sheet) {
+  if (sheet == 3 && PanelCard(avail)) return std::min(kCardWidth, avail.width() - 2 * kCardMargin);
   if (sheet == 3 || !LargeScreen(avail)) return avail.width();
   return std::min(avail.width() - 40, 720);
+}
+
+// A sheet that shows two things side by side (Polar on an iPad in landscape: diagram and
+// table, design B-15) may be wider: up to 1088 pt, the width in the design (about four
+// fifths of a 13-inch iPad), with the chart showing on both sides of it.
+int SheetWidthFor(QWidget* w, const QRect& avail, int sheet) {
+  if (w && w->property("ocpnios_sheet_wide").toBool() && sheet != 3 && LargeScreen(avail) &&
+      avail.width() > avail.height())
+    return std::min(avail.width() - 120, 1088);
+  return SheetWidth(avail, sheet);
 }
 
 // Ruimte boven een groot blad, zodat de kaart erachter zichtbaar blijft zoals bij iOS.
@@ -547,13 +586,33 @@ void PlacePopover(QWidget* w, const QRect& avail) {
   w->setProperty("ocpnios_arrow_rect", arrow);
   // The arrow in the colour of the header it joins (the sheet colour). At dusk and night
   // the window is dimmed red by its own filter, which does not reach this native view:
-  // the same red here, without the grey edge (night_filter.cpp).
+  // the same red here (night_filter.cpp). The thin edge as on the window, also at night:
+  // without it the dark arrow was not to be seen over the dark header of the window under
+  // it (polar diagram's View, iPad, design B-15).
   QColor fill = w->palette().color(QPalette::Window);
   if (ocpnios_UiLook() >= kUiDusk) fill = ocpnios_NightTint(fill);
-  ocpnios_PopoverArrow(w, side, tip, fill, ocpnios_UiLook() < kUiDusk);
+  ocpnios_PopoverArrow(w, side, tip, fill, true);
 }
 
 void EnsureGrabber(QWidget* dialog, QWidget* header);  // below
+
+// How long opening and closing a window takes for the user (OCI-124): one line in the log
+// per window, in ms since the finger left the screen.
+QElapsedTimer g_tapTime;
+qint64 SinceTap() { return g_tapTime.isValid() ? g_tapTime.elapsed() : -1; }
+void LogSheetOpen(QWidget* w, qint64 shown, qint64 slides) {
+  wxLogMessage("opencpn-ios: sheet '%s' open: shown %lld, slides %lld, in place %lld ms after the tap",
+               wxString::FromUTF8(w->windowTitle().toUtf8().constData()), (long long)shown,
+               (long long)slides, (long long)SinceTap());
+}
+void LogSheetClose(QWidget* w) {
+  const wxString title = wxString::FromUTF8(w->windowTitle().toUtf8().constData());
+  const qint64 hidden = SinceTap();
+  QTimer::singleShot(0, qApp, [title, hidden]() {
+    wxLogMessage("opencpn-ios: sheet '%s' close: hidden %lld, app free %lld ms after the tap",
+                 title, (long long)hidden, (long long)SinceTap());
+  });
+}
 
 // Done and Cancel back in a popover's header: it is modal (taps beside it do not reach
 // the app) or it becomes a panel. Only the buttons the popover hid.
@@ -608,6 +667,11 @@ void PopoverToPanel(QWidget* w) {
 void FitToScreen(QWidget* w) {
   // Shown as an iOS alert (alert_ios.mm): the dialog itself stays out of sight.
   if (w->property("ocpnios_nativealert").toBool()) return;
+  // A panel being dragged by its grabber: the finger places it (PanelGrabber).
+  if (w->property("ocpnios_dragging").toBool()) return;
+  // Sliding in or out: the animation places it, and it is fitted once more at the end.
+  if (w->property("ocpnios_sliding").toBool()) return;
+  if (w->property("ocpnios_instruments").toBool()) ocpnios_PanelScaleFit(w);
   const QRect avail = UsableArea(w);
   if (!avail.isValid()) return;
   QRect g = w->geometry();
@@ -650,7 +714,7 @@ void FitToScreen(QWidget* w) {
       w->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
       if (wxWindow* ww = wxWindow::QtRetrieveWindowPointer(w)) ww->SetMaxSize(wxDefaultSize);
     }
-    g.setWidth(SheetWidth(avail, sheet));
+    g.setWidth(SheetWidthFor(w, avail, sheet));
     // wx zet bij Fit() een minimum gelijk aan de desktopmaat (Tactics: 450 pt op 440).
     // Not wider than the sheet either: on an iPad a sheet is at most 720 pt, and Navico's
     // settings (minimum 1034 pt) ran off the right edge with Done (29 Nov 2026).
@@ -663,7 +727,14 @@ void FitToScreen(QWidget* w) {
       if (wxWindow* ww = wxWindow::QtRetrieveWindowPointer(w)) ww->SetMinSize(wxSize(mw, mh));
     }
   }
-  if (sheet == 2) g.setHeight(avail.height() - SheetTopGap(avail));
+  if (sheet == 2) {
+    // A full sheet the user dragged lower by its grabber (PanelGrabber) keeps that height,
+    // standing on the bottom edge.
+    const int full = avail.height() - SheetTopGap(avail);
+    const int uh = w->property("ocpnios_userh").toInt();
+    g.setHeight(uh > 0 ? std::min(uh, full) : full);
+    if (uh > 0 && w->minimumHeight() > g.height()) w->setMinimumHeight(0);
+  }
   // A sheet that says how high its content is (Settings, options_ios.cpp), on an iPad (and
   // the iPad app on a Mac): in the middle, no higher than that, at most 85% of the screen
   // (Xander, ronde 9: "niet groter dan nodig"). On an iPhone the large iOS sheet, which
@@ -685,7 +756,11 @@ void FitToScreen(QWidget* w) {
     // Liggend niet schermbreed maar hooguit 520 pt, zodat de kaart zichtbaar blijft
     // (GRIB liggend dekte de kaart bijna helemaal af, 10 nov 2026).
     const bool landscape = avail.width() > avail.height();
-    if (landscape) g.setWidth(std::min(avail.width(), 520));
+    const bool card = PanelCard(avail);
+    if (landscape && !card) g.setWidth(std::min(avail.width(), 520));
+    // A card ends above the bottom edge: no strip for the home indicator (the fill
+    // below still paints the ground under the content).
+    const int homeStrip = card ? 0 : HomeStrip(w);
     // Een zwevend AUI-paneel staat staand hooguit op 60%: de Navico-stuurautomaat
     // (koersboog, twee rijen standen, koersknoppen, melding) heeft op de iPhone ruim de
     // helft nodig (13 nov 2026).
@@ -714,7 +789,7 @@ void FitToScreen(QWidget* w) {
     }
     if (w->property("ocpnios_tall").toBool()) {
       // A table: the largest panel height, whatever its sizer asks.
-      g.setHeight(avail.height() * maxPct / 100 + HomeStrip(w));
+      g.setHeight(avail.height() * maxPct / 100 + homeStrip);
       if (w->minimumHeight() > g.height()) w->setMinimumHeight(0);
     } else if (wxWindow* ww = wxWindow::QtRetrieveWindowPointer(w))
       if (ww->GetSizer()) {
@@ -728,7 +803,7 @@ void FitToScreen(QWidget* w) {
           w->setMinimumHeight(0);
           ww->SetMinSize(wxSize(ww->GetMinSize().x, -1));
         }
-        g.setHeight(want + HomeStrip(w));
+        g.setHeight(want + homeStrip);
       } else if (dynamic_cast<wxAuiFloatingFrame*>(ww)) {
         // Zwevend AUI-paneel: geen eigen sizer; de hoogte van het paneel erin plus de
         // kopbalk (bij een QMainWindow de menuWidget).
@@ -776,6 +851,38 @@ void FitToScreen(QWidget* w) {
       return a->property("ocpnios_shownseq").toLongLong() <
              b->property("ocpnios_shownseq").toLongLong();
     });
+    if (PanelCard(avail)) {
+      // A card: at the left, right of a toolbar standing at the left edge, under one
+      // along the top; a later card beside the earlier ones while they fit, else above.
+      const int m = kCardMargin;
+      QRect area = avail.adjusted(m, m, -m, -m);
+      const QRect tb = ocpnios_ToolbarRect();
+      if (tb.isValid() && tb.height() > tb.width() && tb.left() < avail.left() + avail.width() / 2)
+        area.setLeft(std::max(area.left(), tb.right() + 1 + m));
+      else if (tb.isValid() && tb.width() >= tb.height() && tb.top() < avail.top() + avail.height() / 2)
+        area.setTop(std::max(area.top(), tb.bottom() + 1 + m));
+      // Above the SOG/COG box when the card would cover it: those values stay in view.
+      const QRect box = ocpnios_StatusBoxRect();
+      if (box.isValid() && box.right() >= area.left() && box.left() <= area.left() + width &&
+          box.top() > area.top() + area.height() / 2)
+        area.setBottom(std::min(area.bottom(), box.top() - 1 - m));
+      int h = std::min(height, area.height());
+      int left = area.left(), above = 0;
+      for (QWidget* o : earlier) {
+        if (left + o->width() + m + width <= area.right() + 1)
+          left += o->width() + m;
+        else
+          above = std::max(above, area.bottom() + 1 - o->y() + m);
+      }
+      if (above > 0) left = area.left();
+      h = std::min(h, std::max(80, area.height() - above));
+      xx = left;
+      y = area.bottom() + 1 - h - above;
+      const QRect card(xx, y, width, h);
+      if (card != w->geometry()) w->setGeometry(card);
+      RoundOncePerShow(w);
+      return;
+    }
     int beside = 0, below = 0;
     for (QWidget* o : earlier) {
       if (landscape && beside + o->width() + width <= avail.width())
@@ -789,8 +896,13 @@ void FitToScreen(QWidget* w) {
   // Blad: in het midden; een groot blad (soort 2) met een kier bovenaan, zodat het als
   // blad over de kaart ligt en niet als schermvullend venster.
   if (sheet == 1 || sheet == 2) xx = avail.left() + (avail.width() - width) / 2;
-  if (sheet == 2) y = avail.top() + SheetTopGap(avail);
-  if (wantH > 0) y = avail.top() + (avail.height() - height) / 2;
+  if (sheet == 2) y = avail.top() + avail.height() - height;  // on the bottom edge
+  if (wantH > 0) {
+    // On an iPad the edge at the top is 24 pt while the status bar is hidden, as at night, and
+    // 32 with it: always as with it, or the sheet moves at the change to day (OCI-165).
+    const int top = LargeScreen(avail) ? std::max(avail.top(), 32) : avail.top();
+    y = top + (avail.top() + avail.height() - top - height) / 2;
+  }
   // Zwevend paneel dat vrij moet staan (Navico-stuurautomaat): de eerste keer onderin,
   // rechts van de werkbalk; past het daar niet, dan onder de werkbalk. Daarna houdt het
   // de plek waar de gebruiker het heen sleept.
@@ -816,25 +928,38 @@ void FitToScreen(QWidget* w) {
   // landscape the Dashboard kept its x and covered part of the toolbar buttons.
   if (sheet == 4) {
     const QRect tb = ocpnios_ToolbarRect();
-    if (tb.isValid() && QRect(xx, y, width, height).intersects(tb) &&
-        tb.right() + 8 + width <= avail.left() + avail.width())
-      xx = tb.right() + 8;
+    if (tb.isValid() && QRect(xx, y, width, height).intersects(tb)) {
+      // Wider than the room beside the toolbar (Tactics or Dashboard as a row, OCI-76):
+      // as wide as that room; the instruments scroll sideways (InstrumentScroller).
+      const int room = avail.left() + avail.width() - 8 - (tb.right() + 8);
+      if (width > room && room >= 120) {
+        width = room;
+        if (w->minimumWidth() > width) w->setMinimumWidth(0);
+        if (wxWindow* ww = wxWindow::QtRetrieveWindowPointer(w))
+          ww->SetMinSize(wxSize(-1, ww->GetMinSize().y));
+      }
+      if (tb.right() + 8 + width <= avail.left() + avail.width()) xx = tb.right() + 8;
+    }
   }
   // Melding (ocpnios_alert): in het midden, ook na verschalen van het app-venster.
   if (sheet == 0 && w->property("ocpnios_alert").toBool()) {
     xx = avail.left() + (avail.width() - width) / 2;
     y = avail.top() + (avail.height() - height) / 2;
   }
+  // A sheet that rises above the keyboard (ocpnios_above_keyboard: that of a position), as an iOS sheet does; Qt would otherwise move every window
+  // up to show the field.
+  if (w->property("ocpnios_above_keyboard").toBool()) {
+    QInputMethod* im = QGuiApplication::inputMethod();
+    const int kh = im && im->isVisible() ? int(im->keyboardRectangle().height()) : 0;
+    if (kh > 0 && w->screen())
+      y = std::max(avail.top(), w->screen()->geometry().bottom() + 1 - kh - height);
+  }
   const QRect fitted(xx, y, width, height);
   if (fitted != w->geometry()) w->setGeometry(fitted);
   // Afgeronde hoeken voor bladen en panelen onderin, zoals iOS-bladen (Xander 26 nov
   // 2026: "dan zouden het wel afgeronde hoeken moeten zijn", "van elk veld dat zweeft
   // afgeronde hoeken"). Via de laag van het venster, zoals RoundPanel.
-  if (sheet >= 1 && sheet <= 3 && !w->property("ocpnios_rounded").toBool()) {
-    w->setProperty("ocpnios_rounded", true);
-    QPointer<QWidget> guard(w);
-    QTimer::singleShot(0, w, [guard]() { if (guard) ocpnios_RoundWindow(guard, 12); });
-  }
+  if (sheet >= 1 && sheet <= 3) RoundOncePerShow(w);
 }
 
 // Kolomkoppen van lijsten (wxListCtrl): OpenCPN geeft kolommen een breedte in tekens
@@ -974,8 +1099,9 @@ void ProgressLook(QWidget* dialog, wxGenericProgressDialog* pd) {
   // ("OpenCPN Chart Update", "OpenCPN ENC Prepare"): short, as on a chart plotter.
   wxString title = pd->GetTitle();
   if (title.StartsWith("OpenCPN ")) title = title.Mid(8);
+  wxStaticText* head = nullptr;
   if (!title.empty()) {
-    auto* head = new wxStaticText(pd, wxID_ANY, title, wxDefaultPosition, wxDefaultSize,
+    head = new wxStaticText(pd, wxID_ANY, title, wxDefaultPosition, wxDefaultSize,
                                   wxALIGN_CENTRE_HORIZONTAL);
     wxFont f = head->GetFont();
     f.SetWeight(wxFONTWEIGHT_SEMIBOLD);
@@ -990,9 +1116,22 @@ void ProgressLook(QWidget* dialog, wxGenericProgressDialog* pd) {
   // binnen die breedte neer (wxEXPAND).
   const QRect avail = UsableArea(dialog);
   const int maxw = avail.isValid() ? std::min(300, avail.width() - 32) : 300;
+  // Climatology's loading window names each file it reads; with the largest text a long
+  // name took two lines in a label of one, and the window changed height with every name.
+  // Its message is always two lines high, the text in the middle (B-42).
+  const wxString climTitle = pd->GetTitle();
+  const bool twoLines = climTitle == "Climatology" ||
+                        climTitle == wxGetTranslation("Climatology", "opencpn-climatology_pi");
   for (wxSizerItem* item : top->GetChildren()) {
-    if (auto* st = item->IsWindow() ? dynamic_cast<wxStaticText*>(item->GetWindow()) : nullptr)
-      st->SetMinSize(wxSize(1, -1));
+    auto* st = item->IsWindow() ? dynamic_cast<wxStaticText*>(item->GetWindow()) : nullptr;
+    if (!st) continue;
+    int h = -1;
+    if (twoLines && st != head)
+      if (auto* ql = qobject_cast<QLabel*>(st->GetHandle())) {
+        h = 2 * QFontMetrics(ql->font()).lineSpacing();
+        ql->setMinimumHeight(h);
+      }
+    st->SetMinSize(wxSize(1, h));
   }
   dialog->setMaximumWidth(maxw);
   dialog->setMinimumWidth(std::min(270, maxw));
@@ -1009,10 +1148,28 @@ void ProgressLook(QWidget* dialog, wxGenericProgressDialog* pd) {
 
 void ElideTitle(QWidget* header);
 
-// Panel at the bottom (GRIB, autopilot, AIS list) as an iOS sheet with detents (review
-// point 10): a grabber at the top of its header; drag the header to a third, half or
-// almost all of the screen, drag it down to close. The panel keeps the chosen height
-// (FitToScreen). Taps on the header's buttons are theirs.
+// Panel at the bottom (GRIB, autopilot, AIS list) as an iOS sheet (review point 10): a
+// grabber at the top of its header; drag the header and the panel follows the finger and
+// stays where it is let go (Xander 7 Dec 2026: no fixed heights), up to almost all of the
+// screen; let go below a minimum and it closes. The panel keeps that height (FitToScreen).
+// Taps on the header's buttons are theirs.
+//
+// Smooth (B-10): a new height lets wx lay the whole panel out again, 117-490 ms a step
+// on an iPad. So the panel gets its largest height once when the drag starts and is only
+// moved while the finger moves (no layout); it gets its height once when let go.
+//
+// A full sheet (kind 2) has the same grabber (B-18), except the iPad's sheet in the middle
+// of the screen (Settings, "ocpnios_want_h"). A quick swipe down closes it, as on iOS.
+bool HasGrabber(QWidget* dlg) {
+  const int kind = dlg->property(kSheetProp).toInt();
+  if (kind == 3) return true;
+  if (kind != 2) return false;
+  return !(dlg->property("ocpnios_want_h").toInt() > 0 && LargeScreen(UsableArea(dlg)));
+}
+
+//
+// Settings has a header of its own (options_ios.cpp, a sizer row): there the window itself
+// is the "header" and only a press in its top strip drags (OCI-92).
 class PanelGrabber : public QObject {
  public:
   explicit PanelGrabber(QWidget* header) : QObject(header) {
@@ -1025,9 +1182,19 @@ class PanelGrabber : public QObject {
   void Place(QWidget* header) {
     // Only a panel at the bottom; a panel that became a popover again has none.
     QWidget* dlg = header->window();
-    if (dlg && dlg->property(kSheetProp).toInt() != 3) {
+    if (dlg && !HasGrabber(dlg)) {
       m_pill->hide();
+      ocpnios_GrabAbove(dlg, false);
       return;
+    }
+    if (dlg) {
+      // A touch just above the edge comes to the window itself (app_window.mm).
+      ocpnios_GrabAbove(dlg, true);
+      if (dlg != header && m_dlg != dlg) {
+        if (m_dlg) m_dlg->removeEventFilter(this);
+        m_dlg = dlg;
+        dlg->installEventFilter(this);
+      }
     }
     m_pill->move((header->width() - m_pill->width()) / 2, 5);
     m_pill->raise();
@@ -1039,8 +1206,13 @@ class PanelGrabber : public QObject {
     auto* header = qobject_cast<QWidget*>(obj);
     QWidget* dlg = header ? header->window() : nullptr;
     if (!dlg) return false;
-    if (dlg->property(kSheetProp).toInt() != 3 && ev->type() != QEvent::Show &&
-        ev->type() != QEvent::Resize)
+    if (obj == m_dlg) {  // only a touch above its edge, and the rest of that touch
+      const bool press = ev->type() == QEvent::MouseButtonPress;
+      if (!press && ev->type() != QEvent::MouseMove && ev->type() != QEvent::MouseButtonRelease)
+        return false;
+      if (press && static_cast<QMouseEvent*>(ev)->position().y() >= 0) return false;
+    }
+    if (ev->type() != QEvent::Show && ev->type() != QEvent::Resize && !HasGrabber(dlg))
       return false;
     switch (ev->type()) {
       case QEvent::Resize:
@@ -1049,11 +1221,16 @@ class PanelGrabber : public QObject {
         return false;
       case QEvent::MouseButtonPress: {
         auto* me = static_cast<QMouseEvent*>(ev);
+        if (header == dlg && me->position().y() >= kHeaderHeight) return false;
         m_startY = me->globalPosition().y();
         m_startH = dlg->height();
         m_bottom = dlg->geometry().bottom();
         m_drag = false;
         m_down = true;
+        m_clock.start();
+        m_lastY = m_startY;
+        m_lastT = 0;
+        m_speed = 0;
         // Accept it: otherwise the press went on to the window and the moves with it
         // (the header's buttons take their own presses before this).
         ev->accept();
@@ -1061,13 +1238,29 @@ class PanelGrabber : public QObject {
       }
       case QEvent::MouseMove: {
         if (!m_down) return false;
-        const qreal dy = static_cast<QMouseEvent*>(ev)->globalPosition().y() - m_startY;
+        const qreal y = static_cast<QMouseEvent*>(ev)->globalPosition().y();
+        const qreal dy = y - m_startY;
+        // Speed of the finger (pt per ms, down is positive) for a swipe that closes.
+        const qint64 t = m_clock.elapsed();
+        if (t > m_lastT) {
+          m_speed = (y - m_lastY) / qreal(t - m_lastT);
+          m_lastY = y;
+          m_lastT = t;
+        }
         if (!m_drag && std::abs(dy) < 8) return false;
-        m_drag = true;
-        dlg->setProperty("ocpnios_halfauto", QVariant());  // the user's height from now on
         const QRect avail = UsableArea(dlg);
-        const int h = std::clamp(int(m_startH - dy), 80, avail.height() * 92 / 100);
-        dlg->setGeometry(dlg->x(), m_bottom - h + 1, dlg->width(), h);
+        const bool full = dlg->property(kSheetProp).toInt() == 2;
+        m_max = full ? avail.height() - SheetTopGap(avail)
+                     : std::max(m_startH, avail.height() * 92 / 100);
+        if (!m_drag) {
+          m_drag = true;
+          dlg->setProperty("ocpnios_halfauto", QVariant());  // the user's height from now on
+          dlg->setProperty("ocpnios_dragging", true);       // FitToScreen leaves it alone
+          // Once: the largest height, the part not shown yet below the panel's bottom.
+          dlg->setGeometry(dlg->x(), m_bottom - m_startH + 1, dlg->width(), m_max);
+        }
+        m_h = std::clamp(int(m_startH - dy), kHeaderHeight, m_max);
+        dlg->move(dlg->x(), m_bottom - m_h + 1);
         return true;
       }
       case QEvent::MouseButtonRelease: {
@@ -1075,20 +1268,26 @@ class PanelGrabber : public QObject {
         m_down = false;
         if (!m_drag) return false;
         m_drag = false;
-        const QRect avail = UsableArea(dlg);
-        const int h = dlg->height();
-        const int third = avail.height() / 3;
-        if (h < m_startH && h < third - 40) {  // dragged down: close
+        dlg->setProperty("ocpnios_dragging", QVariant());
+        const int h = m_h;
+        // A full sheet: a quick swipe down closes it, from any height. It slides away first.
+        const bool swipe = m_clock.elapsed() - m_lastT < 100 && m_speed > 0.6;
+        if (dlg->property(kSheetProp).toInt() == 2 && h < m_startH &&
+            (swipe || h < kMinPanelHeight)) {
+          dlg->setProperty("ocpnios_userh", QVariant());
+          SlideDownAndClose(dlg);
+          return true;
+        }
+        if (h < m_startH && h < kMinPanelHeight) {  // dragged down below the minimum: close
           dlg->setProperty("ocpnios_userh", QVariant());
           dlg->setProperty("ocpnios_halfauto", QVariant());
+          dlg->setGeometry(dlg->x(), m_bottom - m_startH + 1, dlg->width(), m_startH);
           if (wxWindow* ww = wxWindow::QtRetrieveWindowPointer(dlg))
             ww->CallAfter([ww] { ww->Close(); });
           return true;
         }
-        int best = third;
-        for (int d : {third, avail.height() / 2, avail.height() * 9 / 10})
-          if (std::abs(d - h) < std::abs(best - h)) best = d;
-        dlg->setProperty("ocpnios_userh", best);
+        // Where it was let go: that height, laid out once.
+        dlg->setProperty("ocpnios_userh", std::max(h, int(kMinPanelHeight)));
         dlg->setProperty("ocpnios_halfauto", QVariant());
         FitToScreen(dlg);
         return true;
@@ -1099,20 +1298,214 @@ class PanelGrabber : public QObject {
   }
 
  private:
+  // Down off the screen, then closed the way the header closes it: Cancel when it has
+  // one, else Done (the plugin's own button, so its toolbar button is released as well;
+  // Climatology's stayed pressed after a plain Close). A window that stays open comes
+  // back at its full height.
+  static void SlideDownAndClose(QWidget* dlg) {
+    g_tapTime.start();  // the finger let go: this release is not seen elsewhere
+    QScreen* sc = dlg->screen() ? dlg->screen() : QGuiApplication::primaryScreen();
+    const int below = sc ? sc->geometry().bottom() + 1 : dlg->y() + dlg->height();
+    auto* a = new QPropertyAnimation(dlg, "pos", dlg);
+    a->setDuration(200);
+    a->setStartValue(dlg->pos());
+    a->setEndValue(QPoint(dlg->x(), below));
+    a->setEasingCurve(QEasingCurve::InCubic);
+    QPointer<QWidget> g(dlg);
+    QObject::connect(a, &QPropertyAnimation::finished, qApp, [g]() {
+      if (!g) return;
+      wxWindow* ww = wxWindow::QtRetrieveWindowPointer(g);
+      if (!ww) return;
+      ww->CallAfter([ww, g] {
+        if (!g) return;
+        auto* b = g->findChild<QPushButton*>("ocpnios_sheet_cancel");
+        if (!b || !b->isVisible()) b = g->findChild<QPushButton*>("ocpnios_sheet_done");
+        if (b && b->isVisible())
+          b->click();
+        else
+          ww->Close();
+        QTimer::singleShot(0, qApp, [g]() {
+          if (g && g->isVisible()) FitToScreen(g);
+        });
+      });
+    });
+    a->start(QAbstractAnimation::DeleteWhenStopped);
+  }
+
   QWidget* m_pill;
+  QPointer<QWidget> m_dlg;  // the window, when the header is a part of it
+  QElapsedTimer m_clock;
+  qreal m_lastY = 0, m_speed = 0;
+  qint64 m_lastT = 0;
   qreal m_startY = 0;
-  int m_startH = 0, m_bottom = 0;
+  int m_startH = 0, m_bottom = 0, m_max = 0, m_h = 0;
   bool m_down = false, m_drag = false;
+  // Below this, let go while dragging down, the panel closes (header plus a row).
+  static constexpr int kMinPanelHeight = 120;
 };
 
 void EnsureGrabber(QWidget* dialog, QWidget* header) {
-  if (!header || dialog->property(kSheetProp).toInt() != 3) return;
+  if (!header || !HasGrabber(dialog)) return;
   auto* g = static_cast<PanelGrabber*>(header->property("ocpnios_grabber").value<QObject*>());
   if (!g) {
     g = new PanelGrabber(header);
     header->setProperty("ocpnios_grabber", QVariant::fromValue<QObject*>(g));
   }
   g->Place(header);
+}
+
+// The keyboard over a sheet that was dragged lower: the sheet at its full height while a
+// field is typed in, as an iOS sheet does, and back at the user's height after it.
+void FullHeightForKeyboard(QWidget* w) {
+  if (!w || w->property(kSheetProp).toInt() != 2) return;
+  const int uh = w->property("ocpnios_userh").toInt();
+  if (uh <= 0) return;
+  w->setProperty("ocpnios_userh_kb", uh);
+  w->setProperty("ocpnios_userh", QVariant());
+  FitToScreen(w);
+  static bool s_watch = false;
+  if (s_watch) return;
+  s_watch = true;
+  QObject::connect(QGuiApplication::inputMethod(), &QInputMethod::visibleChanged, qApp, [] {
+    if (QGuiApplication::inputMethod()->isVisible()) return;
+    for (QWidget* t : QApplication::topLevelWidgets()) {
+      const int h = t->property("ocpnios_userh_kb").toInt();
+      if (h <= 0) continue;
+      t->setProperty("ocpnios_userh_kb", QVariant());
+      // Dragged meanwhile: that height counts.
+      if (t->property("ocpnios_userh").toInt() > 0) continue;
+      t->setProperty("ocpnios_userh", h);
+      if (t->isVisible()) FitToScreen(t);
+    }
+  });
+}
+
+// A sheet comes up from the bottom of the screen in one movement, as on iOS, once it is
+// laid out (B-17). Before, GRIB's panel showed in steps: wx's own window (a yellow strip),
+// the panel half way, then at its height. Now the window stays invisible from the moment it
+// shows until the main thread has been free for a moment (the layout steps after showing
+// it, FitToScreen at 0 and 250 ms, are done), and then slides up to its place.
+// While a sheet waits for its layout and slides in, the chart keeps its last picture:
+// grib_pi draws its message ("No valid GRIB file", a yellow strip) at the bottom of the
+// chart as soon as its window shows, and the panel covers it only once it is up. At most
+// a few seconds, also if a window goes away on the way.
+int g_chartFrozen = 0;
+void SetChartFrozen(bool on) {
+  g_chartFrozen = std::max(0, g_chartFrozen + (on ? 1 : -1));
+  for (QWidget* top : QApplication::topLevelWidgets())
+    if (auto* mw = qobject_cast<QMainWindow*>(top))
+      if (IsMainWindow(mw) && mw->centralWidget()) {
+        QWidget* c = mw->centralWidget();
+        const bool enable = g_chartFrozen == 0;
+        if (c->updatesEnabled() != enable) {
+          c->setUpdatesEnabled(enable);
+          if (enable) c->update();
+        }
+      }
+}
+// One freeze, undone once: by the end of the slide or after 4 s, whichever comes first.
+std::function<void()> FreezeChartOnce() {
+  SetChartFrozen(true);
+  auto done = std::make_shared<bool>(false);
+  std::function<void()> undo = [done]() {
+    if (*done) return;
+    *done = true;
+    SetChartFrozen(false);
+  };
+  QTimer::singleShot(4000, qApp, undo);
+  return undo;
+}
+
+// The chart of a window that goes away while it slides in (the Dashboard's own "Add
+// instrument", used out of sight by its quick screen): drawn again at once, not after 4 s.
+std::map<QObject*, std::function<void()>>& Thaws() {
+  static std::map<QObject*, std::function<void()>> m;
+  return m;
+}
+void ThawChartOf(QObject* w) {
+  auto it = Thaws().find(w);
+  if (it == Thaws().end()) return;
+  const std::function<void()> undo = it->second;
+  Thaws().erase(it);
+  undo();
+}
+
+bool SlidesIn(QWidget* w) {
+  if (w->property("ocpnios_nativealert").toBool()) return false;
+  const int kind = w->property(kSheetProp).toInt();
+  return kind == 2 || kind == 3;  // full sheets too (B-18)
+}
+
+void FitSheetContent(QWidget* top, bool force);  // below
+void SlideUp(QWidget* w, qint64 shown, const std::function<void()>& unfreeze) {
+  const qint64 slides = SinceTap();
+  w->setProperty("ocpnios_entering", QVariant());
+  if (!w->isVisible()) {
+    w->setWindowOpacity(1.0);
+    unfreeze();
+    return;
+  }
+  FitToScreen(w);
+  const QPoint to = w->pos();
+  QScreen* sc = w->screen() ? w->screen() : QGuiApplication::primaryScreen();
+  const int below = sc ? sc->geometry().bottom() + 1 : to.y() + w->height();
+  w->move(to.x(), std::max(below, to.y()));
+  w->setWindowOpacity(1.0);
+  auto* a = new QPropertyAnimation(w, "pos", w);
+  a->setDuration(300);
+  a->setStartValue(w->pos());
+  a->setEndValue(to);
+  a->setEasingCurve(QEasingCurve::OutCubic);
+  w->setProperty("ocpnios_sliding", true);
+  QPointer<QWidget> g(w);
+  QObject::connect(a, &QPropertyAnimation::finished, qApp, [g, unfreeze, shown, slides]() {
+    if (g) g->setProperty("ocpnios_sliding", QVariant());
+    if (g && g->isVisible()) {
+      FitToScreen(g);
+      FitSheetContent(g, false);
+      LogSheetOpen(g, shown, slides);
+    }
+    unfreeze();
+  });
+  a->start(QAbstractAnimation::DeleteWhenStopped);
+}
+
+// Invisible until laid out. A full sheet has its size at once: it slides as soon as the
+// first layout after showing it (the pass at 0 ms) is done (OCI-124: it waited 300 ms and
+// opening felt slow). A panel as high as its content can still change its height: once
+// 100 ms have passed and two short timers in a row came on time. At most 2.5 s.
+void SlideInWhenLaidOut(QWidget* w) {
+  if (w->property("ocpnios_entering").toBool()) return;
+  w->setProperty("ocpnios_entering", true);
+  w->setWindowOpacity(0.0);
+  const qint64 shown = SinceTap();
+  const std::function<void()> unfreeze = FreezeChartOnce();
+  ThawChartOf(w);
+  Thaws()[w] = unfreeze;
+  QObject::connect(w, &QObject::destroyed, qApp, [](QObject* o) { ThawChartOf(o); });
+  QPointer<QWidget> g(w);
+  auto since = std::make_shared<QElapsedTimer>();
+  auto last = std::make_shared<QElapsedTimer>();
+  since->start();
+  last->start();
+  auto onTime = std::make_shared<int>(0);
+  auto tick = std::make_shared<std::function<void()>>();
+  const bool full = w->property(kSheetProp).toInt() == 2;
+  constexpr int kStep = 16;
+  *tick = [g, full, since, last, onTime, tick, shown, unfreeze]() {
+    *onTime = last->restart() < kStep + 40 ? *onTime + 1 : 0;
+    const bool ready = full || (since->elapsed() >= 100 && *onTime >= 2) || since->elapsed() > 2500;
+    if (!g || ready) {
+      if (g)
+        SlideUp(g, shown, unfreeze);
+      else
+        unfreeze();
+      *tick = nullptr;  // breaks the cycle
+      return;
+    }
+    QTimer::singleShot(kStep, qApp, *tick);
+  };
+  QTimer::singleShot(full ? 1 : kStep, qApp, *tick);
 }
 
 void PlaceHeader(QWidget* dialog, QWidget* header) {
@@ -1212,6 +1605,53 @@ void ElideTitle(QWidget* header) {
     const int room = std::max(40, title->width() - 4);
     QString main, sub;
     ShortTitle(full, &main, &sub);
+    // A name that must stay readable (a dashboard's, B-20, Xander 8 Dec 2026: "dan maar
+    // over 2 regels"): over two lines, broken between words, before anything is cut off.
+    // Two lines of 17 px fit in the header's 64 pt. Too long for that: a smaller font,
+    // down to 12 px, as iOS shrinks a title to fit, and below 15 px on three lines (three
+    // of 14 px fit in the header's 64 pt); only when even that is too little is the end
+    // cut off.
+    if (sub.isEmpty() && title->window()->property("ocpnios_title_wrap").toBool() &&
+        title->fontMetrics().horizontalAdvance(main) > room) {
+      const QStringList words = main.split(' ', Qt::SkipEmptyParts);
+      QStringList lines;
+      int px = 17;
+      for (; px >= 12; px--) {
+        QFont f = title->font();
+        f.setPixelSize(px);
+        f.setWeight(QFont::DemiBold);
+        const QFontMetrics fm(f);
+        const int maxLines = px < 15 ? 3 : 2;
+        lines.clear();
+        QString line;
+        for (const QString& w : words) {
+          const QString next = line.isEmpty() ? w : line + ' ' + w;
+          if (!line.isEmpty() && fm.horizontalAdvance(next) > room) {
+            lines << line;
+            line = w;
+          } else {
+            line = next;
+          }
+        }
+        if (!line.isEmpty()) lines << line;
+        bool fits = lines.size() <= maxLines;
+        for (const QString& l : lines) fits = fits && fm.horizontalAdvance(l) <= room;
+        if (fits || px == 12) {
+          if (lines.size() > maxLines) {
+            QString rest = lines.mid(maxLines - 1).join(' ');
+            lines = lines.mid(0, maxLines - 1);
+            lines << rest;
+          }
+          for (QString& l : lines) l = fm.elidedText(l, Qt::ElideRight, room).toHtmlEscaped();
+          break;
+        }
+      }
+      title->setTextFormat(Qt::RichText);
+      title->setText(QString("<div style='font-size:%1px; font-weight:600'>%2</div>")
+                         .arg(px)
+                         .arg(lines.join("<br>")));
+      return;
+    }
     main = title->fontMetrics().elidedText(main, Qt::ElideRight, room);
     if (sub.isEmpty()) {
       title->setTextFormat(Qt::PlainText);
@@ -1228,6 +1668,19 @@ void ElideTitle(QWidget* header) {
     }
   }
 }
+
+// Calls a function when the watched widget changes size (owned by `parent`).
+class ResizeCall : public QObject {
+ public:
+  ResizeCall(QObject* parent, std::function<void()> f) : QObject(parent), m_f(std::move(f)) {}
+  bool eventFilter(QObject*, QEvent* ev) override {
+    if (ev->type() == QEvent::Resize) m_f();
+    return false;
+  }
+
+ private:
+  std::function<void()> m_f;
+};
 
 class TitleResize : public QObject {
  public:
@@ -1454,6 +1907,9 @@ void UpdateSheetScroll(QWidget* dialog) {
   // "Active Route Windows" 0 pt hoog, keuzelijst buiten het blok Options). Op de volle
   // inhoudshoogte indelen; ook na wx' eigen indeling bij een maatwijziging (daarom na
   // deze event-ronde).
+  // The same height for wx itself: a window that lays itself out later (the autopilot's
+  // Settings with new values every half second) squeezed the content into the dialog again.
+  ww->SetVirtualSize(-1, contentH);
   ww->GetSizer()->SetDimension(0, 0, dialog->width(), contentH);
   QPointer<QWidget> guard(dialog);
   QTimer::singleShot(0, dialog, [guard, ww, contentH]() {
@@ -1583,11 +2039,15 @@ void FitSheetContent(QWidget* top, bool force = false) {
   // Grids that still run off the right now that the sheet has its width; once more when
   // wx has laid the sheet out again after this (a notebook page chosen, its scroll range).
   ocpnios_FitWideGrids(ww);
+  // Its labels over more lines: higher than the scroll area was made for, which left the
+  // last rows 0 high (autopilot Settings on a 402 pt iPhone: Snapshots and Close, OCI-150).
+  UpdateSheetScroll(top);
   QPointer<QWidget> g(top);
   QTimer::singleShot(300, top, [g]() {
     // Properties windows are hidden on Done, not destroyed.
     if (!g || !g->isVisible()) return;
     if (wxWindow* w = wxWindow::QtRetrieveWindowPointer(g)) ocpnios_FitWideGrids(w);
+    UpdateSheetScroll(g);
   });
 }
 
@@ -1725,19 +2185,99 @@ void ScrollFieldAboveKeyboard(QWidget* field) {
   if (!sc) return;
   const QRect sg = sc->geometry();
   const int limit = sg.height() * 45 / 100;
+  const int delta = field->mapToGlobal(QPoint(0, field->height())).y() - sg.top() - limit;
+  if (delta <= 0) return;
+  QAbstractScrollArea* first = nullptr;
   for (QWidget* p = field->parentWidget(); p; p = p->parentWidget()) {
     auto* sa = qobject_cast<QAbstractScrollArea*>(p);
     if (!sa) continue;
+    if (!first) first = sa;
     QScrollBar* vb = sa->verticalScrollBar();
     if (!vb || vb->maximum() <= 0) continue;
-    const int bottom = field->mapToGlobal(QPoint(0, field->height())).y() - sg.top();
-    const int delta = bottom - limit;
-    if (delta <= 0) return;
+    // A wx page counts its bar in scroll units (10 px on the connection page, OCI-110):
+    // scroll there only with room enough for the whole distance, else room below.
+    if (auto* page = dynamic_cast<wxScrolledWindow*>(wxWindow::QtRetrieveWindowPointer(sa))) {
+      int ux = 0, uy = 0;
+      page->GetScrollPixelsPerUnit(&ux, &uy);
+      if (uy > 1) {
+        if ((vb->maximum() - vb->value()) * uy < delta) {
+          first = sa;  // the room goes under this page
+          break;
+        }
+        int vx = 0, vy = 0;
+        page->GetViewStart(&vx, &vy);
+        page->Scroll(-1, vy + (delta + uy - 1) / uy);
+        return;
+      }
+    }
     const int target = std::min(vb->maximum(), vb->value() + delta);
     if (target == vb->value()) return;
     vb->setSliderPosition(target);
     vb->triggerAction(QAbstractSlider::SliderMove);
     return;
+  }
+  // A page that fits has nothing to scroll (Settings > Units on an iPhone mini, the
+  // variation field low on the page, OCI-72, 11 Dec 2026): Qt moved the whole sheet up,
+  // its header with Done under the status bar. Room under the page while the keyboard is
+  // up, then the same scroll; the page gets its own size back when the keyboard goes.
+  auto* sw = first ? dynamic_cast<wxScrolledWindow*>(wxWindow::QtRetrieveWindowPointer(first))
+                   : nullptr;
+  if (!sw) return;
+  // The room is a spacer at the end of the page's sizer: a plain SetVirtualSize was undone
+  // at once by the next FitInside (the connection editor, OCI-110, 11 Dec 2026).
+  struct Roomy {
+    wxWeakRef<wxWindow> page;
+    wxSizerItem* spacer;
+  };
+  static std::vector<Roomy> s_roomy;
+  static bool s_watch = false;
+  if (!s_watch) {
+    s_watch = true;
+    QObject::connect(QGuiApplication::inputMethod(), &QInputMethod::visibleChanged, qApp, [] {
+      if (QGuiApplication::inputMethod()->isVisible()) return;
+      for (Roomy& r : s_roomy) {
+        auto* page = dynamic_cast<wxScrolledWindow*>(r.page.get());
+        if (!page) continue;
+        if (wxSizer* sz = page->GetSizer()) {
+          size_t i = 0;
+          for (wxSizerItem* it : sz->GetChildren()) {
+            if (it == r.spacer) {
+              sz->Remove(int(i));
+              break;
+            }
+            ++i;
+          }
+          page->Layout();
+        }
+        page->FitInside();
+      }
+      s_roomy.clear();
+    });
+  }
+  int ppx = 0, ppy = 0;
+  sw->GetScrollPixelsPerUnit(&ppx, &ppy);
+  if (wxSizer* sz = sw->GetSizer()) {
+    // Enough to scroll by delta from where the page is now: a page shorter than the
+    // sheet has empty room under its content, which the spacer must fill first.
+    int vx0 = 0, vy0 = 0;
+    sw->GetViewStart(&vx0, &vy0);
+    const int need = vy0 * std::max(ppy, 1) + sw->GetClientSize().y + delta - sz->GetMinSize().y;
+    s_roomy.push_back({wxWeakRef<wxWindow>(sw), sz->AddSpacer(std::max(delta, need))});
+    sw->Layout();
+    sw->FitInside();
+  } else {
+    const wxSize vs = sw->GetVirtualSize();
+    sw->SetVirtualSize(vs.x, vs.y + delta);
+    s_roomy.push_back({wxWeakRef<wxWindow>(sw), nullptr});
+  }
+  // The scroll bar counts in the page's scroll units (10 px on the connection page).
+  int vx = 0, vy = 0;
+  sw->GetViewStart(&vx, &vy);
+  if (ppy > 1) {
+    sw->Scroll(-1, vy + (delta + ppy - 1) / ppy);
+  } else if (QScrollBar* vb = first->verticalScrollBar(); vb && vb->maximum() > 0) {
+    vb->setSliderPosition(std::min(vb->maximum(), vb->value() + delta));
+    vb->triggerAction(QAbstractSlider::SliderMove);
   }
 }
 
@@ -1786,6 +2326,137 @@ bool HoldsInstruments(wxWindow* w) {
   }
   return false;
 }
+
+// The Dashboard or Tactics window inside a panel (its instruments are its children).
+QWidget* InstrumentsWidget(wxWindow* w) {
+  if (!w) return nullptr;
+  for (wxWindow* c : w->GetChildren()) {
+    if (c->IsTopLevel()) continue;
+    const std::string n = typeid(*c).name();
+    if (n.find("DashboardWindow") != std::string::npos ||
+        n.find("TacticsWindow") != std::string::npos)
+      return c->GetHandle();
+    if (QWidget* q = InstrumentsWidget(c)) return q;
+  }
+  return nullptr;
+}
+
+// An instrument panel higher than the room it gets (Tactics with four instruments or more
+// on an iPhone in landscape: wx squeezed the last one to nothing, a swipe did nothing;
+// B-11) scrolls with a vertical swipe; the chart under it does not move. Not the panel
+// grows (a higher panel crashed before, Metal texture, 5 Dec 2026) but the instruments'
+// window inside it: at the first press it gets the height its instruments need and is
+// moved up and down within the panel. A tap stays the instrument's. When wx lays the
+// panel out again the window is back to the panel's height; the next press grows it again.
+class InstrumentScroller : public QObject {
+ public:
+  using QObject::QObject;
+
+ protected:
+  bool eventFilter(QObject* obj, QEvent* ev) override {
+    const QEvent::Type t = ev->type();
+    if (t == QEvent::Resize && obj->isWidgetType() &&
+        static_cast<QWidget*>(obj)->isWindow() &&
+        obj->property("ocpnios_instruments").toBool()) {
+      Reset(static_cast<QWidget*>(obj));
+      return false;
+    }
+    if (t != QEvent::MouseButtonPress && t != QEvent::MouseMove &&
+        t != QEvent::MouseButtonRelease)
+      return false;
+    if (!obj->isWidgetType()) return false;
+    QWidget* top = static_cast<QWidget*>(obj)->window();
+    if (!top || !top->property("ocpnios_instruments").toBool()) return false;
+    if (obj->property("ocpnios_panel_grip").toBool()) return false;
+    // A row (Tactics or Dashboard laid out as a row, OCI-76) scrolls sideways.
+    const QPointF gp = static_cast<QMouseEvent*>(ev)->globalPosition();
+    if (t == QEvent::MouseButtonPress) {
+      m_pane = InstrumentsWidget(wxWindow::QtRetrieveWindowPointer(top));
+      m_horiz = m_pane && IsRow(m_pane);
+      m_down = m_pane && Grow(m_pane, m_horiz);
+      m_drag = false;
+      m_startY = m_lastY = m_horiz ? gp.x() : gp.y();
+      return false;
+    }
+    if (!m_down || !m_pane) return false;
+    const qreal gy = m_horiz ? gp.x() : gp.y();
+    if (t == QEvent::MouseMove) {
+      if (!m_drag && std::abs(gy - m_startY) < 10) return false;
+      m_drag = true;
+      const int base = m_pane->property("ocpnios_scroll_base").toInt();
+      const int vis = m_pane->property("ocpnios_scroll_vis").toInt();
+      const int size = m_horiz ? m_pane->width() : m_pane->height();
+      const int off = (m_horiz ? m_pane->x() : m_pane->y()) - base;
+      const int want = std::clamp(off + int(gy - m_lastY), std::min(0, vis - size), 0);
+      if (want != off) {
+        if (m_horiz)
+          m_pane->move(base + want, m_pane->y());
+        else
+          m_pane->move(m_pane->x(), base + want);
+      }
+      m_lastY = gy;
+      return true;
+    }
+    m_down = false;
+    if (!m_drag) return false;
+    m_drag = false;
+    return true;
+  }
+
+ private:
+  // The panel got another size (turned): back to unscrolled, wx gives the instruments
+  // the new room; the next press measures again.
+  static void Reset(QWidget* top) {
+    QWidget* pane = InstrumentsWidget(wxWindow::QtRetrieveWindowPointer(top));
+    if (!pane || pane->property("ocpnios_scroll_h").toInt() <= 0) return;
+    pane->setProperty("ocpnios_scroll_h", 0);
+    pane->setProperty("ocpnios_scroll_vis", 0);
+    QPointer<QWidget> g(pane);
+    QTimer::singleShot(0, pane, [g] {
+      wxWindow* pw = g ? wxWindow::QtRetrieveWindowPointer(g) : nullptr;
+      if (pw && pw->GetParent()) pw->GetParent()->Layout();
+    });
+  }
+
+  // Whether the instruments stand in a row (a horizontal sizer).
+  static bool IsRow(QWidget* pane) {
+    wxWindow* pw = wxWindow::QtRetrieveWindowPointer(pane);
+    auto* box = pw ? dynamic_cast<wxBoxSizer*>(pw->GetSizer()) : nullptr;
+    return box && box->GetOrientation() == wxHORIZONTAL;
+  }
+
+  // The instruments' window at the height (in a row: the width) they need; true when that
+  // is more than shown.
+  static bool Grow(QWidget* pane, bool horiz) {
+    wxWindow* pw = wxWindow::QtRetrieveWindowPointer(pane);
+    if (!pw) return false;
+    const wxSize min = pw->GetSizer() ? pw->GetSizer()->GetMinSize() : pw->GetBestSize();
+    const int need = horiz ? min.x : min.y;
+    const int size = horiz ? pane->width() : pane->height();
+    const int vis = pane->property("ocpnios_scroll_vis").toInt();
+    const int grown = pane->property("ocpnios_scroll_h").toInt();
+    // Laid out again by wx (or never grown, or turned): the panel's height and place are
+    // the room.
+    if (vis <= 0 || size != grown) {
+      pane->setProperty("ocpnios_scroll_base", horiz ? pane->x() : pane->y());
+      pane->setProperty("ocpnios_scroll_vis", size);
+      pane->setProperty("ocpnios_scroll_h", size);
+      if (need <= size) return false;
+      if (horiz)
+        pw->SetSize(need, pane->height());
+      else
+        pw->SetSize(pane->width(), need);
+      pw->Layout();
+      pane->setProperty("ocpnios_scroll_h", horiz ? pane->width() : pane->height());
+    }
+    return (horiz ? pane->width() : pane->height()) >
+           pane->property("ocpnios_scroll_vis").toInt();
+  }
+
+  QPointer<QWidget> m_pane;
+  qreal m_startY = 0, m_lastY = 0;
+  bool m_down = false, m_drag = false, m_horiz = false;
+};
 
 // A window with an HTML text page (wxHtmlWindow) anywhere in it, not only among its own
 // children: Weather Routing's report has its two pages inside its boxes, and on an iPad it
@@ -2020,6 +2691,7 @@ void EnsureSheetHeader(QWidget* dialog) {
       !marked && type != Qt::Dialog && (instruments || (buttons.empty() && !HasInputs(ww)));
   if (displayOnly) {
     dialog->setProperty(kSheetProp, 4);
+    if (instruments) dialog->setProperty("ocpnios_instruments", true);  // InstrumentScroller
     return;
   }
 
@@ -2055,6 +2727,9 @@ void EnsureSheetHeader(QWidget* dialog) {
     titleText = titleText.mid(1, titleText.size() - 2);
   auto* title = new QLabel(titleText, header);
   title->setObjectName("ocpnios_sheet_title");
+  // For the grabber: as rich text (a title on two lines) a QLabel keeps a press itself, and
+  // the sheet could not be dragged by its title (OCI-152).
+  title->setAttribute(Qt::WA_TransparentForMouseEvents);
   dialog->installEventFilter(new TitleFollower(dialog, header));
   // Shortened again when its room changes: a "..." added to the header later (wr_ios.cpp,
   // polar_ios.cpp) left the title cut off at both ends.
@@ -2178,10 +2853,30 @@ void EnsureSheetHeader(QWidget* dialog) {
             h->setGeometry(v->viewport()->rect());
             h->setVisible(empty);
           };
+          // At once after every change of the list or of its size: with only the timer the
+          // plugin's English row stood there up to a second (about 3 s at the first opening).
+          // The timer stays as a safety net (a model the plugin replaces). Directly in the
+          // signal as well, so the row is hidden before the first paint; once more after
+          // the event loop, when the plugin has set all columns.
+          auto soon = [hint, upd]() {
+            upd();
+            QTimer::singleShot(0, hint, upd);
+          };
+          if (QAbstractItemModel* m = view->model()) {
+            QObject::connect(m, &QAbstractItemModel::rowsInserted, hint, soon);
+            QObject::connect(m, &QAbstractItemModel::rowsRemoved, hint, soon);
+            QObject::connect(m, &QAbstractItemModel::modelReset, hint, soon);
+            QObject::connect(m, &QAbstractItemModel::dataChanged, hint, soon);
+            QObject::connect(m, &QAbstractItemModel::layoutChanged, hint, soon);
+          }
+          view->viewport()->installEventFilter(new ResizeCall(hint, soon));
           auto* t = new QTimer(hint);
           QObject::connect(t, &QTimer::timeout, hint, upd);
           t->start(1000);
           upd();
+          // Watchdog's on/off as the app's switch (watchdog_ios.cpp).
+          if (std::string(typeid(*ww).name()).find("WatchdogDialog") != std::string::npos)
+            ocpnios_WatchdogSwitches(only);
           // Room for the text: at least a few rows high.
           if (only->GetMinSize().y < 120) only->SetMinSize(wxSize(only->GetMinSize().x, 120));
         }
@@ -2543,6 +3238,10 @@ void EnsureSheetHeader(QWidget* dialog) {
     dialog->setProperty(kWantedSizeProp, QSize(wanted.width(), wanted.height() + kHeaderHeight));
 }
 
+// Raised when another window opens and by ocpnios_CancelPanelDrag: a press on a panel
+// before it no longer drags it.
+int s_panelDragEpoch = 0;
+
 // Instrumentpaneel (Dashboard, Tactics: zwevend venster zonder knoppen, blad 4) met de
 // vinger verslepen over de kaart. Er is op iOS geen titelbalk om aan te trekken
 // (Xander, 11 nov 2026: "een zwevend venster dat je kunt verplaatsen in de kaart zelf").
@@ -2562,17 +3261,27 @@ class PanelDrag {
       QWidget* top = static_cast<QWidget*>(obj)->window();
       if (!top || top->property(kSheetProp).toInt() != 4 || me->button() != Qt::LeftButton)
         return false;
+      if (obj->property("ocpnios_panel_grip").toBool()) return false;  // it resizes the panel
       // A slider in the panel (Tactics' Average Wind) keeps its own drag (review of
       // 4148d17, 1): the panel moved and the slider got a release far away.
       for (QWidget* w = static_cast<QWidget*>(obj); w && w != top; w = w->parentWidget())
         if (qobject_cast<QAbstractSlider*>(w)) return false;
       m_win = top;
+      m_epoch = s_panelDragEpoch;
       m_start = me->globalPosition().toPoint();
       m_origin = top->pos();
       m_dragging = false;
       return false;  // de druk gaat door naar het paneel
     }
     if (!m_win) return false;
+    // A sheet opened from a long press on the panel (the Dashboard's quick screen): the
+    // release went to the sheet, and the move to the next tap dragged the panel to the
+    // edge of the screen, where it opened from then on.
+    if (m_epoch != s_panelDragEpoch) {
+      m_win = nullptr;
+      m_dragging = false;
+      return false;
+    }
     if (t == QEvent::MouseMove) {
       const QPoint d = me->globalPosition().toPoint() - m_start;
       if (!m_dragging && (std::abs(d.x()) > 10 || std::abs(d.y()) > 10)) {
@@ -2611,6 +3320,7 @@ class PanelDrag {
 
  private:
   QPointer<QWidget> m_win;
+  int m_epoch = 0;
   QPoint m_start, m_origin;
   bool m_dragging = false;
   bool m_synthetic = false;
@@ -2624,6 +3334,7 @@ class WindowFitFilter : public QObject {
   QPointer<QWidget> m_pressWindow;  // the window that got that press
   QPointF m_swallowAt;           // plaats van de tik die het blad sloot
   bool m_swallowGesture = false;  // the touch that closed a popover is still going on
+  bool m_underModal = false;      // this touch began on a sheet under a modal one
   bool m_raisePending = false;    // RaiseSheetsAbovePanels queued after a panel was raised
   QTimer* m_refit = nullptr;     // opnieuw passend maken na verschalen app-venster
   PanelDrag m_drag;
@@ -2634,6 +3345,13 @@ class WindowFitFilter : public QObject {
  protected:
   bool eventFilter(QObject* obj, QEvent* ev) override {
     if (m_drag.Handle(obj, ev)) return true;
+    // A window opened from a long press on a panel (the Dashboard's quick screen): that
+    // press is no drag.
+    if (ev->type() == QEvent::Show && obj->isWidgetType() &&
+        static_cast<QWidget*>(obj)->isWindow() &&
+        static_cast<QWidget*>(obj)->property(kSheetProp).toInt() != 4) {
+      ++s_panelDragEpoch;
+    }
     // The button a window may open from (popover anchor): a button in a panel at the
     // bottom or a floating panel. Not the chart's own buttons (zoom, centre): a window
     // that happened to open within 3 s became a popover there (review of the popovers,
@@ -2705,6 +3423,31 @@ class WindowFitFilter : public QObject {
           m_swallowGesture = true;
           return true;
         }
+      }
+    }
+    // A sheet under one that waits (modal_guard_ios.cpp) gets no touches, from the press on:
+    // the release of the tap that opened the upper one still goes to its button.
+    if (obj->isWidgetType()) {
+      switch (ev->type()) {
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseButtonDblClick:
+        case QEvent::TouchBegin:
+        case QEvent::Wheel: {
+          QWidget* top = static_cast<QWidget*>(obj)->window();
+          const int k = top ? top->property(kSheetProp).toInt() : 0;
+          const bool under = k != 0 && k != 4 && ocpnios_UnderModal(top);
+          if (ev->type() != QEvent::Wheel) m_underModal = under;
+          if (under) return true;
+          break;
+        }
+        case QEvent::MouseMove:
+        case QEvent::MouseButtonRelease:
+        case QEvent::TouchUpdate:
+        case QEvent::TouchEnd:
+          if (m_underModal) return true;
+          break;
+        default:
+          break;
       }
     }
     // Instrumentpaneel (Dashboard, Tactics) als iOS-kaart: afgeronde hoeken
@@ -2797,8 +3540,12 @@ class WindowFitFilter : public QObject {
         if (w->property(kSheetProp).toInt() == 5) CheckPopoverModal(w);
       }
     }
+    // Once per tap: Qt sends the release to the window first, then to the widget.
+    if (ev->type() == QEvent::MouseButtonRelease && !obj->isWidgetType()) g_tapTime.start();
     if (ev->type() == QEvent::Hide && obj->isWidgetType()) {
       auto* w = static_cast<QWidget*>(obj);
+      if (w->isWindow()) ThawChartOf(w);
+      if (w->isWindow() && SlidesIn(w)) LogSheetClose(w);
       if (w->isWindow() && w->property(kSheetProp).toInt() == 5) ocpnios_PopoverArrowHide(w);
       if (w->isWindow() && !IsMainWindow(w) && IsManagedWindow(w) &&
           w->property(kSheetProp).toInt() != 4) {
@@ -2999,7 +3746,10 @@ class WindowFitFilter : public QObject {
       const bool textInput = qobject_cast<QLineEdit*>(fw) || qobject_cast<QTextEdit*>(fw) ||
                              qobject_cast<QPlainTextEdit*>(fw) ||
                              qobject_cast<QAbstractSpinBox*>(fw);
-      if (textInput && fe->reason() != Qt::MouseFocusReason && !IsMainWindow(fw->window())) {
+      // A field that asks for the keyboard at once (ocpnios_keyboard_now: that of a position)
+      // keeps it.
+      if (textInput && fe->reason() != Qt::MouseFocusReason && !IsMainWindow(fw->window()) &&
+          !fw->property("ocpnios_keyboard_now").toBool()) {
         QPointer<QWidget> g(fw);
         QTimer::singleShot(0, fw, [g]() {
           if (!g || !g->hasFocus()) return;
@@ -3013,8 +3763,10 @@ class WindowFitFilter : public QObject {
       // in de bovenste helft staat, vóór het toetsenbord opkomt. Anders schoof Qt het hele
       // venster omhoog: kop buiten beeld en een zwart vlak boven het toetsenbord (HIG-review
       // ronde 1, punt 8; Opties > Gebruikersinterface, veld "seconden").
-      if (textInput && fe->reason() == Qt::MouseFocusReason && !IsMainWindow(fw->window()))
+      if (textInput && fe->reason() == Qt::MouseFocusReason && !IsMainWindow(fw->window())) {
+        FullHeightForKeyboard(fw->window());
         ScrollFieldAboveKeyboard(fw);
+      }
     }
     // Een blad wordt weer actief na een iOS-venster erboven (lettertypekiezer,
     // deelvenster): iOS gaf het veld met de focus het toetsenbord terug, zonder dat er
@@ -3100,6 +3852,18 @@ class WindowFitFilter : public QObject {
       }
       if (IsManagedWindow(w)) {
         w->setProperty("ocpnios_shownseq", ++g_showSeq);
+        // Qt on iOS keeps a window that stays on top (wxSTAY_ON_TOP: the autopilot's Settings,
+        // Weather Routing's windows) above every one without that, also above the dialog it
+        // opens itself: Snapshots opened out of sight under Settings (OCI-150). The new window
+        // on the same level then, before iOS shows it.
+        if (w->windowType() == Qt::Dialog && w->windowHandle() &&
+            !w->windowHandle()->flags().testFlag(Qt::WindowStaysOnTopHint))
+          for (QWidget* o : QApplication::topLevelWidgets())
+            if (o != w && o->isVisible() && o->windowHandle() &&
+                o->windowHandle()->flags().testFlag(Qt::WindowStaysOnTopHint)) {
+              w->windowHandle()->setFlag(Qt::WindowStaysOnTopHint, true);
+              break;
+            }
         // Een venster tijdens het opstarten (vraag, voortgang) mag niet onder de
         // bezig-melding verdwijnen: die dan weghalen (app/ios/startup_busy.mm). Een
         // verborgen OK-melding hield de start eindeloos op (iPad, 10 nov 2026).
@@ -3111,6 +3875,15 @@ class WindowFitFilter : public QObject {
         EnsureSheetHeader(w);
         FitToScreen(w);
         RaiseWindowLevel(w);
+        // Up from the bottom once laid out. The "Working..." indicator would only
+        // come up while the sheet waits for its layout: it goes now.
+        if (!IsMainWindow(w) && SlidesIn(w)) {
+          SlideInWhenLaidOut(w);
+          if (s_hudWaiting) {
+            s_hudWaiting = false;
+            ocpnios_HideBusyHud();
+          }
+        }
         // Twee keer: direct na deze event-ronde, en nog eens na 250 ms. Een venster dat
         // vanuit een tik op de werkbalk opent, raakt anders achter het hoofdvenster
         // zodra de tik wordt afgehandeld (losgelaten).
@@ -3118,6 +3891,7 @@ class WindowFitFilter : public QObject {
         for (int delay : {0, 250}) {
           QTimer::singleShot(delay, w, [guard]() {
             if (!guard || !guard->isVisible()) return;
+            if (guard->property("ocpnios_sliding").toBool()) return;  // again at the end
             FitToScreen(guard);
             FitSheetContent(guard);
             guard->raise();
@@ -3153,6 +3927,7 @@ void InstallWindowFit() {
   if (!app) return;
   auto* filter = new WindowFitFilter(app);
   app->installEventFilter(filter);
+  app->installEventFilter(new InstrumentScroller(filter));
 
   // Venstermodus (iPadOS 26): verschaalt de gebruiker het app-venster, dan merkt Qt dat
   // niet als schermwijziging. Elke halve seconde de maat vergelijken en bij verandering
@@ -3211,7 +3986,9 @@ namespace {
 // The corner follows a circle with a radius equal to the landscape side inset (62 pt);
 // on notch iPhones those two values are also close. In portrait no side has an island
 // and the chart starts and ends far enough from the corners, so the result is 0.
-int OverlayInset(wxWindow* canvas, int top, int bottom, bool right) {
+// `island`: how far the island's band reaches either side of the middle, as a part of the
+// screen height; a quarter for the bars, less for a tab (OCI-99).
+int OverlayInset(wxWindow* canvas, int top, int bottom, bool right, double island = 0.25) {
   if (!canvas) return 0;
   QWidget* cw = canvas->GetHandle();
   QWindow* qw = cw && cw->window() ? cw->window()->windowHandle() : nullptr;
@@ -3235,7 +4012,8 @@ int OverlayInset(wxWindow* canvas, int top, int bottom, bool right) {
   const bool islandSide = right ? (o == Qt::LandscapeOrientation)
                                 : (o == Qt::InvertedLandscapeOrientation);
   const int side = right ? s.right() : s.left();
-  if (islandSide && side > 0 && y1 > h / 4 && y0 < h * 3 / 4) need = side;
+  const int band = int(h * island);
+  if (islandSide && side > 0 && y1 > h / 2 - band && y0 < h / 2 + band) need = side;
 
   const double r = std::max({s.left(), s.right(), s.top()});
   // Horizontal intrusion of the corner at distance d from the top or bottom edge, plus
@@ -3288,6 +4066,13 @@ int ocpnios_ChartBarInsetBottom(wxWindow* canvas) {
 int ocpnios_OverlayInsetLeft(wxWindow* canvas, int top, int bottom) {
   return OverlayInset(canvas, top, bottom, false);
 }
+// For a tab of a bar put away (map_controls_ios.cpp ocpnios_TabInset): the island's band
+// 18 % of the height either side of the middle (72 pt on an iPhone 17 Pro; the island is
+// 126 pt long). With a quarter, the tab in the lower place in landscape stood 55 pt in
+// on the island's side and at the edge on the other.
+int ocpnios_OverlayInsetTab(wxWindow* canvas, int top, int bottom, bool right) {
+  return OverlayInset(canvas, top, bottom, right, 0.18);
+}
 int ocpnios_OverlayInsetRight(wxWindow* canvas, int top, int bottom) {
   return OverlayInset(canvas, top, bottom, true);
 }
@@ -3319,6 +4104,18 @@ void ocpnios_RefitSheet(QWidget* w) {
   if (w && w->isVisible()) FitToScreen(w);
 }
 
+// A sheet opened from a long press on a panel: that press no longer drags the panel.
+void ocpnios_CancelPanelDrag() { ++s_panelDragEpoch; }
+
+// A window a plugin built again without a new show (the instrument panels after the quick
+// screen, B-20): sorted, placed and rounded as when it was shown.
+void ocpnios_ManageWindow(QWidget* w) {
+  if (!w || !w->isVisible() || !IsManagedWindow(w) || IsMainWindow(w)) return;
+  EnsureSheetHeader(w);
+  FitToScreen(w);
+  if (w->property(kSheetProp).toInt() == 4) RoundPanel(w);
+}
+
 // A phone in landscape (not an iPad): little height.
 bool ocpnios_PhoneLandscape(QWidget* w) {
   const QRect avail = UsableArea(w);
@@ -3326,6 +4123,11 @@ bool ocpnios_PhoneLandscape(QWidget* w) {
 }
 
 int ocpnios_UsableHeight(QWidget* w) { return UsableArea(w).height(); }
+QRect ocpnios_UsableRect(QWidget* w) { return UsableArea(w); }
+// The instruments' window in a panel of Dashboard or Tactics (panel_resize_ios.cpp).
+QWidget* ocpnios_InstrumentsWidget(QWidget* top) {
+  return InstrumentsWidget(wxWindow::QtRetrieveWindowPointer(top));
+}
 
 // Weather Routing while it computes (opencpn-ios #8, wr_progress_ios.cpp): the sheet as a
 // panel at the bottom at half the screen, with the grabber and its detents (a third, half,
@@ -3386,3 +4188,38 @@ bool ocpnios_HoldsInstruments(wxWindow* w) { return HoldsInstruments(w); }
 
 // After a switch of look (fit_width.cpp, ocpnios_RefreshSheetLooks).
 void ocpnios_RetintTabPickers(QWidget* top) { RetintTabPickers(top); }
+
+// The title in the middle again after a sheet added buttons of its own to its header (the
+// polar diagram's View and File, design B-15).
+void ocpnios_BalanceTitle(QWidget* header) {
+  if (header) BalanceTitle(header);
+}
+
+// The tap of a test action (test_actions_ios.cpp), which has no finger.
+void ocpnios_NoteTap() { g_tapTime.start(); }
+
+// The grabber of a sheet with a header of its own (Settings, options_ios.cpp).
+void ocpnios_SheetGrabber(QWidget* w) {
+  if (w) EnsureGrabber(w, w);
+}
+
+// Done in Settings: the sheet goes down at once, the work of Done comes after it (OCI-124).
+void ocpnios_SlideSheetAway(QWidget* w, std::function<void()> then) {
+  QScreen* sc = w->screen() ? w->screen() : QGuiApplication::primaryScreen();
+  const int below = sc ? sc->geometry().bottom() + 1 : w->y() + w->height();
+  if (!w->isVisible() || w->y() >= below) return then();
+  w->setProperty("ocpnios_sliding", true);
+  auto* a = new QPropertyAnimation(w, "pos", w);
+  a->setDuration(220);
+  a->setStartValue(w->pos());
+  a->setEndValue(QPoint(w->x(), below));
+  a->setEasingCurve(QEasingCurve::InCubic);
+  QPointer<QWidget> g(w);
+  QObject::connect(a, &QPropertyAnimation::finished, qApp, [g, then]() {
+    if (!g) return;
+    g->setProperty("ocpnios_sliding", QVariant());
+    // After this round of events: the last step of the slide is on the screen first.
+    QTimer::singleShot(0, g, [then]() { then(); });
+  });
+  a->start(QAbstractAnimation::DeleteWhenStopped);
+}

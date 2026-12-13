@@ -1,0 +1,39 @@
+From b4f461251d245a0cbd7bbf1891c142e304f8cc97 Mon Sep 17 00:00:00 2001
+From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 09:04:19 +0100
+Subject: [PATCH] cm93: on iOS, clamp the lower latitude of the cell list at
+ S80
+
+With a small scale view reaching below 80 degrees south, GetVPCellArray()
+passed a latitude below the CM93 grid to Get_CM93_CellIndex(), which converts
+a negative value to unsigned short. That is undefined behaviour: an optimised
+arm64 build returned one meaningless cell, so no cells were loaded and the
+whole CM93 area stayed grey until the user zoomed in. The upper latitude was
+already clamped; clamp the lower one in the same way. Other platforms are not
+changed (inside __OCPN__IOS__).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/src/cm93.cpp | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/gui/src/cm93.cpp b/gui/src/cm93.cpp
+index 783491cdb..6d54dae04 100644
+--- a/gui/src/cm93.cpp
++++ b/gui/src/cm93.cpp
+@@ -2107,6 +2107,12 @@ std::vector<int> cm93chart::GetVPCellArray(const ViewPort &vpt) {
+   // CLip upper latitude to avoid trying to fetch non-existent cells above N80.
+   ur_lat = wxMin(ur_lat, 79.99999);
+ 
++#ifdef __OCPN__IOS__
++  // The same for the lower latitude: there are no cells below S80, and
++  // Get_CM93_CellIndex() would convert a negative value to unsigned.
++  ll_lat = wxMax(ll_lat, -79.99999);
++#endif
++
+   //    Adjust to always positive for easier cell calculations
+   if (ll_lon < 0) {
+     ll_lon += 360;
+-- 
+2.54.0 (Apple Git-157)
+

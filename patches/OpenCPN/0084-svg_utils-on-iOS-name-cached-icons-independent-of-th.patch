@@ -1,0 +1,68 @@
+From ce80e1bfd33e2eed29bbc0f1716aea4b707c6acd Mon Sep 17 00:00:00 2001
+From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 12:38:49 +0100
+Subject: [PATCH 84/84] svg_utils: on iOS, name cached icons independent of the
+ app's container
+
+The disk cache names an icon after its full path. On iOS that path changes
+with every update of the app, so all icons were cached again and the old
+ones stayed. Use a path without the part that changes plus the size of the
+file, in a folder per version of the app.
+
+Other platforms: no change.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ model/include/model/ios_hooks.h |  3 +++
+ model/src/svg_utils.cpp         | 10 ++++++++++
+ 2 files changed, 13 insertions(+)
+
+diff --git a/model/include/model/ios_hooks.h b/model/include/model/ios_hooks.h
+index 33ddbecc6..8c00af0d0 100644
+--- a/model/include/model/ios_hooks.h
++++ b/model/include/model/ios_hooks.h
+@@ -78,6 +78,9 @@ void ocpnios_DrawTtyMessage(wxWindow* win, wxDC& dc, const wxString& ws,
+                             int& data_pos, int y, int line_height);
+ void ocpnios_FloatPluginPanes(wxAuiManager* mgr);
+ void ocpnios_HideBusyHud();
++/** The folder for the icon cache of this app version, in \a dir. Removes the
++ * cached icons of earlier versions. */
++wxString ocpnios_IconCacheDir(const wxString& dir);
+ /** A date and time in the form the iOS region uses, in the time zone of the
+  * options (or the user setting). An empty string: use the core's own format. */
+ wxString ocpnios_LocalizedDateTime(const DateTimeFormatOptions& options,
+diff --git a/model/src/svg_utils.cpp b/model/src/svg_utils.cpp
+index b83f34d44..9b3b84678 100644
+--- a/model/src/svg_utils.cpp
++++ b/model/src/svg_utils.cpp
+@@ -41,6 +41,7 @@
+ #include "model/svg_utils.h"
+ 
+ #include "model/base_platform.h"
++#include "model/ios_hooks.h"
+ #include "model/routeman.h"
+ #include "pugixml.hpp"
+ 
+@@ -222,10 +223,19 @@ SVGBitmapCache::SVGBitmapCache() {
+     wxFileName::Mkdir(iconcachedir.GetFullPath());
+   }
+   cache_directory = iconcachedir.GetFullPath();
++#ifdef __OCPN__IOS__
++  cache_directory = ocpnios_IconCacheDir(cache_directory);
++#endif
+ }
+ 
+ std::string SVGBitmapCache::MakeKey(wxString file_path, const int width,
+                                     const int height) {
++#ifdef __OCPN__IOS__
++  // iOS: an update changes the path of the app's own folders, and all icons
++  // were cached again. The size tells a changed icon from the cached one.
++  const wxULongLong file_size = wxFileName::GetSize(file_path);
++  file_path = ocpnios_StablePath(file_path) + "_" + file_size.ToString();
++#endif
+   std::replace(file_path.begin(), file_path.end(), ':', '_');
+   std::replace(file_path.begin(), file_path.end(), '/', '_');
+   std::replace(file_path.begin(), file_path.end(), '\\', '_');
+-- 
+2.54.0 (Apple Git-157)
+

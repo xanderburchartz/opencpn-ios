@@ -1,6 +1,7 @@
 # Translations of the iOS layer's own texts (scripts/ios-po.py reads this into app/i18n/<lang>.po).
 # Columns: en, nl, es, fr, de, sv, it. An empty nl takes the Dutch written in the code.
 # Words as the iOS Settings app and OpenCPN's own catalogues use them; short, as on a plotter.
+# "S" here is starboard. The S, E and W of a position (msgctxt "position") are kept in the .po files.
 %d charts		%d cartas	%d cartes	%d Karten	%d sjökort	%d carte
 1 chart		1 carta	1 carte	1 Karte	1 sjökort	1 carta
 AIS Display		Visualización AIS	Affichage AIS	AIS-Anzeige	AIS-visning	Visualizzazione AIS
@@ -50,7 +51,7 @@ Manual		Manual	Manuel	Handbuch	Manual	Manuale
 More		Más	Plus	Mehr	Mer	Altro
 My Charts		Mis cartas	Mes cartes	Meine Karten	Mina sjökort	Le mie carte
 Next waypoint: distance and bearing		Siguiente waypoint: distancia y demora	Waypoint suivant : distance et relèvement	Nächster Wegpunkt: Distanz und Peilung	Nästa waypoint: avstånd och bäring	Prossimo waypoint: distanza e rilevamento
-No charts		Sin cartas	Aucune carte	Keine Karten	Inga sjökort	Nessuna carta
+No charts OpenCPN can read		Sin cartas que OpenCPN pueda leer	Aucune carte lisible par OpenCPN	Keine Karten, die OpenCPN lesen kann	Inga sjökort som OpenCPN kan läsa	Nessuna carta leggibile da OpenCPN
 No fix		Sin posición	Pas de position	Keine Position	Ingen position	Nessuna posizione
 North		Norte	Nord	Nord	Norr	Nord
 Notifications		Notificaciones	Notifications	Mitteilungen	Notiser	Notifiche
@@ -78,6 +79,7 @@ Starts at		Desde	À partir de	Ab	Från	Da
 Status bar fields		Campos de la barra de estado	Champs de la barre d'état	Felder der Statusleiste	Fält i statusfältet	Campi barra di stato
 Text		Texto	Texte	Text	Text	Testo
 Three beeps		Tres pitidos	Trois bips	Drei Pieptöne	Tre pip	Tre bip
+Time to destination		Tiempo hasta destino	Temps vers destination	Zeit bis Ziel	Tid till mål	Tempo alla destinazione
 To destination		Al destino	Vers destination	Zum Ziel	Till mål	Alla destinazione
 Toolbar		Barra de herramientas	Barre d'outils	Werkzeugleiste	Verktygsfält	Barra strumenti
 Toolbar buttons		Botones de la barra	Boutons de la barre	Leistentasten	Knappar i verktygsfältet	Pulsanti della barra
@@ -93,7 +95,6 @@ No alarms		Sin alarmas	Aucune alarme	Keine Alarme	Inga larm	Nessun allarme
 No catalogues		Sin catálogos	Aucun catalogue	Keine Kataloge	Inga kataloger	Nessun catalogo
 Now		Ahora	Maintenant	Jetzt	Nu	Adesso
 Table		Tabla	Tableau	Tabelle	Tabell	Tabella
-Uses the GPS of this device.		Usa el GPS de este dispositivo.	Utilise le GPS de cet appareil.	Nutzt das GPS dieses Geräts.	Använder enhetens GPS.	Usa il GPS di questo dispositivo.
 iOS port		Port para iOS	Portage iOS	iOS-Portierung	iOS-port	Port per iOS
 # Plugins: names and short lines (plugin_rows_ios.cpp). Product names stay as they are.
 Alarms for anchor, course and more		Alarmas de fondeo, rumbo y más	Alarmes de mouillage, cap et plus	Alarme für Anker, Kurs und mehr	Larm för ankring, kurs med mera	Allarmi per ancora, rotta e altro
@@ -110,6 +111,8 @@ Instruments on the chart		Instrumentos en la carta	Instruments sur la carte	Inst
 Magnetic variation		Variación magnética	Déclinaison magnétique	Missweisung	Missvisning	Declinazione magnetica
 Mayara		Mayara	Mayara	Mayara	Mayara	Mayara
 Monthly climate data		Datos climáticos mensuales	Données climatiques mensuelles	Monatliche Klimadaten	Klimatdata per månad	Dati climatici mensili
+Curved course line		Línea de rumbo curva	Ligne de route courbe	Gekrümmte Kurslinie	Böjd kurslinje	Linea di rotta curva
+Course Predictor		Predicción de rumbo	Prédiction de route	Kursvorhersage	Kursprognos	Previsione di rotta
 Navico Autopilot		Piloto Navico	Pilote Navico	Navico-Autopilot	Navico-autopilot	Pilota Navico
 Open source autopilot		Piloto automático libre	Pilote automatique libre	Open-Source-Autopilot	Autopilot med öppen källkod	Pilota automatico open source
 Polar		Polar	Polar	Polar	Polar	Polar
@@ -164,3 +167,445 @@ GitHub issues are public.	GitHub-issues zijn openbaar.	Las issues de GitHub son 
 Open as GitHub issue	Open als GitHub-issue	Abrir como issue de GitHub	Ouvrir comme ticket GitHub	Als GitHub-Issue öffnen	Öppna som GitHub-ärende	Apri come issue GitHub
 OpenCPN stopped unexpectedly last time. Send a report?	OpenCPN is de vorige keer onverwacht gestopt. Wil je een rapport sturen?	OpenCPN se cerró inesperadamente la última vez. ¿Enviar un informe?	OpenCPN s'est arrêté de façon inattendue la dernière fois. Envoyer un rapport ?	OpenCPN wurde beim letzten Mal unerwartet beendet. Bericht senden?	OpenCPN avslutades oväntat förra gången. Skicka en rapport?	OpenCPN si è chiuso inaspettatamente l'ultima volta. Inviare un rapporto?
 %d of %d		%d de %d	%d sur %d	%d von %d	%d av %d	%d di %d
+Centre and close		Centrar y cerrar	Centrer et fermer	Zentrieren und schließen	Centrera och stäng	Centra e chiudi
+Chart		Carta	Carte	Karte	Sjökort	Carta
+Choose Folder Again		Elegir carpeta de nuevo	Choisir à nouveau le dossier	Ordner erneut wählen	Välj mapp igen	Scegli di nuovo la cartella
+Computing		Calculando	Calcul	Berechnung	Beräknar	Calcolo
+Datum		Datum	Datum	Datum	Datum	Datum
+Diagram		Diagrama	Diagramme	Diagramm	Diagram	Diagramma
+Edition		Edición	Édition	Ausgabe	Utgåva	Edizione
+Failed		Fallido	Échec	Fehlgeschlagen	Misslyckades	Non riuscito
+File		Archivo	Fichier	Datei	Fil	File
+Files		Archivos	Fichiers	Dateien	Filer	File
+New		Nuevo	Nouveau	Neu	Ny	Nuovo
+No access: choose again		Sin acceso: elija de nuevo	Pas d'accès : choisissez à nouveau	Kein Zugriff: erneut wählen	Ingen åtkomst: välj igen	Nessun accesso: scegli di nuovo
+Folder not found		Carpeta no encontrada	Dossier introuvable	Ordner nicht gefunden	Mappen hittades inte	Cartella non trovata
+Not a folder		No es una carpeta	Pas un dossier	Kein Ordner	Inte en mapp	Non è una cartella
+OpenCPN Route Delete	OpenCPN route verwijderen	Eliminar ruta OpenCPN	Supprimer la route OpenCPN	OpenCPN Route löschen	Radera OpenCPN-rutt	Elimina rotta OpenCPN
+Plugin chart		Carta de plugin	Carte de plugin	Plugin-Karte	Pluginsjökort	Carta del plugin
+Projection		Proyección	Projection	Projektion	Projektion	Proiezione
+Raster chart		Carta ráster	Carte raster	Rasterkarte	Rastersjökort	Carta raster
+Remove Folder		Quitar carpeta	Retirer le dossier	Ordner entfernen	Ta bort mapp	Rimuovi cartella
+Stopped		Detenido	Arrêté	Gestoppt	Stoppad	Interrotto
+Waiting		En espera	En attente	Wartet	Väntar	In attesa
+Zoom in for more		Acerque para ver más	Zoomer pour plus	Für mehr vergrößern	Zooma in för mer	Ingrandisci per altro
+failed		fallido	échec	fehlgeschlagen	misslyckades	non riuscito
+stopped		detenido	arrêté	gestoppt	stoppad	interrotto
+Angle Step		Paso de ángulo	Pas d'angle	Winkelschritt	Vinkelsteg	Passo angolo
+Boat Speed		Velocidad del barco	Vitesse du bateau	Bootsgeschwindigkeit	Båtfart	Velocità barca
+Circles up to		Círculos hasta	Cercles jusqu'à	Kreise bis	Cirklar upp till	Cerchi fino a
+Clear Data		Borrar datos	Effacer les données	Daten löschen	Rensa data	Cancella dati
+Data From		Datos de	Données de	Daten von	Data från	Dati da
+Filter		Filtro	Filtre	Filter	Filter	Filtro
+Load Polar...		Cargar polar...	Charger polaire...	Polare laden...	Läs in polär...	Carica polare...
+Save Polar...		Guardar polar...	Enregistrer polaire...	Polare speichern...	Spara polär...	Salva polare...
+Speed in a Cell		Velocidad por celda	Vitesse par case	Geschwindigkeit je Zelle	Fart per cell	Velocità per cella
+VDR File		Archivo VDR	Fichier VDR	VDR-Datei	VDR-fil	File VDR
+View		Vista	Affichage	Ansicht	Visa	Vista
+Wind		Viento	Vent	Wind	Vind	Vento
+Wind Speed in m/s		Velocidad del viento en m/s	Vitesse du vent en m/s	Windgeschwindigkeit in m/s	Vindhastighet i m/s	Velocità vento in m/s
+%1 at %2		%1 a %2	%1 à %2	%1 bei %2	%1 vid %2	%1 a %2
+Clear Value		Borrar valor	Effacer la valeur	Wert löschen	Rensa värde	Cancella valore
+Average		Media	Moyenne	Durchschnitt	Medel	Media
+Highest		Máxima	Maximum	Höchster	Högsta	Massima
+Range		Rango	Plage	Bereich	Intervall	Intervallo
+Range below highest		Rango bajo la máxima	Plage sous le maximum	Bereich unter Höchstwert	Intervall under högsta	Intervallo sotto la massima
+All		Todas	Toutes	Alle	Alla	Tutte
+Max		Máx	Max	Max	Max	Max
+Behind More		Detrás de Más	Derrière Plus	Hinter Mehr	Bakom Mer	Dietro Altro
+Customise Toolbar…		Personalizar barra…	Personnaliser la barre…	Werkzeugleiste anpassen…	Anpassa verktygsfältet…	Personalizza barra…
+Direct Visible		Visibles directamente	Visibles directement	Direkt sichtbar	Direkt synliga	Visibili subito
+Order		Orden	Ordre	Reihenfolge	Ordning	Ordine
+Plugins on the Toolbar		Plugins en la barra	Plugins dans la barre	Plugins in der Werkzeugleiste	Plugins i verktygsfältet	Plugin nella barra
+Text in Chart Bar		Texto en la barra de cartas	Texte dans la barre des cartes	Text in der Kartenleiste	Text i sjökortsfältet	Testo nella barra carte
+Type and Scale		Tipo y escala	Type et échelle	Typ und Maßstab	Typ och skala	Tipo e scala
+direct		directos	directs	direkt	direkt	diretti
+Style		Vista	Affichage	Anzeige	Visning	Vista
+Shown		Visibles	Affichés	Angezeigt	Visas	Visibili
+Not Shown		Ocultos	Masqués	Ausgeblendet	Dolda	Nascosti
+Status Box		Cuadro de estado	Bloc d'état	Statusfeld	Statusruta	Riquadro di stato
+Floating Box		Cuadro flotante	Bloc flottant	Schwebendes Feld	Flytande ruta	Riquadro mobile
+Bar at Bottom		Barra inferior	Barre en bas	Leiste unten	List nederst	Barra in basso
+Route Box		Cuadro de ruta	Bloc route	Routenfeld	Ruttruta	Riquadro rotta
+Position		Posición	Position	Position	Position	Posizione
+Next Waypoint		Siguiente waypoint	Waypoint suivant	Nächster Wegpunkt	Nästa waypoint	Waypoint successivo
+Time to Destination		Tiempo hasta destino	Temps vers destination	Zeit bis Ziel	Tid till mål	Tempo alla destinazione
+To Destination		Hasta destino	Vers destination	Bis Ziel	Till mål	Alla destinazione
+Layout		Disposición	Disposition	Anordnung	Layout	Disposizione
+Column		Columna	Colonne	Spalte	Kolumn	Colonna
+Row		Fila	Ligne	Zeile	Rad	Riga
+On Chart		En la carta	Sur la carte	Auf der Karte	På sjökortet	Sulla carta
+Laylines		Laylines	Laylines	Laylines	Laylines	Laylines
+Current		Corriente	Courant	Strömung	Ström	Corrente
+Wind Barb		Barba de viento	Barbule de vent	Windfieder	Vindpil	Barba del vento
+All Settings…		Todos los ajustes…	Tous les réglages…	Alle Einstellungen…	Alla inställningar…	Tutte le impostazioni…
+Hide Panel		Ocultar panel	Masquer le panneau	Bereich ausblenden	Dölj panel	Nascondi pannello
+Autopilot		Piloto automático	Pilote automatique	Autopilot	Autopilot	Pilota automatico
+Deactivate		Desactivar	Désactiver	Deaktivieren	Avaktivera	Disattiva
+Boat speed up to		Velocidad del barco hasta	Vitesse du bateau jusqu’à	Bootsgeschwindigkeit bis	Båtfart upp till	Velocità barca fino a
+Depth soundings		Sondas	Sondes	Tiefenangaben	Djupsiffror	Scandagli
+Download All		Descargar todo	Tout télécharger	Alle laden	Ladda ned alla	Scarica tutto
+Stop Download		Detener descarga	Arrêter le téléchargement	Laden stoppen	Stoppa nedladdning	Interrompi download
+A smaller step computes longer and follows the coast closer.		Un paso menor tarda más y sigue mejor la costa.	Un pas plus court calcule plus longtemps et suit mieux la côte.	Ein kleinerer Schritt rechnet länger und folgt der Küste genauer.	Ett kortare steg räknar längre och följer kusten bättre.	Un passo minore richiede più tempo e segue meglio la costa.
+Add Position		Añadir posición	Ajouter une position	Position hinzufügen	Lägg till position	Aggiungi posizione
+Add and Compute		Añadir y calcular	Ajouter et calculer	Hinzufügen und berechnen	Lägg till och beräkna	Aggiungi e calcola
+All routings		Todos los cálculos	Tous les routages	Alle Routings	Alla beräkningar	Tutti i routing
+Arrival		Llegada	Arrivée	Ankunft	Ankomst	Arrivo
+Average Speed		Velocidad media	Vitesse moyenne	Durchschnittsgeschwindigkeit	Medelfart	Velocità media
+Boat		Barco	Bateau	Boot	Båt	Barca
+Boat Position		Posición del barco	Position du bateau	Bootsposition	Båtens position	Posizione della barca
+Boats		Barcos	Bateaux	Boote	Båtar	Barche
+Choose		Elegir	Choisir	Wählen	Välj	Scegli
+Choose Position		Elegir posición	Choisir une position	Position wählen	Välj position	Scegli posizione
+Choose Time		Elegir hora	Choisir l’heure	Zeit wählen	Välj tid	Scegli ora
+Choose a routing under Routings		Elige un cálculo en Cálculos	Choisissez un routage sous Routages	Routing unter Routings wählen	Välj en beräkning under Beräkningar	Scegli un routing in Routing
+Choose on Chart		Elegir en la carta	Choisir sur la carte	Auf der Karte wählen	Välj på kortet	Scegli sulla carta
+Climatology: the usual wind of the month, where the GRIB ends.		Climatología: el viento habitual del mes, donde acaba el GRIB.	Climatologie : le vent habituel du mois, là où finit le GRIB.	Klimatologie: der übliche Wind des Monats, wo das GRIB endet.	Klimatologi: månadens vanliga vind där GRIB slutar.	Climatologia: il vento abituale del mese, dove finisce il GRIB.
+Computation		Cálculo	Calcul	Berechnung	Beräkning	Calcolo
+Compute All		Calcular todo	Tout calculer	Alle berechnen	Beräkna alla	Calcola tutto
+Create Simplified Route		Crear ruta simplificada	Créer une route simplifiée	Vereinfachte Route erstellen	Skapa förenklad rutt	Crea rotta semplificata
+Cumulative		Acumulado	Cumulé	Kumulativ	Kumulativ	Cumulativo
+Cumulative, no Calms		Acumulado, sin calmas	Cumulé, sans calmes	Kumulativ, ohne Flauten	Kumulativ, utan stiltje	Cumulativo, senza calme
+Current, highest		Corriente, máxima	Courant, maximum	Strom, höchster	Ström, högst	Corrente, massima
+Currents Only		Solo corrientes	Courants seulement	Nur Strömung	Endast ström	Solo correnti
+Departure outside the GRIB		Salida fuera del GRIB	Départ hors du GRIB	Abfahrt außerhalb des GRIB	Avgång utanför GRIB	Partenza fuori dal GRIB
+Destination not reached		Destino no alcanzado	Destination non atteinte	Ziel nicht erreicht	Målet nåddes inte	Destinazione non raggiunta
+Download GRIB for This Area		Descargar GRIB de esta zona	Télécharger le GRIB de cette zone	GRIB für dieses Gebiet laden	Hämta GRIB för området	Scarica GRIB per quest’area
+Duplicate		Duplicar	Dupliquer	Duplizieren	Duplicera	Duplica
+Duration		Duración	Durée	Dauer	Varaktighet	Durata
+Add Polar		Añadir polar	Ajouter une polaire	Polare hinzufügen	Lägg till polar	Aggiungi polare
+Search Polars		Buscar polares	Rechercher des polaires	Polaren suchen	Sök polarer	Cerca polari
+With more polars, such as one for each sail: the fastest for the wind at that time.		Con varias polares, por ejemplo una por vela: la más rápida para el viento de ese momento.	Avec plusieurs polaires, par exemple une par voile : la plus rapide pour le vent du moment.	Bei mehreren Polaren, etwa einer je Segel: die schnellste beim jeweiligen Wind.	Med flera polarer, till exempel en per segel: den snabbaste för vinden just då.	Con più polari, ad esempio una per vela: la più veloce per il vento del momento.
+Edit Routing		Editar cálculo	Modifier le routage	Routing bearbeiten	Redigera beräkning	Modifica routing
+Extra Departures		Salidas adicionales	Départs supplémentaires	Weitere Abfahrten	Extra avgångar	Partenze aggiuntive
+For new routings. An existing routing has its own under Edit > Advanced.		Para cálculos nuevos. Uno existente tiene los suyos en Editar > Avanzado.	Pour les nouveaux routages. Un routage existant a les siens sous Modifier > Avancé.	Für neue Routings. Ein vorhandenes hat eigene unter Bearbeiten > Erweitert.	För nya beräkningar. En befintlig har egna under Redigera > Avancerat.	Per i nuovi routing. Uno esistente ha le sue in Modifica > Avanzate.
+Graph		Gráfico	Graphique	Diagramm	Diagram	Grafico
+Gusts, highest		Rachas, máxima	Rafales, maximum	Böen, höchste	Byar, högst	Raffiche, massima
+Hidden		Oculto	Masqué	Ausgeblendet	Dold	Nascosto
+Hide Route		Ocultar ruta	Masquer la route	Route ausblenden	Dölj rutt	Nascondi rotta
+Land in the way		Tierra en el camino	Terre sur le trajet	Land im Weg	Land i vägen	Terra sul percorso
+Limits		Límites	Limites	Grenzen	Gränser	Limiti
+More Departures		Más salidas	Plus de départs	Mehr Abfahrten	Fler avgångar	Altre partenze
+Most Likely		Más probable	Le plus probable	Wahrscheinlichste	Mest sannolikt	Più probabile
+New Routing		Nuevo cálculo	Nouveau routage	Neues Routing	Ny beräkning	Nuovo routing
+No GRIB open		Ningún GRIB abierto	Aucun GRIB ouvert	Kein GRIB geöffnet	Ingen GRIB öppen	Nessun GRIB aperto
+No connection. Search again		Sin conexión. Buscar de nuevo	Pas de connexion. Rechercher à nouveau	Keine Verbindung. Erneut suchen	Ingen anslutning. Sök igen	Nessuna connessione. Cerca di nuovo
+No routings yet		Aún no hay cálculos	Pas encore de routage	Noch keine Routings	Inga beräkningar än	Ancora nessun routing
+Not computed		Sin calcular	Non calculé	Nicht berechnet	Ej beräknad	Non calcolato
+Not simplified		No simplificada	Non simplifiée	Nicht vereinfacht	Ej förenklad	Non semplificata
+simplified		simplificada	simplifiée	vereinfacht	förenklad	semplificata
+Nothing found		Sin resultados	Aucun résultat	Nichts gefunden	Inget hittades	Nessun risultato
+Off		Desactivado	Désactivé	Aus	Av	No
+On the Chart		En la carta	Sur la carte	Auf der Karte	På kortet	Sulla carta
+On the Way		En ruta	En route	Unterwegs	Längs vägen	In rotta
+Open File		Abrir archivo	Ouvrir un fichier	Datei öffnen	Öppna fil	Apri file
+Place, Harbour or Mark		Lugar, puerto o marca	Lieu, port ou repère	Ort, Hafen oder Marke	Plats, hamn eller märke	Luogo, porto o marca
+Polars		Polares	Polaires	Polaren	Polarer	Polari
+Port / Starboard		Babor / estribor	Bâbord / tribord	Backbord / Steuerbord	Babord / styrbord	Sinistra / dritta
+Positions		Posiciones	Positions	Positionen	Positioner	Posizioni
+Route Created		Ruta creada	Route créée	Route erstellt	Rutt skapad	Rotta creata
+Route created		Ruta creada	Route créée	Route erstellt	Rutt skapad	Rotta creata
+Routing to Here		Calcular hasta aquí	Routage vers ici	Routing hierher	Beräkna hit	Routing fin qui
+Sail Changes		Cambios de velas	Changements de voiles	Segelwechsel	Segelbyten	Cambi di vele
+Sailing		Navegación a vela	Navigation	Segeln	Segling	Navigazione
+Share File		Compartir archivo	Partager le fichier	Datei teilen	Dela fil	Condividi file
+Not a file of Weather Routing		No es un archivo de enrutamiento meteorológico	Pas un fichier de routage météo	Keine Wetterrouting-Datei	Inte en väderruttsfil	Non è un file di routing meteo
+All routings and positions are replaced		Se sustituyen todos los cálculos y posiciones	Tous les routages et positions sont remplacés	Alle Routings und Positionen werden ersetzt	Alla beräkningar och positioner ersätts	Tutti i routing e le posizioni vengono sostituiti
+Replace		Sustituir	Remplacer	Ersetzen	Ersätt	Sostituisci
+Save as Track		Guardar como track	Enregistrer comme trace	Als Track sichern	Spara som spår	Salva come traccia
+Save without Computing		Guardar sin calcular	Enregistrer sans calculer	Ohne Berechnen sichern	Spara utan att beräkna	Salva senza calcolare
+Search for		Buscar	Rechercher	Suche	Sök	Cerca
+Searching		Buscando	Recherche	Suche läuft	Söker	Ricerca
+Settings		Ajustes	Réglages	Einstellungen	Inställningar	Impostazioni
+Share GPX		Compartir GPX	Partager le GPX	GPX teilen	Dela GPX	Condividi GPX
+Show Route		Mostrar ruta	Afficher la route	Route einblenden	Visa rutt	Mostra rotta
+Show on Chart		Mostrar en la carta	Afficher sur la carte	Auf der Karte zeigen	Visa på kortet	Mostra sulla carta
+Tacks / Gybes		Viradas / trasluchadas	Virements / empannages	Wenden / Halsen	Slag / gippar	Virate / strambate
+Tap the chart		Toca la carta	Touchez la carte	Auf die Karte tippen	Tryck på kortet	Tocca la carta
+Time Step		Paso de tiempo	Pas de temps	Zeitschritt	Tidssteg	Passo temporale
+Time between		Tiempo entre ellas	Intervalle	Abstand	Tid mellan	Intervallo
+Track saved		Track guardado	Trace enregistrée	Track gesichert	Spår sparat	Traccia salvata
+TWA below 90°		TWA menor de 90°	TWA inférieur à 90°	TWA unter 90°	TWA under 90°	TWA sotto 90°
+Waves, highest		Olas, máxima	Vagues, maximum	Wellen, höchste	Vågor, högst	Onde, massima
+Weather		Tiempo	Météo	Wetter	Väder	Meteo
+Wind and Sea		Viento y mar	Vent et mer	Wind und See	Vind och sjö	Vento e mare
+Wind, average		Viento, medio	Vent, moyen	Wind, Mittel	Vind, medel	Vento, medio
+Wind, highest		Viento, máximo	Vent, maximum	Wind, höchster	Vind, högst	Vento, massimo
+at sea		en el mar	en mer	auf See	till sjöss	in mare
+in a straight line		en línea recta	en ligne droite	in gerader Linie	fågelvägen	in linea retta
+Max. True Wind		Viento real máx.	Vent réel max.	Max. wahrer Wind	Max. sann vind	Vento reale max.
+Max. Apparent Wind		Viento aparente máx.	Vent apparent max.	Max. scheinbarer Wind	Max. skenbar vind	Vento apparente max.
+Max. Waves		Olas máx.	Vagues max.	Max. Wellen	Max. vågor	Onde max.
+Avoid Land		Evitar tierra	Éviter la terre	Land meiden	Undvik land	Evita terra
+Distance from Land		Distancia a tierra	Distance à la terre	Abstand zum Land	Avstånd till land	Distanza da terra
+Avoid Cyclone Tracks		Evitar trayectorias de ciclones	Éviter les trajectoires de cyclones	Zyklonbahnen meiden	Undvik cyklonbanor	Evita rotte dei cicloni
+Speed Upwind		Velocidad en ceñida	Vitesse au près	Fahrt am Wind	Fart på kryss	Velocità di bolina
+Speed Downwind		Velocidad en popa	Vitesse au portant	Fahrt vor dem Wind	Fart på läns	Velocità in poppa
+Speed at Night		Velocidad de noche	Vitesse de nuit	Fahrt bei Nacht	Fart på natten	Velocità di notte
+Optimize Tacking		Optimizar bordos	Optimiser les bords	Kreuzen optimieren	Optimera kryss	Ottimizza bordi
+Time per Tack		Tiempo por virada	Temps par virement	Zeit pro Wende	Tid per slag	Tempo per virata
+Time per Gybe		Tiempo por trasluchada	Temps par empannage	Zeit pro Halse	Tid per gipp	Tempo per strambata
+Time per Sail Change		Tiempo por cambio de vela	Temps par changement de voile	Zeit pro Segelwechsel	Tid per segelbyte	Tempo per cambio vela
+Use Engine		Usar motor	Utiliser le moteur	Motor benutzen	Använd motor	Usa motore
+Engine below		Motor por debajo de	Moteur sous	Motor unter	Motor under	Motore sotto
+Speed on Engine		Velocidad a motor	Vitesse au moteur	Fahrt unter Motor	Fart med motor	Velocità a motore
+GRIB Wind		Viento GRIB	Vent GRIB	GRIB-Wind	GRIB-vind	Vento GRIB
+Currents		Corrientes	Courants	Strömung	Strömmar	Correnti
+Continue without Data		Seguir sin datos	Continuer sans données	Ohne Daten fortfahren	Fortsätt utan data	Continua senza dati
+Wind Strength		Fuerza del viento	Force du vent	Windstärke	Vindstyrka	Forza del vento
+Course Step		Paso de rumbo	Pas de cap	Kursschritt	Kurssteg	Passo di rotta
+Max. Detour		Desvío máx.	Détour max.	Max. Umweg	Max. omväg	Deviazione max.
+Search Angle		Ángulo de búsqueda	Angle de recherche	Suchwinkel	Sökvinkel	Angolo di ricerca
+Max. Latitude		Latitud máx.	Latitude max.	Max. Breite	Max. latitud	Latitudine max.
+Route to the Cursor		Ruta al cursor	Route vers le curseur	Route zum Cursor	Rutt till markören	Rotta al cursore
+All Alternatives		Todas las alternativas	Toutes les alternatives	Alle Alternativen	Alla alternativ	Tutte le alternative
+Wind Barbs		Barbas de viento	Barbules	Windfahnen	Vindpilar	Barbe del vento
+Wind on the Route		Viento en la ruta	Vent sur la route	Wind auf der Route	Vind längs rutten	Vento sulla rotta
+Comfort Colours		Colores de confort	Couleurs de confort	Komfortfarben	Komfortfärger	Colori comfort
+Current Arrows		Flechas de corriente	Flèches de courant	Strompfeile	Strömpilar	Frecce di corrente
+Compute		Calcular	Calculer	Berechnen	Beräkna	Calcola
+Result		Resultado	Résultat	Ergebnis	Resultat	Risultato
+Routings		Cálculos	Routages	Routings	Beräkningar	Routing
+Stop		Detener	Arrêter	Stopp	Stoppa	Ferma
+d		d	j	T	d	g
+h		h	h	Std	h	h
+P		Br	Bb	Bb	Bb	Sx
+S		Er	Tb	Stb	Sb	Dx
+Weather Data		Datos meteorológicos	Données météo	Wetterdaten	Väderdata	Dati meteo
+climatology		climatología	climatologie	Klimatologie	klimatologi	climatologia
+Climatology from		Climatología desde	Climatologie à partir de	Klimatologie ab	Klimatologi från	Climatologia da
+No forecast: the usual wind of the month.		No es un pronóstico: el viento habitual del mes.	Pas une prévision : le vent habituel du mois.	Keine Vorhersage: der übliche Wind des Monats.	Ingen prognos: månadens vanliga vind.	Non è una previsione: il vento abituale del mese.
+Add without Computing		Añadir sin calcular	Ajouter sans calculer	Hinzufügen ohne Berechnen	Lägg till utan att beräkna	Aggiungi senza calcolare
+Air Pressure		Presión del aire	Pression de l'air	Luftdruck	Lufttryck	Pressione dell'aria
+Air Temperature		Temperatura del aire	Température de l'air	Lufttemperatur	Lufttemperatur	Temperatura dell'aria
+All departures		Todas las salidas	Tous les départs	Alle Abfahrten	Alla avgångar	Tutte le partenze
+All positions		Todas las posiciones	Toutes les positions	Alle Positionen	Alla positioner	Tutte le posizioni
+Also in the List		También en la lista	Aussi dans la liste	Auch in der Liste	Även i listan	Anche nell'elenco
+Alternatives		Alternativas	Alternatives	Alternativen	Alternativ	Alternative
+Anchoring		Permitir fondear	Autoriser le mouillage	Ankern erlauben	Tillåt ankring	Consenti ancoraggio
+As added		Orden de entrada	Ordre d'ajout	Wie hinzugefügt	Som tillagda	Ordine di aggiunta
+At most apart (0: any)		Distancia máxima (0: todas)	Distance maximale (0 : toutes)	Höchstens entfernt (0: alle)	Högst isär (0: alla)	Distanza massima (0: tutte)
+Average SOG		SOG media	SOG moyenne	Mittlere SOG	Medel-SOG	SOG media
+Average STW		STW media	STW moyenne	Mittlere STW	Medel-STW	STW media
+Avoid Boundaries		Evitar límites	Éviter les limites	Grenzgebiete meiden	Undvik gränsområden	Evita i confini
+Best Angles upwind and downwind		Mejores ángulos en ceñida y popa	Meilleurs angles au près et au portant	Beste Winkel am und vor dem Wind	Bästa vinklar på kryss och läns	Angoli migliori di bolina e poppa
+Best Comfort		Mayor comodidad	Meilleur confort	Bester Komfort	Bästa komfort	Comfort migliore
+Boat's Place as Position		Lugar del barco como posición	Place du bateau comme position	Bootsort als Position	Båtens plats som position	Luogo della barca come posizione
+Clear Filter		Borrar filtro	Effacer le filtre	Filter löschen	Rensa filter	Cancella filtro
+Clear Results		Borrar resultados	Effacer les résultats	Ergebnisse löschen	Rensa resultat	Cancella risultati
+Clouds		Nubes	Nuages	Bewölkung	Moln	Nuvole
+Colour to the Cursor		Color hasta el cursor	Couleur jusqu'au curseur	Farbe bis zum Cursor	Färg till markören	Colore fino al cursore
+Colour to the Destination		Color hasta el destino	Couleur jusqu'à la destination	Farbe bis zum Ziel	Färg till målet	Colore fino alla destinazione
+Comfort		Comodidad	Confort	Komfort	Komfort	Comfort
+Computed at the same Time		Cálculos a la vez	Calculs simultanés	Gleichzeitig berechnen	Beräknas samtidigt	Calcoli simultanei
+Computing Time		Tiempo de cálculo	Temps de calcul	Rechenzeit	Beräkningstid	Tempo di calcolo
+Contains		Contiene	Contient	Enthält	Innehåller	Contiene
+Current, average		Corriente, media	Courant, moyen	Strömung, Mittel	Ström, medel	Corrente, media
+Current, to the Course		Corriente respecto al rumbo	Courant par rapport à la route	Strömung zum Kurs	Ström mot kursen	Corrente rispetto alla rotta
+Cursor Position		Posición del cursor	Position du curseur	Cursorposition	Markörposition	Posizione cursore
+Cyclones		Ciclones	Cyclones	Wirbelstürme	Cykloner	Cicloni
+Cyclones: Days around		Ciclones: días alrededor	Cyclones : jours autour	Wirbelstürme: Tage davor und danach	Cykloner: dagar omkring	Cicloni: giorni intorno
+Cyclones: Months around		Ciclones: meses alrededor	Cyclones : mois autour	Wirbelstürme: Monate davor und danach	Cykloner: månader omkring	Cicloni: mesi intorno
+Day		Día	Jour	Tag	Dag	Giorno
+Daylight		Luz del día	Lumière du jour	Tageslicht	Dagsljus	Luce del giorno
+Days between		Días entre salidas	Jours entre départs	Tage dazwischen	Dagar emellan	Giorni tra le partenze
+Delete All Positions		Eliminar todas las posiciones	Supprimer toutes les positions	Alle Positionen löschen	Radera alla positioner	Elimina tutte le posizioni
+Downwind		Popa	Portant	Vor dem Wind	Läns	Poppa
+Engine		Motor	Moteur	Motor	Motor	Motore
+Faster or slower by the Current		Más rápido o lento por la corriente	Plus ou moins vite par le courant	Schneller oder langsamer durch Strömung	Snabbare eller långsammare av ström	Più o meno veloce per la corrente
+Fastest		Más rápida	Plus rapide	Schnellste	Snabbast	Più veloce
+Filter and Order		Filtro y orden	Filtre et ordre	Filter und Reihenfolge	Filter och ordning	Filtro e ordine
+GRIB extended		GRIB prolongado	GRIB prolongé	GRIB verlängert	GRIB förlängd	GRIB prolungato
+Gusts		Rachas	Rafales	Böen	Byar	Raffiche
+Gybes		Trasluchadas	Empannages	Halsen	Gippar	Strambate
+Highest SOG		SOG máxima	SOG maximale	Höchste SOG	Högsta SOG	SOG massima
+Highest STW		STW máxima	STW maximale	Höchste STW	Högsta STW	STW massima
+Hours between		Horas entre salidas	Heures entre départs	Stunden dazwischen	Timmar emellan	Ore tra le partenze
+Humidity		Humedad	Humidité	Luftfeuchtigkeit	Luftfuktighet	Umidità
+Information		Información	Informations	Information	Information	Informazioni
+Inverted Regions		Regiones invertidas	Régions inversées	Umgekehrte Gebiete	Inverterade områden	Regioni invertite
+Inverted Routes		Rutas invertidas	Routes inversées	Umgekehrte Routen	Inverterade rutter	Rotte invertite
+Isochrones		Isócronas	Isochrones	Isochronen	Isokroner	Isocrone
+Its average STW		Su STW media	Sa STW moyenne	Deren mittlere STW	Dess medel-STW	La sua STW media
+Light Blue		Azul claro	Bleu clair	Hellblau	Ljusblå	Azzurro
+Lines		Líneas	Lignes	Linien	Linjer	Linee
+Longer than the Great Circle		Más larga que la ortodrómica	Plus longue que l'orthodromie	Länger als der Großkreis	Längre än storcirkeln	Più lunga dell'ortodromica
+Max. Course Angle		Ángulo de rumbo máx.	Angle de route max.	Max. Kurswinkel	Max. kursvinkel	Angolo di rotta max.
+More Routings		Más cálculos	Plus de routages	Weitere Routings	Fler beräkningar	Altri routing
+Mostly downwind		Sobre todo en popa	Surtout au portant	Meist vor dem Wind	Mest läns	Per lo più in poppa
+Move up		Subir	Monter	Nach oben	Flytta upp	Sposta su
+Night		Noche	Nuit	Nacht	Natt	Notte
+No climatology		Sin climatología	Pas de climatologie	Keine Klimatologie	Ingen klimatologi	Nessuna climatologia
+No route near this place		Ninguna ruta cerca de aquí	Aucune route près d'ici	Keine Route in der Nähe	Ingen rutt nära platsen	Nessuna rotta qui vicino
+No routing		Ningún cálculo	Aucun routage	Kein Routing	Ingen beräkning	Nessun routing
+Orange		Naranja	Orange	Orange	Orange	Arancione
+Outside the computed area		Fuera de la zona calculada	Hors de la zone calculée	Außerhalb des berechneten Gebiets	Utanför beräknat område	Fuori dall'area calcolata
+Polar Editor		Editor de polares	Éditeur de polaires	Polaren-Editor	Polarredigerare	Editor delle polari
+Purple		Morado	Violet	Violett	Lila	Viola
+Rain		Lluvia	Pluie	Regen	Regn	Pioggia
+Reflectivity		Reflectividad	Réflectivité	Reflektivität	Reflektivitet	Riflettività
+Report		Informe	Rapport	Bericht	Rapport	Rapporto
+Route Position		Posición en la ruta	Position sur la route	Routenposition	Ruttposition	Posizione sulla rotta
+Runge Kutta (slower)		Runge Kutta (más lento)	Runge Kutta (plus lent)	Runge Kutta (langsamer)	Runge Kutta (långsammare)	Runge Kutta (più lento)
+Safe from Cyclones		A salvo de ciclones	À l'abri des cyclones	Sicher vor Wirbelstürmen	Säkert från cykloner	Al sicuro dai cicloni
+Sail Change only when faster by		Cambio de velas solo si es más rápido en	Changer de voile si plus rapide de	Segelwechsel erst ab schneller um	Segelbyte först vid snabbare med	Cambio vele solo se più veloce di
+Sail Plan Changes		Cambios de plan vélico	Changements de plan de voilure	Wechsel des Segelplans	Byten av segelplan	Cambi di piano velico
+Save All as Tracks		Guardar todo como tracks	Tout enregistrer comme traces	Alle als Tracks sichern	Spara alla som spår	Salva tutto come tracce
+Sea Temperature		Temperatura del mar	Température de la mer	Wassertemperatur	Vattentemperatur	Temperatura del mare
+Show only		Mostrar solo	Afficher seulement	Nur zeigen	Visa bara	Mostra solo
+Skipped Positions		Posiciones omitidas	Positions ignorées	Übersprungene Positionen	Överhoppade positioner	Posizioni saltate
+State		Estado	État	Status	Status	Stato
+Steps of		Pasos de	Pas de	Schritte von	Steg om	Passi di
+Tacks		Viradas	Virements	Wenden	Slag	Virate
+Tap the chart to choose a place.		Toque la carta para elegir un lugar.	Touchez la carte pour choisir un lieu.	Auf die Karte tippen, um einen Ort zu wählen.	Tryck på sjökortet för att välja en plats.	Tocca la carta per scegliere un luogo.
+The plugin's own window: edit polars, plot and crossover chart.		La ventana propia del plugin: editar polares, gráfico y cruce.	La fenêtre du plugin : modifier les polaires, graphique et croisement.	Das Fenster des Plugins: Polaren ändern, Diagramm und Crossover.	Tilläggets eget fönster: ändra polarer, diagram och crossover.	La finestra del plugin: modifica polari, grafico e crossover.
+Time of the GRIB Panel		Hora del panel GRIB	Heure du panneau GRIB	Zeit des GRIB-Panels	GRIB-panelens tid	Ora del pannello GRIB
+Under Way		En ruta	En route	Unterwegs	Under väg	In viaggio
+Upwind		Ceñida	Près	Am Wind	Kryss	Bolina
+Wave Period		Periodo de las olas	Période des vagues	Wellenperiode	Vågperiod	Periodo delle onde
+Waves		Olas	Vagues	Wellen	Vågor	Onde
+Waves from		Olas de	Vagues de	Wellen aus	Vågor från	Onde da
+Waves, average		Olas, media	Vagues, moyenne	Wellen, Mittel	Vågor, medel	Onde, media
+Waves, to the Boat		Olas respecto al barco	Vagues par rapport au bateau	Wellen zum Boot	Vågor mot båten	Onde rispetto alla barca
+Weather Table		Tabla del tiempo	Tableau météo	Wettertabelle	Vädertabell	Tabella meteo
+Width 0: not drawn.		Grosor 0: no se dibuja.	Épaisseur 0 : non tracé.	Breite 0: nicht gezeichnet.	Bredd 0: ritas inte.	Spessore 0: non disegnato.
+Wind Angle from		Ángulo del viento desde	Angle au vent de	Windwinkel ab	Vindvinkel från	Angolo del vento da
+Wind Angle to		Ángulo del viento hasta	Angle au vent à	Windwinkel bis	Vindvinkel till	Angolo del vento a
+Wind against Current		Viento contra corriente	Vent contre courant	Wind gegen Strömung	Vind mot ström	Vento contro corrente
+current		corriente	courant	Strömung	ström	corrente
+routings shown		cálculos mostrados	routages affichés	Routings gezeigt	beräkningar visas	routing mostrati
+tracks saved		tracks guardados	traces enregistrées	Tracks gesichert	spår sparade	tracce salvate
+wind		viento	vent	Wind	vind	vento
+Statistics	Statistieken	Estadísticas	Statistiques	Statistik	Statistik	Statistiche
+Bumpy		Movida	Agitée	Unruhig	Guppigt	Mossa
+Difficult		Difícil	Difficile	Schwierig	Svårt	Difficile
+Good		Buena	Bonne	Gut	Bra	Buona
+Magenta		Magenta	Magenta	Magenta	Magenta	Magenta
+Blue		Azul	Bleu	Blau	Blå	Blu
+Green		Verde	Vert	Grün	Grön	Verde
+Yellow		Amarillo	Jaune	Gelb	Gul	Giallo
+Red		Rojo	Rouge	Rot	Röd	Rosso
+White		Blanco	Blanc	Weiß	Vit	Bianco
+Black		Negro	Noir	Schwarz	Svart	Nero
+Choose From and To		Elija Desde y Hasta	Choisissez De et Vers	Von und Nach wählen	Välj Från och Till	Scegli Da e A
+Add		Añadir	Ajouter	Hinzufügen	Lägg till	Aggiungi
+A line for each wind angle, against the wind speed at the top. Pink and light blue: the best angles.		Una línea por ángulo de viento, frente a la velocidad del viento arriba. Rosa y azul claro: los mejores ángulos.	Une ligne par angle du vent, selon la vitesse du vent en haut. Rose et bleu clair : les meilleurs angles.	Eine Linie je Windwinkel, über der Windgeschwindigkeit oben. Rosa und Hellblau: die besten Winkel.	En linje per vindvinkel, mot vindhastigheten högst upp. Rosa och ljusblått: de bästa vinklarna.	Una linea per angolo del vento, rispetto alla velocità del vento in alto. Rosa e azzurro: gli angoli migliori.
+A line for each wind speed, from blue (light) to red (strong). Pink and light blue: the best angles.		Una línea por velocidad del viento, de azul (flojo) a rojo (fuerte). Rosa y azul claro: los mejores ángulos.	Une ligne par vitesse du vent, du bleu (faible) au rouge (fort). Rose et bleu clair : les meilleurs angles.	Eine Linie je Windgeschwindigkeit, von Blau (schwach) bis Rot (stark). Rosa und Hellblau: die besten Winkel.	En linje per vindhastighet, från blått (svag) till rött (stark). Rosa och ljusblått: de bästa vinklarna.	Una linea per velocità del vento, dal blu (debole) al rosso (forte). Rosa e azzurro: gli angoli migliori.
+Add Angle		Añadir ángulo	Ajouter un angle	Winkel hinzufügen	Lägg till vinkel	Aggiungi angolo
+Add Wind Speed		Añadir velocidad del viento	Ajouter une vitesse du vent	Windgeschwindigkeit hinzufügen	Lägg till vindhastighet	Aggiungi velocità del vento
+Angle to the wind, and wind speed from 0 to 40 kn. Filled: this polar is the fastest. Dotted: where it can be used.		Ángulo al viento y velocidad del viento de 0 a 40 kn. Relleno: esta polar es la más rápida. Punteado: donde se puede usar.	Angle au vent et vitesse du vent de 0 à 40 kn. Rempli : cette polaire est la plus rapide. Pointillé : où elle est utilisable.	Winkel zum Wind und Windgeschwindigkeit von 0 bis 40 kn. Gefüllt: Diese Polare ist die schnellste. Gepunktet: wo sie nutzbar ist.	Vinkel mot vinden och vindhastighet från 0 till 40 kn. Fylld: denna polar är snabbast. Prickad: där den kan användas.	Angolo al vento e velocità del vento da 0 a 40 kn. Pieno: questa polare è la più veloce. Punteggiato: dove si può usare.
+At the Finger		En el dedo	Sous le doigt	Am Finger	Vid fingret	Al dito
+Boat Speed by True Wind Angle		Velocidad por ángulo de viento real	Vitesse par angle du vent réel	Bootsgeschwindigkeit je wahrem Windwinkel	Båtfart per sann vindvinkel	Velocità per angolo del vento reale
+Boat speed in kn		Velocidad del barco en kn	Vitesse du bateau en kn	Bootsgeschwindigkeit in kn	Båtfart i kn	Velocità della barca in kn
+Both Tacks		Ambas amuras	Les deux amures	Beide Buge	Båda bogarna	Entrambe le mure
+Compute Polar from These		Calcular la polar con estas	Calculer la polaire avec celles-ci	Polare daraus berechnen	Beräkna polar från dessa	Calcola la polare da queste
+Crossover Chart		Gráfico de cruce	Carte de croisement	Crossover-Diagramm	Crossover-diagram	Grafico di crossover
+Discard Changes		Descartar cambios	Ignorer les modifications	Änderungen verwerfen	Släng ändringar	Scarta modifiche
+Downwind, Port Tack		En popa, amurado a babor	Au portant, bâbord amures	Vor dem Wind, Backbordbug	Undanvind, babords halsar	In poppa, mure a sinistra
+Downwind, Starboard Tack		En popa, amurado a estribor	Au portant, tribord amures	Vor dem Wind, Steuerbordbug	Undanvind, styrbords halsar	In poppa, mure a dritta
+Edit Speeds		Editar velocidades	Modifier les vitesses	Geschwindigkeiten bearbeiten	Ändra farter	Modifica velocità
+From 0 to 180°		De 0 a 180°	De 0 à 180°	Von 0 bis 180°	Från 0 till 180°	Da 0 a 180°
+From Measurements		A partir de mediciones	À partir de mesures	Aus Messungen	Från mätningar	Da misurazioni
+Line in the Graph		Línea del gráfico	Ligne du graphique	Linie im Diagramm	Linje i diagrammet	Linea nel grafico
+Measurements		Mediciones	Mesures	Messungen	Mätningar	Misurazioni
+Move down		Bajar	Descendre	Nach unten	Flytta ner	Sposta giù
+New Measurement		Nueva medición	Nouvelle mesure	Neue Messung	Ny mätning	Nuova misurazione
+New Polar		Nueva polar	Nouvelle polaire	Neue Polare	Ny polar	Nuova polare
+Not a boat file		No es un archivo de barco	Pas un fichier de bateau	Keine Bootsdatei	Ingen båtfil	Non è un file di barca
+Not a polar		No es una polar	Pas une polaire	Keine Polare	Ingen polar	Non è una polare
+Open Boat		Abrir barco	Ouvrir un bateau	Boot öffnen	Öppna båt	Apri barca
+Part of the Trip		Parte del viaje	Partie du trajet	Teil der Reise	Del av resan	Parte del viaggio
+Replaces the speeds of this polar with an estimate from the measurements. Nothing is saved yet.		Sustituye las velocidades de esta polar por una estimación de las mediciones. Aún no se guarda nada.	Remplace les vitesses de cette polaire par une estimation d'après les mesures. Rien n'est encore enregistré.	Ersetzt die Geschwindigkeiten dieser Polare durch eine Schätzung aus den Messungen. Noch nichts gesichert.	Ersätter farterna i denna polar med en uppskattning från mätningarna. Inget är sparat än.	Sostituisce le velocità di questa polare con una stima dalle misurazioni. Nulla è ancora salvato.
+Route to Cursor		Ruta al cursor	Route au curseur	Route zum Cursor	Rutt till markören	Rotta al cursore
+Save Boat as		Guardar barco como	Enregistrer le bateau sous	Boot sichern als	Spara båt som	Salva barca come
+Share Boat		Compartir barco	Partager le bateau	Boot teilen	Dela båt	Condividi barca
+Share Polar		Compartir polar	Partager la polaire	Polare teilen	Dela polar	Condividi polare
+Tap a speed to change it. Empty: filled in from the values around it, shown in brackets.		Toque una velocidad para cambiarla. Vacía: se completa con los valores de alrededor, entre paréntesis.	Touchez une vitesse pour la modifier. Vide : complétée d'après les valeurs voisines, entre parenthèses.	Auf eine Geschwindigkeit tippen, um sie zu ändern. Leer: aus den Werten ringsum ergänzt, in Klammern.	Tryck på en fart för att ändra den. Tom: fylls i från värdena runt om, inom parentes.	Tocca una velocità per cambiarla. Vuota: completata dai valori vicini, tra parentesi.
+The polar could not be saved		No se pudo guardar la polar	La polaire n'a pas pu être enregistrée	Polare konnte nicht gesichert werden	Polaren kunde inte sparas	Impossibile salvare la polare
+The polar has changed		La polar ha cambiado	La polaire a changé	Die Polare wurde geändert	Polaren har ändrats	La polare è cambiata
+Touch the graph for the values at that height.		Toque el gráfico para ver los valores a esa altura.	Touchez le graphique pour les valeurs à cette hauteur.	Diagramm berühren für die Werte auf dieser Höhe.	Rör vid diagrammet för värdena på den höjden.	Tocca il grafico per i valori a quell'altezza.
+Touch the plot		Toque el gráfico	Touchez le graphique	Diagramm berühren	Rör vid diagrammet	Tocca il grafico
+Upwind, Port Tack		En ceñida, amurado a babor	Au près, bâbord amures	Am Wind, Backbordbug	Kryss, babords halsar	Di bolina, mure a sinistra
+Upwind, Starboard Tack		En ceñida, amurado a estribor	Au près, tribord amures	Am Wind, Steuerbordbug	Kryss, styrbords halsar	Di bolina, mure a dritta
+Wind in the Plot		Viento en el gráfico	Vent dans le graphique	Wind im Diagramm	Vind i diagrammet	Vento nel grafico
+Wind Angle		Ángulo del viento	Angle du vent	Windwinkel	Vindvinkel	Angolo del vento
+Apparent Wind		Viento aparente	Vent apparent	Scheinbarer Wind	Skenbar vind	Vento apparente
+True Wind		Viento real	Vent réel	Wahrer Wind	Sann vind	Vento reale
+True Wind Angle		Ángulo de viento real	Angle du vent réel	Wahrer Windwinkel	Sann vindvinkel	Angolo del vento reale
+True Wind Speed		Velocidad del viento real	Vitesse du vent réel	Wahre Windgeschwindigkeit	Sann vindhastighet	Velocità del vento reale
+Remove All		Eliminar todas	Tout supprimer	Alle entfernen	Ta bort alla	Rimuovi tutte
+Wind Speed		Velocidad del viento	Vitesse du vent	Windgeschwindigkeit	Vindhastighet	Velocità del vento
+Boat speed in kn. Tap a speed to change it, an angle or a wind speed to delete it. Grey: filled in from the values around it.		Velocidad del barco en kn. Toca una velocidad para cambiarla, un ángulo o una velocidad del viento para eliminarlo. Gris: completado con los valores de alrededor.	Vitesse du bateau en kn. Touchez une vitesse pour la modifier, un angle ou une vitesse du vent pour le supprimer. Gris : complété d’après les valeurs voisines.	Bootsgeschwindigkeit in kn. Auf eine Geschwindigkeit tippen, um sie zu ändern, auf einen Winkel oder eine Windgeschwindigkeit, um sie zu löschen. Grau: aus den Werten ringsum ergänzt.	Båtfart i kn. Tryck på en fart för att ändra den, på en vinkel eller vindhastighet för att radera den. Grått: ifyllt från värdena runt om.	Velocità della barca in kn. Tocca una velocità per modificarla, un angolo o una velocità del vento per eliminarlo. Grigio: completato dai valori vicini.
+Delete Angle		Eliminar ángulo	Supprimer l’angle	Winkel löschen	Radera vinkel	Elimina angolo
+Delete Wind Speed		Eliminar velocidad del viento	Supprimer la vitesse du vent	Windgeschwindigkeit löschen	Radera vindhastighet	Elimina velocità del vento
+Old Polar		Polar antigua	Ancienne polaire	Alte Polare	Gammal polar	Polare vecchia
+Computed with the old polar		Calculado con la polar antigua	Calculé avec l’ancienne polaire	Mit der alten Polare berechnet	Beräknad med den gamla polaren	Calcolato con la polare vecchia
+Compute Again		Calcular de nuevo	Recalculer	Neu berechnen	Beräkna igen	Ricalcola
+Polars of Weather Routing		Polares de ruta meteorológica	Polaires du routage météo	Polaren des Wetterroutings	Väderruttens polarer	Polari del routing meteo
+Save for Weather Routing		Guardar para ruta meteorológica	Enregistrer pour le routage météo	Für Wetterrouting sichern	Spara för väderrutt	Salva per il routing meteo
+own		propia	perso	eigene	egen	propria
+Compass of this device		Brújula de este dispositivo	Compas de cet appareil	Kompass dieses Geräts	Denna enhets kompass	Bussola di questo dispositivo
+Fix the iPad in a mount, with the top of the screen straight ahead on the boat. Loose or at an angle, the heading is wrong.		Fija el iPad en un soporte, con la parte superior de la pantalla hacia proa. Suelto o girado, el rumbo no es correcto.	Fixez l’iPad sur un support, haut de l’écran vers l’avant du bateau. S’il est libre ou de travers, le cap est faux.	Das iPad fest in einer Halterung anbringen, Oberkante des Bildschirms genau nach vorn. Lose oder schräg stimmt der Kurs nicht.	Sätt fast iPad i ett fäste, med skärmens överkant rakt förut på båten. Löst eller snett blir kursen fel.	Fissa l’iPad su un supporto, con la parte alta dello schermo verso prua. Se è libero o storto, la prua è sbagliata.
+Fix the phone in a mount, with the top of the screen straight ahead on the boat. Loose or at an angle, the heading is wrong.		Fija el teléfono en un soporte, con la parte superior de la pantalla hacia proa. Suelto o girado, el rumbo no es correcto.	Fixez le téléphone sur un support, haut de l’écran vers l’avant du bateau. S’il est libre ou de travers, le cap est faux.	Das Telefon fest in einer Halterung anbringen, Oberkante des Bildschirms genau nach vorn. Lose oder schräg stimmt der Kurs nicht.	Sätt fast telefonen i ett fäste, med skärmens överkant rakt förut på båten. Löst eller snett blir kursen fel.	Fissa il telefono su un supporto, con la parte alta dello schermo verso prua. Se è libero o storto, la prua è sbagliata.
+Turn On		Activar	Activer	Einschalten	Slå på	Attiva
+This plugin has no button on the toolbar.		Este plugin no tiene botón en la barra de herramientas.	Ce plugin n’a pas de bouton dans la barre d’outils.	Dieses Plugin hat keine Schaltfläche in der Werkzeugleiste.	Detta insticksprogram har ingen knapp i verktygsfältet.	Questo plugin non ha un pulsante nella barra degli strumenti.
+Waiting for		Esperando	En attente :	Wartet auf	Väntar på	In attesa di
+Waiting for position and course.		Esperando posición y rumbo.	En attente de la position et de la route.	Wartet auf Position und Kurs.	Väntar på position och kurs.	In attesa di posizione e rotta.
+Waiting for rate of turn (ROT), compass or GPS course.		Esperando velocidad de giro (ROT), compás o rumbo GPS.	En attente du taux de giration (ROT), du compas ou de la route GPS.	Wartet auf Drehrate (ROT), Kompass oder GPS-Kurs.	Väntar på girhastighet (ROT), kompass eller GPS-kurs.	In attesa di velocità di accostata (ROT), bussola o rotta GPS.
+COG		COG	COG	COG	COG	COG
+STW		STW	STW	STW	STW	STW
+heading		compás	compas	Kompass	kompass	bussola
+heel		escora	gîte	Krängung	krängning	sbandamento
+polar		polar	polaire	Polare	polar	polare
+position		posición	position	Position	position	posizione
+active route or RMB		ruta activa o RMB	route active ou RMB	aktive Route oder RMB	aktiv rutt eller RMB	rotta attiva o RMB
+Route completed		Ruta completada	Route terminée	Route beendet	Rutten avslutad	Rotta completata
+Autopilot Route does not follow this route: no position.		Autopilot Route no sigue esta ruta: sin posición.	Autopilot Route ne suit pas cette route : pas de position.	Autopilot Route folgt dieser Route nicht: keine Position.	Autopilot Route följer inte rutten: ingen position.	Autopilot Route non segue questa rotta: nessuna posizione.
+Autopilot Route does not follow this route: you are past its end.		Autopilot Route no sigue esta ruta: ha pasado su final.	Autopilot Route ne suit pas cette route : vous avez dépassé son point final.	Autopilot Route folgt dieser Route nicht: Sie sind hinter ihrem Endpunkt.	Autopilot Route följer inte rutten: du har passerat dess slutpunkt.	Autopilot Route non segue questa rotta: hai superato il punto finale.
+Reverse the route or choose another one.		Invierta la ruta o elija otra.	Inversez la route ou choisissez-en une autre.	Route umkehren oder eine andere wählen.	Vänd rutten eller välj en annan.	Inverti la rotta o scegline un'altra.
+Reverse		Invertir	Inverser	Umkehren	Vänd	Inverti
+Choose another route.		Elija otra ruta.	Choisissez une autre route.	Wählen Sie eine andere Route.	Välj en annan rutt.	Scegli un'altra rotta.
+No waypoint, route or track on the clipboard.		No hay ningún waypoint, ruta ni track en el portapapeles.	Aucun waypoint, route ou trace dans le presse-papiers.	Kein Wegpunkt, keine Route und kein Track in der Zwischenablage.	Ingen waypoint, rutt eller spår på urklipp.	Nessun waypoint, rotta o traccia negli appunti.
+Background map and coastline		Mapa de fondo y línea de costa	Carte de fond et trait de côte	Hintergrundkarte und Küstenlinie	Bakgrundskarta och kustlinje	Mappa di sfondo e linea di costa
+Minutes below 60		Minutos por debajo de 60	Minutes inférieures à 60	Minuten unter 60	Minuter under 60	Minuti sotto 60
+Seconds below 60		Segundos por debajo de 60	Secondes inférieures à 60	Sekunden unter 60	Sekunder under 60	Secondi sotto 60
+Longitude up to %d°		Longitud hasta %d°	Longitude jusqu'à %d°	Länge bis %d°	Longitud upp till %d°	Longitudine fino a %d°
+Latitude up to %d°		Latitud hasta %d°	Latitude jusqu'à %d°	Breite bis %d°	Latitud upp till %d°	Latitudine fino a %d°
+No position on the clipboard		No hay posición en el portapapeles	Aucune position dans le presse-papiers	Keine Position in der Zwischenablage	Ingen position i urklipp	Nessuna posizione negli appunti
+Previous Box		Casilla anterior	Case précédente	Vorheriges Feld	Föregående ruta	Casella precedente
+Next Box		Casilla siguiente	Case suivante	Nächstes Feld	Nästa ruta	Casella successiva
+Enter Position		Introducir posición	Saisir une position	Position eingeben	Ange position	Inserisci posizione
+N		N	N	N	N	N
+Save As		Guardar como	Enregistrer sous	Sichern als	Spara som	Salva come
+Save As...		Guardar como...	Enregistrer sous...	Sichern als...	Spara som...	Salva come...
+Choose Polar		Elegir polar	Choisir une polaire	Polare wählen	Välj polar	Scegli polare
+Choose Polar...		Elegir polar...	Choisir une polaire...	Polare wählen...	Välj polar...	Scegli polare...
+Open from Files...		Abrir desde Archivos...	Ouvrir depuis Fichiers...	Aus Dateien öffnen...	Öppna från Filer...	Apri da File...
+Export...		Exportar...	Exporter...	Exportieren...	Exportera...	Esporta...
+Clear Table		Vaciar tabla	Vider le tableau	Tabelle leeren	Töm tabellen	Svuota tabella
+The saved polar stays.		La polar guardada se conserva.	La polaire enregistrée reste.	Die gesicherte Polare bleibt.	Den sparade polaren finns kvar.	La polare salvata resta.
+You work in a copy in the app. The file itself does not change.		Trabajas en una copia en la app. El archivo no cambia.	Vous travaillez dans une copie dans l'app. Le fichier ne change pas.	Du arbeitest in einer Kopie in der App. Die Datei selbst ändert sich nicht.	Du arbetar i en kopia i appen. Själva filen ändras inte.	Lavori su una copia nell'app. Il file non cambia.
+The app has another polar with this name		La app ya tiene otra polar con este nombre	L'app a déjà une autre polaire de ce nom	Die App hat schon eine andere Polare mit diesem Namen	Appen har redan en annan polar med det namnet	L'app ha già un'altra polare con questo nome
+Another Name		Otro nombre	Autre nom	Anderer Name	Annat namn	Altro nome
+This polar is not saved yet		Esta polar aún no está guardada	Cette polaire n'est pas encore enregistrée	Diese Polare ist noch nicht gesichert	Polaren är inte sparad än	Questa polare non è ancora salvata
+Discard		Descartar	Ignorer	Verwerfen	Kasta	Scarta
+Not Now		Ahora no	Plus tard	Nicht jetzt	Inte nu	Non ora
+Polars of Your Boats		Polares de tus barcos	Polaires de vos bateaux	Polaren deiner Boote	Dina båtars polarer	Polari delle tue barche
+Your Other Polars		Tus otras polares	Vos autres polaires	Deine anderen Polaren	Dina andra polarer	Le altre tue polari
+Included Polars		Polares incluidas	Polaires fournies	Mitgelieferte Polaren	Medföljande polarer	Polari incluse
+Polars of This Boat		Polares de este barco	Polaires de ce bateau	Polaren dieses Boots	Denna båts polarer	Polari di questa barca
+Search Boats		Buscar barcos	Rechercher des bateaux	Boote suchen	Sök båtar	Cerca barche
+Your Boats		Tus barcos	Vos bateaux	Deine Boote	Dina båtar	Le tue barche
+New Boat...		Barco nuevo...	Nouveau bateau...	Neues Boot...	Ny båt...	Nuova barca...
+New Boat		Barco nuevo	Nouveau bateau	Neues Boot	Ny båt	Nuova barca
+Included Example Boats		Barcos de ejemplo incluidos	Bateaux d’exemple fournis	Mitgelieferte Beispielboote	Medföljande exempelbåtar	Barche di esempio incluse
+Open Boat from Files...		Abrir barco de Archivos...	Ouvrir un bateau depuis Fichiers...	Boot aus Dateien öffnen...	Öppna båt från Filer...	Apri barca da File...
+Polar of the New Boat		Polar del barco nuevo	Polaire du nouveau bateau	Polare des neuen Boots	Nya båtens polar	Polare della nuova barca
+Used by: %1		Usada por: %1	Utilisée par : %1	Verwendet von: %1	Används av: %1	Usata da: %1
+Not used by a boat		Ningún barco la usa	Utilisée par aucun bateau	Von keinem Boot verwendet	Används inte av någon båt	Non usata da una barca
+Use for Boat...		Usar para barco...	Utiliser pour un bateau...	Für Boot verwenden...	Använd för båt...	Usa per barca...
+Use for Boat		Usar para barco	Utiliser pour un bateau	Für Boot verwenden	Använd för båt	Usa per barca
+Replace %1		Sustituir %1	Remplacer %1	%1 ersetzen	Ersätt %1	Sostituisci %1
+Start recording		Iniciar grabación	Démarrer l’enregistrement	Aufzeichnung starten	Starta inspelning	Avvia registrazione
+Stop recording		Detener grabación	Arrêter l’enregistrement	Aufzeichnung stoppen	Stoppa inspelning	Interrompi registrazione
+Hide Keyboard		Ocultar teclado	Masquer le clavier	Tastatur ausblenden	Dölj tangentbord	Nascondi tastiera

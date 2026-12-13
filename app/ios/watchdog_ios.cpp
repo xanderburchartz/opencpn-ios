@@ -13,11 +13,24 @@
 #include <QCoreApplication>
 #include <QEvent>
 #include <QGroupBox>
+#include <QGuiApplication>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPointer>
+#include <QScreen>
 #include <QWidget>
 #include <QVariant>
+#include <QApplication>
+#include <QHash>
+#include <QHeaderView>
+#include <QIcon>
+#include <QPixmap>
+#include <QStyledItemDelegate>
+#include <QTimer>
+#include <QTreeView>
+#include <QScrollBar>
+#include <QAbstractItemModel>
+#include <wx/imaglist.h>
 
 #include <wx/button.h>
 #include <wx/checkbox.h>
@@ -27,12 +40,21 @@
 #include <wx/statbox.h>
 #include <wx/stattext.h>
 #include <wx/intl.h>
+#include <wx/listctrl.h>
+#include <wx/log.h>
+
+#include "color_scheme.h"  // ocpnios_UiLook
 
 #include <algorithm>
 #include <functional>
 #include <vector>
 
 int ocpnios_TextPx(int px);  // ios_look.mm
+
+// The columns the plugin gave a grid (fit_width.cpp). The general fitting makes them fewer on a
+// narrow screen: "meters" then stood alone under "Radius", and with large text the form below was
+// not made at all (OCI-191).
+int ocpnios_OwnCols(wxFlexGridSizer* g);
 
 namespace {
 
@@ -51,7 +73,7 @@ struct Cell {
 };
 std::vector<std::vector<Cell>> Rows(wxFlexGridSizer* g) {
   std::vector<std::vector<Cell>> rows;
-  const int cols = std::max(1, g->GetCols());
+  const int cols = std::max(1, ocpnios_OwnCols(g));
   int col = 0;
   for (wxSizerItem* it : g->GetChildren()) {
     if (col == 0) rows.emplace_back();
@@ -59,6 +81,14 @@ std::vector<std::vector<Cell>> Rows(wxFlexGridSizer* g) {
     else if (it->IsSizer()) rows.back().push_back({nullptr, it->GetSizer()});
     col = (col + 1) % cols;
   }
+  // A unit that stands alone in the next row all the same goes back to its field.
+  auto text = [](const Cell& c) { return dynamic_cast<wxStaticText*>(c.w) != nullptr; };
+  for (size_t i = 1; i < rows.size(); i++)
+    if (rows[i].size() == 1 && text(rows[i][0]) && rows[i - 1].size() == 2 && text(rows[i - 1][0]) &&
+        rows[i - 1][1].w && !text(rows[i - 1][1])) {
+      rows[i - 1].push_back(rows[i][0]);
+      rows[i].clear();
+    }
   return rows;
 }
 
@@ -73,7 +103,7 @@ void FormPanel(wxPanel* p) {
   std::vector<std::pair<wxSizer*, wxSizerItem*>> items;
   for (wxSizerItem* it : top->GetChildren()) {
     auto* g = it->IsSizer() ? dynamic_cast<wxFlexGridSizer*>(it->GetSizer()) : nullptr;
-    if (g && g->GetCols() == 1)
+    if (g && ocpnios_OwnCols(g) == 1)
       for (wxSizerItem* c : g->GetChildren()) items.push_back({g, c});
     else
       items.push_back({top, it});
@@ -81,7 +111,7 @@ void FormPanel(wxPanel* p) {
   std::vector<wxSizer*> gone;
   for (auto& [owner, it] : items) {
     auto* g = it->IsSizer() ? dynamic_cast<wxFlexGridSizer*>(it->GetSizer()) : nullptr;
-    if (g && g->GetCols() >= 2 && !dynamic_cast<wxStaticBoxSizer*>(g)) {
+    if (g && ocpnios_OwnCols(g) >= 2 && !dynamic_cast<wxStaticBoxSizer*>(g)) {
       if (!card) {
         card = new wxStaticBoxSizer(wxVERTICAL, p, wxEmptyString);
         card->GetStaticBox()->Lower();
@@ -132,6 +162,14 @@ void FormPanel(wxPanel* p) {
             continue;
           }
           line->Add(w, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, label ? 8 : 0);
+        }
+        // "Radius [50] meters" stays one row while it fits.
+        if (row.size() == 3 && label && row[1].w && row[2].w && dynamic_cast<wxStaticText*>(row[2].w)) {
+          int need = 2 * 8;
+          for (const Cell& c : row) need += c.w ? c.w->GetBestSize().x : 0;
+          const QScreen* sc = QGuiApplication::primaryScreen();
+          if (sc && need <= sc->availableGeometry().width() - 64)
+            row[2].w->GetHandle()->setProperty("ocpnios_onerow", true);
         }
         if (line->IsEmpty())
           delete line;
@@ -255,6 +293,8 @@ void PaintActionCard(wxWindow* root) {
 
 }  // namespace
 
+void ocpnios_PositionAnchorAlarm(wxWindow* root);  // position_field_ios.cpp
+
 void ocpnios_WatchdogAlarmForm(wxWindow* root) {
   if (!root || !IsEditAlarm(root)) return;
   std::vector<wxPanel*> panels;
@@ -269,7 +309,131 @@ void ocpnios_WatchdogAlarmForm(wxWindow* root) {
   };
   walk(root);
   for (wxPanel* p : panels) FormPanel(p);
+  ocpnios_PositionAnchorAlarm(root);
   if (wxWindow* top = wxGetTopLevelParent(root)) PaintActionCard(top);
+}
+
+// Watchdog's alarm list: the on/off of each alarm as the app's switch on the right of
+// the row, at day, dark, dusk and night as the other switches (connections_ios.cpp),
+// instead of the desktop check box image in the first column. The plugin keeps the
+// state (the row's image 0 or 1) and switches it itself: a tap on the switch reaches its
+// handler as a click in the first column (now 1 pt wide); a tap elsewhere in the row no
+// longer switches.
+namespace {
+
+constexpr int kSwitchW = 51, kSwitchH = 31, kSwitchMargin = 12;
+
+QPixmap SwitchImage(bool on) {
+  const int look = ocpnios_UiLook();
+  const char* kind = look >= kUiDusk ? "_dark" : look == kUiDark ? "_darkmode" : "";
+  const QString path = QCoreApplication::applicationDirPath() +
+                       "/SharedSupport/uidata/ios/switch_" + (on ? "on" : "off") + kind + ".svg";
+  static QHash<QString, QPixmap> cache;
+  auto it = cache.find(path);
+  if (it == cache.end())
+    it = cache.insert(path, QIcon(path).pixmap(QSize(kSwitchW, kSwitchH), qApp->devicePixelRatio()));
+  return *it;
+}
+
+// The first column: 1 pt wide, its image not drawn, the row as high as a switch needs.
+class FirstColumn : public QStyledItemDelegate {
+ public:
+  using QStyledItemDelegate::QStyledItemDelegate;
+  void paint(QPainter*, const QStyleOptionViewItem&, const QModelIndex&) const override {}
+  QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const override {
+    return QSize(1, kSwitchH + 13);
+  }
+};
+
+// Over the list's viewport: a switch at the right of each row that has an alarm.
+class Switches : public QWidget {
+ public:
+  Switches(QTreeView* tv, wxListCtrl* lc) : QWidget(tv->viewport()), m_tv(tv) {
+    setAttribute(Qt::WA_TransparentForMouseEvents);
+    setAttribute(Qt::WA_NoSystemBackground);
+    // The plugin's "on" image (index 1 of its image list), to tell the rows apart.
+    if (wxImageList* il = lc->GetImageList(wxIMAGE_LIST_SMALL); il && il->GetImageCount() > 1) {
+      wxBitmap b = il->GetBitmap(1);
+      if (b.IsOk() && b.GetHandle()) m_on = b.GetHandle()->toImage();
+    }
+    tv->viewport()->installEventFilter(this);
+    setGeometry(tv->viewport()->rect());
+    // Again with every change of the rows (the plugin updates them each second) and scroll.
+    auto again = [this]() { update(); };
+    if (QAbstractItemModel* m = tv->model()) {
+      connect(m, &QAbstractItemModel::dataChanged, this, again);
+      connect(m, &QAbstractItemModel::rowsInserted, this, again);
+      connect(m, &QAbstractItemModel::rowsRemoved, this, again);
+      connect(m, &QAbstractItemModel::modelReset, this, again);
+      connect(m, &QAbstractItemModel::layoutChanged, this, again);
+    }
+    connect(tv->verticalScrollBar(), &QScrollBar::valueChanged, this, again);
+    show();
+  }
+  QRect SwitchRect(const QRect& row) const {
+    return QRect(width() - kSwitchMargin - kSwitchW, row.top() + (row.height() - kSwitchH) / 2,
+                 kSwitchW, kSwitchH);
+  }
+  int RowAt(int y) const {
+    const QModelIndex i = m_tv->indexAt(QPoint(1, y));
+    return i.isValid() ? i.row() : -1;
+  }
+
+ protected:
+  bool eventFilter(QObject*, QEvent* ev) override {
+    if (ev->type() == QEvent::Resize) setGeometry(m_tv->viewport()->rect());
+    return false;
+  }
+  void paintEvent(QPaintEvent*) override {
+    QAbstractItemModel* m = m_tv->model();
+    if (!m) return;
+    QPainter p(this);
+    for (int r = 0; r < m->rowCount(); r++) {
+      if (m_tv->isRowHidden(r, QModelIndex())) continue;
+      const QVariant d = m->index(r, 0).data(Qt::DecorationRole);
+      if (!d.canConvert<QPixmap>()) continue;  // the hint row of an empty list
+      const QPixmap pm = d.value<QPixmap>();
+      if (pm.isNull()) continue;
+      const QRect row = m_tv->visualRect(m->index(r, 0));
+      if (!row.isValid() || row.bottom() < 0 || row.top() > height()) continue;
+      p.drawPixmap(SwitchRect(row), SwitchImage(!m_on.isNull() && pm.toImage() == m_on));
+    }
+  }
+
+ private:
+  QTreeView* m_tv;
+  QImage m_on;
+};
+
+}  // namespace
+
+void ocpnios_WatchdogSwitches(wxListCtrl* lc) {
+  auto* tv = lc ? qobject_cast<QTreeView*>(lc->GetHandle()) : nullptr;
+  if (!tv || tv->property("ocpnios_wdswitch").toBool()) return;
+  tv->setProperty("ocpnios_wdswitch", true);
+  tv->setItemDelegateForColumn(0, new FirstColumn(tv));
+  // The state column 1 pt wide and room for the switch at the right (list_rows_ios.cpp).
+  tv->setProperty("ocpnios_iconw", 1);
+  tv->setProperty("ocpnios_rightroom", kSwitchW + 2 * kSwitchMargin);
+  tv->header()->resizeSection(0, 1);
+  auto* sw = new Switches(tv, lc);
+  // Bound after the plugin's handler, so called before it: a tap on a switch reaches the
+  // plugin as a click at x 0 (in its first column); other taps keep their place, right of
+  // that column, where the plugin does not switch.
+  QPointer<Switches> guard(sw);
+  lc->Bind(wxEVT_LEFT_DOWN, [guard](wxMouseEvent& ev) {
+    ev.Skip();
+    if (!guard) return;
+    const int row = guard->RowAt(ev.GetY());
+    if (row < 0) {
+      ev.SetX(100000);
+      return;
+    }
+    const QRect r = guard->SwitchRect(QRect(0, ev.GetY() - 1, 1, 2));
+    ev.SetX(ev.GetX() >= r.left() - 8 ? 0 : 100000);
+    guard->update();
+    QTimer::singleShot(0, guard, [guard]() { if (guard) guard->update(); });
+  });
 }
 
 #endif  // __OCPN__IOS__

@@ -1,0 +1,92 @@
+iOS: the app's route box shows the Active Route of this plugin (OCI-79): Init hands
+bearing, cross track error and range to the app (ocpnios_RegisterPluginRoute), the console
+is not made, and Deactivate is in the route box's sheet. OnTimer checks for a console
+before updating it. Other platforms keep the console.
+
+--- a/src/autopilot_route_pi.cpp
++++ b/src/autopilot_route_pi.cpp
+@@ -118,9 +118,40 @@
+ //
+ //---------------------------------------------------------------------------------------------------------
+ 
++#ifdef __OCPN__IOS__
++// iOS: the app's route box (app/ios/status_panel.cpp) shows the active route of this
++// plugin in its own style, and Deactivate is in its sheet; the console stays hidden
++// (OCI-79). Init hands these two functions to the app.
++static autopilot_route_pi *s_ios_instance = nullptr;
++extern "C" void ocpnios_RegisterPluginRoute( bool ( *info )( double *, double *, double * ),
++                                             void ( *deactivate )() ) __attribute__((weak));
++
++bool autopilot_route_pi::IosRouteInfo(double &bearing, double &xte, double &rng)
++{
++    if( m_active_guid.IsEmpty() )
++        return false;
++    double sog, cog, nrng;
++    return GetConsoleInfo( sog, cog, bearing, xte, &rng, &nrng );
++}
++
++static bool IosRouteInfoC( double *bearing, double *xte, double *rng )
++{
++    return s_ios_instance && s_ios_instance->IosRouteInfo( *bearing, *xte, *rng );
++}
++
++static void IosDeactivateC()
++{
++    if( s_ios_instance ) s_ios_instance->DeactivateRoute();
++}
++#endif
++
+ int autopilot_route_pi::Init(void)
+ {
+     AddLocaleCatalog( PLUGIN_CATALOG_NAME );
++#ifdef __OCPN__IOS__
++    s_ios_instance = this;
++    if( ocpnios_RegisterPluginRoute ) ocpnios_RegisterPluginRoute( IosRouteInfoC, IosDeactivateC );
++#endif
+ 
+ #ifdef __OCPN__IOS__
+     {
+@@ -189,6 +220,10 @@
+ 
+ bool autopilot_route_pi::DeInit(void)
+ {    
++#ifdef __OCPN__IOS__
++    s_ios_instance = nullptr;
++    if( ocpnios_RegisterPluginRoute ) ocpnios_RegisterPluginRoute( nullptr, nullptr );
++#endif
+     PlugInHandleAutopilotRoute(false);
+     delete m_PreferencesDialog;
+ 
+@@ -370,6 +405,9 @@
+ 
+ void autopilot_route_pi::ShowConsoleCanvas()
+ {
++#ifdef __OCPN__IOS__
++    return;  // the app's route box shows the route (see IosRouteInfo)
++#endif
+     if( !m_ConsoleCanvas ) {
+         wxFileConfig *pConf = GetOCPNConfigObject();
+         pConf->SetPath ( _T( "/Settings/AutopilotRoute" ) );
+@@ -561,7 +599,8 @@
+     Recompute();
+ 
+     if(!m_active_guid.IsEmpty()) {
+-        m_ConsoleCanvas->UpdateRouteData();
++        if( m_ConsoleCanvas )  // not made on iOS (see ShowConsoleCanvas)
++            m_ConsoleCanvas->UpdateRouteData();
+         SendNMEA();
+     }
+ }
+--- a/src/autopilot_route_pi.h
++++ b/src/autopilot_route_pi.h
+@@ -170,6 +170,10 @@
+     bool GetConsoleInfo(double &sog, double &cog, double &bearing, double &xte,
+                         double *rng, double *nrng);
+     void DeactivateRoute();
++#ifdef __OCPN__IOS__
++    // iOS: the app's route box shows the active route instead of this console (OCI-79).
++    bool IosRouteInfo(double &bearing, double &xte, double &rng);
++#endif
+ protected:
+     void Render(piDC &dc, PlugIn_ViewPort &vp);
+     void RenderArrivalWaypoint(piDC &dc, PlugIn_ViewPort &vp);

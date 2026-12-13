@@ -1,0 +1,36 @@
+From 79399bf48182e1c6ca8dc1534d709764ba5a8203 Mon Sep 17 00:00:00 2001
+From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 12:44:51 +0100
+Subject: [PATCH] grib_pi: on iOS, keep the time slider at its row width
+
+The iOS layout gives the time slider the free space of its button row, at
+least 80 pt. SetScaledBitmaps then set its minimum width to 20 (shared with
+Android), so only the knob showed, as a half white circle next to the play
+button. On iOS the slider now keeps the layout's width. Android and the
+desktop platforms are not changed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ plugins/grib_pi/src/GribUIDialog.cpp | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/plugins/grib_pi/src/GribUIDialog.cpp b/plugins/grib_pi/src/GribUIDialog.cpp
+index 48055bb6c..3b3f5a925 100644
+--- a/plugins/grib_pi/src/GribUIDialog.cpp
++++ b/plugins/grib_pi/src/GribUIDialog.cpp
+@@ -559,7 +559,11 @@ void GRIBUICtrlBar::SetScaledBitmap(double factor) {
+ 
+   // Careful here, this MinSize() sets the final width of the control bar,
+   // overriding the width of the wxChoice above it.
+-#if defined(__OCPN__ANDROID__) || defined(__OCPN__IOS__)
++#if defined(__OCPN__IOS__)
++  // iOS: the slider fills the free space of its row (min. 80, see the iOS
++  // layout above). At 20 only its knob showed, as a half white circle next to
++  // the play button.
++#elif defined(__OCPN__ANDROID__)
+   m_sTimeline->SetSize(wxSize(20 * m_ScaledFactor, -1));
+   m_sTimeline->SetMinSize(wxSize(20 * m_ScaledFactor, -1));
+ #else
+-- 
+2.54.0 (Apple Git-157)
+

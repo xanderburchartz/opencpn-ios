@@ -1,0 +1,54 @@
+From 266e214e3bff178c212ba251c680a290cc86737d Mon Sep 17 00:00:00 2001
+From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 13:25:03 +0100
+Subject: [PATCH] route map: on iOS, do not hold the lock while propagating to
+ the destination
+
+UpdateDestination() held the route map's lock while it propagated every
+position of the second last isochrone to the destination. That takes seconds
+with several routes, in which the main thread waited for the lock in
+OnComputationTimer() and in drawing. Only the worker thread changes the
+isochrones while it runs, so take the lock only to replace the destination
+position. The result is the same.
+
+Other platforms: no change.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/RouteMapOverlay.cpp | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/src/RouteMapOverlay.cpp b/src/RouteMapOverlay.cpp
+index 110ecc7..9d9c433 100644
+--- a/src/RouteMapOverlay.cpp
++++ b/src/RouteMapOverlay.cpp
+@@ -1636,9 +1636,11 @@ void RouteMapOverlay::UpdateDestination() {
+   Position* last_last_destination_position = last_destination_position;
+   bool done = ReachedDestination();
+   if (done) {
++#ifndef __OCPN__IOS__
+     Lock();
+     delete destination_position;
+     destination_position = 0;
++#endif
+     /* this doesn't happen often, so can be slow.. for each position in the last
+        isochrone, we try to propagate to the destination */
+     IsoChronList::iterator iit = origin.end();
+@@ -1664,6 +1666,14 @@ void RouteMapOverlay::UpdateDestination() {
+       (*it)->PropagateToEnd(configuration, mindt, endp, minH, mintacked,
+                             minjibes, minsail_plan_changed, mindata_mask);
+     }
++#ifdef __OCPN__IOS__
++    // iOS: not locked during the loop above. It takes seconds, and the main
++    // thread (timer, drawing) waits for the lock. Only this thread changes the
++    // isochrones while it runs.
++    Lock();
++    delete destination_position;
++    destination_position = 0;
++#endif
+     Unlock();
+ 
+     if (std::isinf(mindt)) {
+-- 
+2.54.0 (Apple Git-157)
+

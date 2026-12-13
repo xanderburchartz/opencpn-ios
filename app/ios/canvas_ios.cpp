@@ -126,11 +126,32 @@ void ChartCanvas::IosClampViewPoint(double &lat, double &scale_ppm,
   // that SetDisplaySizeMM counts). Buoys came out at a third of their size
   // (TestFlight feedback, iPhone 13 mini). Give the library device pixels per mm.
   // Checked here because SetDisplaySizeMM (startup, Options) sets it back.
+  //
+  // The library also estimates the display width in mm, as display width / ppmm /
+  // its display scale. With the device pixels per mm above that came out at about a
+  // ninth of the real width, and light rings are capped at a tenth of it: the ring
+  // round a light was 1-2 mm (B-30). Give it a width that comes out at the real
+  // width, at most 100 mm: below 100 mm buoys and soundings are sized the same
+  // (the library takes at least 100 there), so only the ring changes. The library's
+  // display scale is set first (as s57chart does before each render), so the
+  // estimate does not depend on whether a chart was drawn yet.
   if (ps52plib && m_pix_per_mm > 0) {
     const double want = m_pix_per_mm * m_displayScale;
-    if (fabs(ps52plib->GetPPMM() - want) > 0.01) {
+    const double cs = GetContentScaleFactor();
+    const double width_mm = wxMin(m_display_size_mm, 100.0);
+    const size_t width = (size_t)(width_mm * want * cs + 0.5);
+    static size_t s_width = 0;
+    const bool ppmm_changed = fabs(ps52plib->GetPPMM() - want) > 0.01;
+    if (ppmm_changed || width != s_width) {
+      ViewPort &vp = GetVP();
+      ps52plib->SetVPointCompat(vp.pix_width, vp.pix_height, vp.view_scale_ppm,
+                                vp.rotation, vp.clat, vp.clon, vp.chart_scale,
+                                vp.rv_rect, vp.GetBBox(), vp.ref_scale, cs);
+      ps52plib->SetDisplayWidth(width);
       ps52plib->SetPPMM(want);
       ps52plib->FlushSymbolCaches(ChartCtxFactory());
+      s_width = width;
+      wxLogMessage("iOS: S52 display %.0f mm (ppmm %.2f, scale %.1f)", width_mm, want, cs);
     }
   }
   // iOS: enforce the same zoom-out limit as in OnSize/DoZoomCanvas here too.
@@ -162,6 +183,11 @@ void ChartCanvas::IosOnSizeScale() {
   // Also reset to 1 when OpenGL is turned off; otherwise the Retina factor stayed
   // and the raster path used 3x the pixels (zoom jump, oversized text).
   m_displayScale = g_bopengl ? GetContentScaleFactor() : 1.0;
+  // AIS symbols (ais.cpp AISSetMetrics) scale with the physical/logical pixel
+  // ratio, which the core only sets on macOS. Without it, AIS targets on iOS
+  // were drawn at 1/2 (iPad) or 1/3 (iPhone) of their size, while the own ship
+  // does scale with the content scale factor (OCI-94).
+  g_current_monitor_dip_px_ratio = m_displayScale;
   {
     // Recreate the embossed texts when the chart width changes (first size,
     // rotation): on iOS their size depends on the width.

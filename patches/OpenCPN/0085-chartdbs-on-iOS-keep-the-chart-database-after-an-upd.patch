@@ -1,0 +1,134 @@
+From 329cb93157e7988bb3e33dadf72549ac848687b7 Mon Sep 17 00:00:00 2001
+From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 13:35:17 +0100
+Subject: [PATCH] chartdbs: on iOS, keep the chart database after an update of
+ the app
+
+The app's data container gets another path with an update. The chart
+database was then rebuilt at the first start, which takes seconds and also
+removed the elements of all chart groups. Change the paths in the old
+container to the current one while reading the database and write it back.
+When a directory or a chart is not there after that, rebuild as before.
+
+Other platforms: no change.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/src/chartdbs.cpp            | 51 +++++++++++++++++++++++++++------
+ model/include/model/ios_hooks.h |  3 ++
+ 2 files changed, 46 insertions(+), 8 deletions(-)
+
+diff --git a/gui/src/chartdbs.cpp b/gui/src/chartdbs.cpp
+index 79984567e..6750520ac 100644
+--- a/gui/src/chartdbs.cpp
++++ b/gui/src/chartdbs.cpp
+@@ -39,6 +39,7 @@
+ #include <wx/evtloop.h>
+ 
+ #include "model/gui_events.h"
++#include "model/ios_hooks.h"
+ 
+ #include "chartbase.h"
+ #include "chartdbs.h"
+@@ -483,6 +484,14 @@ bool ChartTableEntry::Read(const ChartDatabase *pDb, wxInputStream &is) {
+   if (db_version == 18) {
+     // Read the path first
+     for (cp = path; (*cp = (char)is.GetC()) != 0; cp++);
++#ifdef __OCPN__IOS__
++    wxString mapped(path, wxConvUTF8);
++    if (ocpnios_MapChartPath(mapped)) {
++      strncpy(path, mapped.mb_str(wxConvUTF8), sizeof(path) - 1);
++      path[sizeof(path) - 1] = 0;
++      cp = path + strlen(path);
++    }
++#endif
+     pFullPath = (char *)malloc(cp - path + 1);
+     strncpy(pFullPath, path, cp - path + 1);
+     wxLogVerbose("  Chart %s", pFullPath);
+@@ -1439,6 +1448,9 @@ wxString ChartDatabase::GetMagicNumberCached(wxString dir) {
+ bool ChartDatabase::Read(const wxString &filePath) {
+   ChartTableEntry entry;
+   int entries;
++#ifdef __OCPN__IOS__
++  bool container_changed = false;
++#endif
+ 
+   bValid = false;
+ 
+@@ -1484,14 +1496,21 @@ bool ChartDatabase::Read(const wxString &filePath) {
+     msg.Append(dir);
+     wxLogMessage(msg);
+ #ifdef __OCPN__IOS__
+-    // iOS: the app's data container gets a new path on reinstall. A chart
+-    // database with a directory that no longer exists refers to charts at the
+-    // old path; rebuild it from the (restored) config in that case. Only for a
+-    // directory in an app container other than this one: a folder elsewhere
+-    // that is away for now (renamed, unmounted) keeps its charts.
+-    const wxString dirPath = dir.BeforeFirst('^');
+-    if (!wxDirExists(dirPath) && dirPath.Contains("/Data/Application/") &&
+-        !dirPath.StartsWith(wxGetHomeDir())) {
++    // iOS: the app's data container gets a new path on reinstall. Change the
++    // paths in the container before that, here and in the entries below. A
++    // directory that is not there after that, or in another app container,
++    // refers to charts at an old path: rebuild the database from the (restored)
++    // config. A folder elsewhere that is away for now (renamed, unmounted)
++    // keeps its charts.
++    wxString dirPath = dir.BeforeFirst('^');
++    const bool moved = ocpnios_MapChartPath(dirPath);
++    if (moved) {
++      dir = dirPath + dir.Mid(dir.BeforeFirst('^').length());
++      container_changed = true;
++    }
++    if (!wxDirExists(dirPath) &&
++        (moved || (dirPath.Contains("/Data/Application/") &&
++                   !dirPath.StartsWith(wxGetHomeDir())))) {
+       wxLogMessage(
+           "Chartdb: chart directory no longer exists, rebuilding "
+           "database");
+@@ -1505,6 +1524,16 @@ bool ChartDatabase::Read(const wxString &filePath) {
+   // active_chartTable.Alloc(entries);
+   active_chartTable_pathindex.clear();
+   while (entries-- && entry.Read(this, ifs)) {
++#ifdef __OCPN__IOS__
++    if (container_changed && !wxFileExists(entry.GetFullSystemPath()) &&
++        !wxDirExists(entry.GetFullSystemPath())) {
++      wxLogMessage("Chartdb: a chart no longer exists, rebuilding database");
++      active_chartTable.clear();
++      active_chartTable_pathindex.clear();
++      m_chartDirs.Clear();
++      return false;
++    }
++#endif
+     active_chartTable_pathindex[entry.GetFullSystemPath()] = ind++;
+     auto sharedPtr = std::make_shared<ChartTableEntry>(entry);
+     active_chartTable.push_back(sharedPtr);
+@@ -1515,6 +1544,12 @@ bool ChartDatabase::Read(const wxString &filePath) {
+   entry.SetAvailable(true);
+ 
+   m_nentries = active_chartTable.size();
++#ifdef __OCPN__IOS__
++  if (container_changed) {
++    wxLogMessage("Chartdb: paths changed to the app's current container");
++    Write(filePath);
++  }
++#endif
+   return true;
+ 
+ read_error:
+diff --git a/model/include/model/ios_hooks.h b/model/include/model/ios_hooks.h
+index 8c00af0d0..2fba44a38 100644
+--- a/model/include/model/ios_hooks.h
++++ b/model/include/model/ios_hooks.h
+@@ -86,6 +86,9 @@ wxString ocpnios_IconCacheDir(const wxString& dir);
+ wxString ocpnios_LocalizedDateTime(const DateTimeFormatOptions& options,
+                                    const wxDateTime& date_time);
+ void ocpnios_MapBundleDataPath(wxString& val);
++/** Changes a path in the data container the app had before its last update to
++ * the current container. Returns false if \a path is not in there. */
++bool ocpnios_MapChartPath(wxString& path);
+ void ocpnios_MapContainerChartDir(wxString& dirname, int& nAdjustChartDirs);
+ /** MBTiles: take the area that vector charts cover in \a vp out of \a region,
+  * so the MBTiles show only where there is no vector chart. */
+-- 
+2.54.0 (Apple Git-157)
+

@@ -1,0 +1,46 @@
+radar_pi: no reparent to a null parent when the panel goes at exit
+
+At exit OpenCPN uninitialises its AUI manager before the frame's children
+are destroyed. A floating radar window then goes with its
+wxAuiFloatingFrame, and ~RadarPanel called Update() and DetachPane() on a
+manager without a managed window: DetachPane() reparents the panel to a
+null parent, which crashes on wxQt (iOS, TestFlight 13.2.3).
+
+With no managed window the destructor now keeps the position and
+perspective, clears the pane's floating frame (it is being destroyed
+already) and only drops the pane. While OpenCPN runs nothing changes;
+other platforms are not affected in practice.
+
+diff --git a/src/RadarPanel.cpp b/src/RadarPanel.cpp
+index 5b292c2..b2d4e46 100644
+--- a/src/RadarPanel.cpp
++++ b/src/RadarPanel.cpp
+@@ -113,6 +113,28 @@ bool RadarPanel::Create() {
+ RadarPanel::~RadarPanel() {
+   wxAuiPaneInfo& pane = m_aui_mgr->GetPane(this);
+ 
++  // At exit OpenCPN uninitialises its AUI manager (g_pauimgr->UnInit()) before the
++  // frame's children go, so a floating radar window is destroyed with its
++  // wxAuiFloatingFrame after that. The manager has no managed window then: Update()
++  // and DetachPane() would reparent this panel to a null parent, which crashes on
++  // wxQt. Keep what is known, and only drop the pane; its floating frame is being
++  // destroyed already.
++  if (!m_aui_mgr->GetManagedWindow()) {
++    if (pane.IsOk()) {
++      if (pane.IsFloating()) m_pi->m_settings.window_pos[m_ri->m_radar] = pane.floating_pos;
++      m_pi->m_perspective[m_ri->m_radar] = m_aui_mgr->SavePaneInfo(pane);
++      pane.frame = nullptr;
++      m_aui_mgr->DetachPane(this);
++    }
++    if (m_ri->m_radar_canvas) {
++      m_sizer->Detach(m_ri->m_radar_canvas);
++      delete m_ri->m_radar_canvas;
++      m_ri->m_radar_canvas = 0;
++    }
++    LOG_DIALOG(wxT("%s panel removed at exit"), m_ri->m_name.c_str());
++    return;
++  }
++
+   bool wasFloating = pane.IsFloating();
+   if (!wasFloating) {
+     pane.Float();

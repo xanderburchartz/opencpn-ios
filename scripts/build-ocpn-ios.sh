@@ -46,6 +46,12 @@ FARM="$ROOT/build/$TARGET/ocpn-src${OCPNIOS_BUILD_SUFFIX:-}"
 BLD="$ROOT/build/$TARGET/ocpn${OCPNIOS_BUILD_SUFFIX:-}"
 [ -d "$UPSRC/gui" ] || { echo "$UPSRC ontbreekt" >&2; exit 1; }
 
+# Teksten van de iOS-laag zonder vertaling (B-26): melden, de bouw gaat door.
+if ! python3 "$ROOT/scripts/ios-po.py" --check >"$ROOT/build/logs/ios-po-check.log" 2>&1; then
+  echo "LET OP: vertalingen van de iOS-laag ontbreken of zijn niet bij, zie build/logs/ios-po-check.log" >&2
+  echo "        (python3 scripts/ios-po.py, vertalingen in app/i18n/terms.tsv)" >&2
+fi
+
 # ccache (optioneel): cache in build/ccache, niet in de repo. Max. grootte staat in
 # build/ccache/ccache.conf (ccache -M 20G). Geldt pas na een nieuwe configure (stap all).
 LAUNCHER_ARG=()

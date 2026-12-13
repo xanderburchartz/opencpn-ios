@@ -39,6 +39,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QMouseEvent>
+#include <QAbstractButton>
 #include <QAbstractScrollArea>
 #include <cstdlib>
 #include <wx/log.h>
@@ -58,6 +59,9 @@ bool ocpnios_IsHalfPanel(QWidget* w);                         // window_fit.cpp
 bool ocpnios_PhoneLandscape(QWidget* w);                      // window_fit.cpp
 int ocpnios_UsableHeight(QWidget* w);                         // window_fit.cpp
 void ocpnios_SetPanelDetent(QWidget* w, int pct);             // window_fit.cpp
+bool ocpnios_TestChooseMenu(const QString& text);             // context_menu_ios.mm
+bool ocpnios_TestChooseSheet(const QString& text);            // action_sheet.mm
+bool ocpnios_TestAnswer(const QString& text);  // action_sheet.mm
 wxString ocpnios_Tr(const char* en, const char* nl);          // ios_tr.cpp
 
 
@@ -244,6 +248,7 @@ class ProgressBlock : public QWidget {
     const qreal h = std::max(3, ocpnios_TextPx(4));
     const QRectF track(card.left() + pad, card.bottom() - pad - h + ocpnios_TextPx(2),
                        card.width() - 2 * pad, h);
+    p.setPen(Qt::NoPen);  // the text's pen drew a dark line around the bar
     p.setBrush(dark ? QColor(0x3a, 0x3a, 0x3c) : QColor(0xe5, 0xe5, 0xea));
     p.drawRoundedRect(track, h / 2, h / 2);
     p.setBrush(m_kind == kWrBusy ? ocpnios_WrStateColour(kWrBusy) : c);
@@ -287,7 +292,12 @@ wxSplitterWindow* Splitter(wxWindow* w) {
 // horizontally, positions above the routings (FIXUP in WeatherRoutingUI.cpp).
 wxWeakRef<wxWindow> s_positions;
 int s_sash = 0;
+// With the iOS sheet (wr_sheet_ios.cpp) the plugin's panel is hidden as a whole.
+bool HasSheet(wxWindow* wr) {
+  return wr->GetHandle() && wr->GetHandle()->property("ocpnios_wrsheet").toBool();
+}
 void ShowPositions(wxWindow* wr, bool show) {
+  if (HasSheet(wr)) return;
   wxSplitterWindow* sp = Splitter(wr);
   if (!sp) return;
   if (!show && sp->IsSplit()) {
@@ -305,6 +315,7 @@ void ShowPositions(wxWindow* wr, bool show) {
 // sheet's height then (after a turn of the device, another text size).
 int s_sheetSash = 0, s_sheetHeight = 0;
 void SaveSheetSash(wxWindow* wr) {
+  if (HasSheet(wr)) return;
   wxSplitterWindow* sp = Splitter(wr);
   if (s_sheetSash || !sp || !sp->IsSplit() || sp->GetSize().y <= 0) return;
   s_sheetSash = sp->GetSashPosition();
@@ -515,6 +526,9 @@ namespace {
 //   states       logs each row's state and part in the run
 //   compute      "Compute" (the selected routings);   stop  "Stop" (the selected ones);   select-all, select:<n>  every routing, row n
 //   close        Done;   open  the toolbar's globe (shows the window again)
+//   choose:<text> a button of the open message, or a line of the open iOS menu or action
+//                sheet; without a text: closes the share sheet
+//   answer:<text> that text in the open question, and OK
 //   detent:<pct> the panel at <pct> % of the screen, as after a drag on the grabber
 //   probe        logs which window takes a tap on the chart above the panel
 //   tap:<x>,<y>  a tap at that screen point (in points), as a finger there
@@ -556,9 +570,26 @@ void TestCommand(const QString& cmd) {
       list->SetItemState(i, only < 0 || i == only ? wxLIST_STATE_SELECTED : 0,
                          wxLIST_STATE_SELECTED);
   }
+  else if (cmd.startsWith("choose:")) {
+    const QString want = cmd.mid(7);
+    ok = false;
+    if (QWidget* m = want.isEmpty() ? nullptr : QApplication::activeModalWidget())
+      for (QAbstractButton* b : m->findChildren<QAbstractButton*>())
+        if (!ok && QString(b->text()).remove('&') == want) {
+          ok = true;
+          QTimer::singleShot(0, b, [b] { b->click(); });
+        }
+    ok = ok || ocpnios_TestChooseMenu(want) || ocpnios_TestChooseSheet(want);
+  }
+  else if (cmd.startsWith("answer:")) ok = ocpnios_TestAnswer(cmd.mid(7));
   else if (cmd == "close") wr->Show(false);
   else if (cmd == "open") { wr->Show(true); wr->Raise(); }
   else if (cmd.startsWith("detent:")) ocpnios_SetPanelDetent(top, cmd.mid(7).toInt());
+  else if (cmd.startsWith("sheet:") && top) {
+    QObject* s = top->findChild<QObject*>("ocpnios_wrsheet");
+    ok = s != nullptr;
+    if (s) s->setProperty("ocpnios_test", QVariant()), s->setProperty("ocpnios_test", cmd.mid(6));
+  }
   else if (cmd == "probe" && top) {
     const QRect g = top->frameGeometry();
     const QPoint at(g.center().x(), g.top() - 60);

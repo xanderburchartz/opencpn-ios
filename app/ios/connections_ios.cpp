@@ -74,6 +74,13 @@
 #include "color_scheme.h"
 
 QImage ocpnios_SymbolImage(const char* name, int pointSize);  // ios_look.mm
+bool ocpnios_CompassAvailable();  // internal_gps.mm
+bool ocpnios_CompassOn();
+void ocpnios_SetCompass(bool on);
+void ocpnios_ShowChoiceSheet(const QString& title, const QString& message, const std::vector<QString>& choices,
+                             const std::vector<bool>& destructive, QWidget* anchor, const QString& cancel,
+                             std::function<void(int)> done, const std::vector<bool>& at_once);  // action_sheet.mm
+static QString IosQt(const wxString& s) { return QString::fromUtf8(s.utf8_str().data()); }
 void ocpnios_SwipeActionLook(QPushButton* b, const char* symbol, const char* colour);  // glass_nav.cpp
 void ocpnios_KeepColour(QWidget* w, const QColor& c);  // glass_nav.cpp
 
@@ -792,6 +799,10 @@ void ocpnios_RestyleRows() {
       if (pb->property("ocpnios_rowbutton").toBool())
         if (auto* b = dynamic_cast<wxButton*>(wxWindow::QtRetrieveWindowPointer(pb)))
           StyleRow(b);
+  // The grey of the footer is that of the look, which RestyleRows follows (OCI-165).
+  const QColor grey = qApp->property("ocpnios_dark").toBool() ? QColor(0x8d, 0x8d, 0x93) : QColor(0x6d, 0x6d, 0x72);
+  for (QWidget* top : QApplication::topLevelWidgets())
+    for (QLabel* l : top->findChildren<QLabel*>("ocpnios_footer")) ocpnios_KeepColour(l, grey);
 }
 
 void ocpnios_ListRow(wxButton* b, int kind, int pos, const wxString& value) {
@@ -868,10 +879,19 @@ static void FitGeneralHeights(wxWindow* panel, wxWindow* general, wxWindow* adva
   const int h = panel->GetSizer()->CalcMin().y;
   // Only make room: the sheet makes the page at least as high as itself, and pulling
   // it back to the rows' height here was undone at once, again without end.
+  // Back down only when the rows themselves got lower, and never below the sheet's page
+  // area: while the page opens its rows need 26 pt more for a moment (texts not aligned
+  // yet), and the room under the last row stayed 42 pt instead of 16 pt until a rotation
+  // (OCI-58).
+  const bool lower = panel->GetMinSize().y > h;
+  const int fill = panel->GetParent() ? panel->GetParent()->GetClientSize().y : 0;
+  const int to = std::max(h, fill);
   if (panel->GetMinSize().y != h) panel->SetMinSize(wxSize(-1, h));
-  if (panel->GetSize().y < h) panel->SetSize(panel->GetSize().x, h);
+  if (panel->GetSize().y < h || (lower && panel->GetSize().y > to))
+    panel->SetSize(panel->GetSize().x, lower ? to : h);
   if (auto* sw = dynamic_cast<wxScrolledWindow*>(panel->GetParent()))
-    if (sw->GetVirtualSize().y < h) sw->SetVirtualSize(sw->GetVirtualSize().x, h);
+    if (sw->GetVirtualSize().y < h || (lower && sw->GetVirtualSize().y > to))
+      sw->SetVirtualSize(sw->GetVirtualSize().x, lower ? to : h);
 }
 
 // Measures the Connections page again when it shows or one of its two cards
@@ -1146,6 +1166,7 @@ void IosGeneralGroups(wxWindow* panel) {
   const bool dark = QCoreApplication::instance()->property("ocpnios_dark").toBool();
   footer->SetForegroundColour(dark ? wxColour(0x8d, 0x8d, 0x93) : wxColour(0x6d, 0x6d, 0x72));
   ocpnios_KeepColour(footer->GetHandle(), dark ? QColor(0x8d, 0x8d, 0x93) : QColor(0x6d, 0x6d, 0x72));
+  footer->GetHandle()->setObjectName("ocpnios_footer");  // its grey again after a switch (below)
   page->Insert(gi + 2, footer, 0, wxLEFT | wxRIGHT | wxBOTTOM, 30);
 
   general->Layout();
@@ -2358,6 +2379,49 @@ void ShowFieldNote(wxWindow* dlg, wxWindow* field, const wxString& text) {
 }  // namespace
 
 // Called from AddOKCancelButtons(), which returns right after.
+// OCI-110: the editor's bar (Cancel | title | Done) in the header row of the Settings
+// sheet, outside the scrolled page. In the page it went out of sight with the form: a tap
+// on Description, low in the editor, scrolled the page (or Qt moved the whole sheet) to
+// show the field above the keyboard, and Cancel and Done went under the status bar. Moved
+// once, the first time the editor opens; shown only while it is open. Called from
+// options::ShowOKButtons (options_ios.cpp), which hides the sheet's own buttons then.
+void ocpnios_ConnEditBarToHeader(wxWindow* host, wxSizer* head, bool editing) {
+  auto* ce = dynamic_cast<ConnectionEditDialog*>(wxWindow::FindWindowByName("conn_edit", host));
+  if (!ce || !head || !host->GetSizer()) return;
+#ifdef OCPNIOS_OCPN_MASTER
+  wxButton* ok = ce->m_dlg_ok_btn;
+#else
+  wxButton* ok = ce->m_btnOK;
+#endif
+  wxSizer* bar = ok ? ok->GetContainingSizer() : nullptr;
+  if (!bar) return;
+  if (ok->GetParent() == ce) {
+    // The sizer that holds the header row, and the row's place in it.
+    wxSizer* outer = nullptr;
+    size_t at = 0;
+    std::function<bool(wxSizer*)> find = [&](wxSizer* sz) {
+      size_t i = 0;
+      for (wxSizerItem* it : sz->GetChildren()) {
+        if (it->GetSizer() == head) {
+          outer = sz;
+          at = i;
+          return true;
+        }
+        if (it->GetSizer() && find(it->GetSizer())) return true;
+        ++i;
+      }
+      return false;
+    };
+    if (!find(host->GetSizer()) || !ce->GetSizer() || !ce->GetSizer()->Detach(bar)) return;
+    for (wxSizerItem* it : bar->GetChildren())
+      if (wxWindow* w = it->GetWindow()) w->Reparent(host);
+    const int border = outer->GetItem(at)->GetBorder();
+    outer->Insert(at + 1, bar, 0, wxEXPAND | wxLEFT | wxRIGHT, border);
+    ce->Layout();
+  }
+  bar->ShowItems(editing);
+}
+
 void ConnectionEditDialog::IosAddNavButtons() {
   // iOS: like an iOS edit screen: "Cancel" top left, "Done" (bold) top right.
   // At the bottom of a long panel users did not find them.
@@ -2421,15 +2485,8 @@ void ConnectionEditDialog::IosAddNavButtons() {
       });
     }
 #ifndef OCPNIOS_OCPN_MASTER
-    // The built-in GPS has no settings: a short line under the type, so the sheet does
-    // not look empty (28 Nov 2026).
-    if (m_rbTypeInternalGPS) {
-      auto* note = new wxStaticText(
-          this, wxID_ANY, ocpnios_Tr("Uses the GPS of this device.", "Gebruikt de GPS van dit apparaat."));
-      // Grey through a style sheet: DimeControl resets the wx colour when shown.
-      note->SetForegroundColour(wxColour(0x8e, 0x8e, 0x93));
-      if (QWidget* q = note->GetHandle())
-        q->setStyleSheet("QLabel { color: #8e8e93; background: transparent; }");
+    // The built-in GPS has no settings but the compass, and no line of text (Xander, 13 Dec 2026).
+    if (m_rbTypeInternalGPS && ocpnios_CompassAvailable()) {
       size_t at = 0, i = 0;
       for (wxSizerItem* it : sbSizerConnectionProps->GetChildren()) {
         ++i;
@@ -2437,11 +2494,37 @@ void ConnectionEditDialog::IosAddNavButtons() {
             (it->IsSizer() && it->GetSizer()->GetItem(m_rbTypeInternalGPS)))
           at = i;
       }
-      sbSizerConnectionProps->Insert(at, note, 0, wxLEFT | wxRIGHT | wxTOP | wxBOTTOM, 10);
-      auto sync = [this, note]() {
+      // The compass of the device as the boat's (OCI-154): off until the user says that it is
+      // fixed in a mount. It works at once, not with Done.
+      auto* compass = new wxCheckBox(this, wxID_ANY, ocpnios_Tr("Compass of this device", "Kompas van dit apparaat"));
+      sbSizerConnectionProps->Insert(at, compass, 0, wxEXPAND | wxALL, 10);
+      {
+        wxWeakRef<wxCheckBox> sw(compass);
+        compass->Bind(wxEVT_CHECKBOX, [sw](wxCommandEvent& e) {
+          e.Skip();
+          if (!sw->GetValue()) return ocpnios_SetCompass(false);
+          sw->SetValue(false);  // on once it is confirmed
+          const bool pad = QGuiApplication::primaryScreen()->size().width() >= 700 &&
+                           QGuiApplication::primaryScreen()->size().height() >= 700;
+          ocpnios_ShowChoiceSheet(
+              IosQt(ocpnios_Tr("Compass of this device", "Kompas van dit apparaat")),
+              IosQt(pad ? ocpnios_Tr("Fix the iPad in a mount, with the top of the screen straight ahead on the boat. Loose or at an angle, the heading is wrong.",
+                                     "Zet de iPad vast in een houder, met de bovenkant van het scherm recht vooruit op de boot. Ligt hij los of scheef, dan klopt de koers niet.")
+                        : ocpnios_Tr("Fix the phone in a mount, with the top of the screen straight ahead on the boat. Loose or at an angle, the heading is wrong.",
+                                     "Zet de telefoon vast in een houder, met de bovenkant van het scherm recht vooruit op de boot. Ligt hij los of scheef, dan klopt de koers niet.")),
+              {IosQt(ocpnios_Tr("Turn On", "Zet aan"))}, {false}, nullptr, IosQt(wxGetTranslation("Cancel", "opencpn")),
+              [sw](int) {
+                ocpnios_SetCompass(true);
+                if (sw) sw->SetValue(true);
+              },
+              {true});
+        });
+      }
+      auto sync = [this, compass]() {
         const bool gps = m_rbTypeInternalGPS && m_rbTypeInternalGPS->GetValue();
-        if (note->IsShown() != gps) {
-          note->Show(gps);
+        if (compass->GetValue() != ocpnios_CompassOn()) compass->SetValue(ocpnios_CompassOn());
+        if (compass->IsShown() != gps) {
+          compass->Show(gps);
           Layout();
         }
       };
@@ -2600,6 +2683,8 @@ void ConnectionEditDialog::IosAddNavButtons() {
       m_btnOK->SetLabel(wxEmptyString);
       m_btnOK->Disable();
       st->post();
+      // The bar is in the sheet's header (OCI-110): lay it out for the new title.
+      if (wxWindow* h = m_iosNavTitle->GetParent(); h && h != this) h->Layout();
       if (auto* sw = dynamic_cast<wxScrolledWindow*>(GetParent())) sw->Scroll(0, 0);
     };
     st->row->Bind(wxEVT_BUTTON, [this, enter](wxCommandEvent&) { CallAfter(enter); });
@@ -2613,6 +2698,7 @@ void ConnectionEditDialog::IosAddNavButtons() {
       m_btnCancel->SetLabel(st->cancel);
       m_btnOK->SetLabel(st->ok);
       m_btnOK->Enable();
+      if (wxWindow* h = m_iosNavTitle->GetParent(); h && h != this) h->Layout();  // OCI-110
       // OpenCPN decides again what this connection shows.
       if (m_rbTypeNet->GetValue())
         SetNMEAFormForNetProtocol();

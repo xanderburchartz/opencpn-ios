@@ -1,0 +1,95 @@
+iOS: the plugin tells the app when it ends a route by itself, and whether the boat arrived
+or was past the end of the route from the start (OCI-157). The app shows a message. Switched
+off while it follows a route, the plugin deactivates that route. What the plugin steers by
+and sends is not changed.
+
+--- a/src/autopilot_route_pi.cpp
++++ b/src/autopilot_route_pi.cpp
+@@ -160,6 +160,17 @@
+     snprintf( route, size, "%s", (const char *) r.utf8_str() );
+     snprintf( waypoint, size, "%s", (const char *) w.utf8_str() );
+     return true;
++}
++
++// The plugin ends the route itself: the app says why (OCI-157). Arrived, or past the end of
++// the route from the start, when it never steered along it.
++extern "C" void ocpnios_PluginRouteEnded( const char *route, bool arrived )
++    __attribute__((weak));
++
++void autopilot_route_pi::IosRouteEnded()
++{
++    if( ocpnios_PluginRouteEnded && !m_active_guid.IsEmpty() )
++        ocpnios_PluginRouteEnded( m_active_guid.utf8_str(), m_bArrival || m_ios_followed );
+ }
+ 
+ static void IosDeactivateC()
+@@ -259,6 +270,8 @@
+ bool autopilot_route_pi::DeInit(void)
+ {    
+ #ifdef __OCPN__IOS__
++    // Switched off while it follows a route: the app and the other plugins hear it (OCI-157).
++    if( !m_active_guid.IsEmpty() ) DeactivateRoute();
+     s_ios_instance = nullptr;
+     if( ocpnios_RegisterPluginRoute ) ocpnios_RegisterPluginRoute( nullptr, nullptr );
+     if( ocpnios_RegisterPluginRouteIds ) ocpnios_RegisterPluginRouteIds( nullptr );
+@@ -713,6 +726,9 @@
+         }
+     } else if(message_id == "OCPN_RTE_ACTIVATED") {
+         if(ParseMessage( message_body, root )) {
++#ifdef __OCPN__IOS__
++            m_ios_followed = false;
++#endif
+             // when route is activated, request the route
+             RequestRoute(root["GUID"].asString());
+             ShowConsoleCanvas();
+@@ -893,6 +909,9 @@
+ 
+         if(++it == m_route.end()) {
+             // reached destination
++#ifdef __OCPN__IOS__
++            IosRouteEnded();
++#endif
+             SendPluginMessage("OCPN_RTE_ENDED", "");
+             break;
+         }
+@@ -942,6 +961,9 @@
+         UpdateWaypoint();
+     }
+ 
++#ifdef __OCPN__IOS__
++    m_ios_followed = true;
++#endif
+     m_next_route_wp_GUID = m_current_wp.GUID; // for total calculations
+     if(m_last_wpt_activated_guid != m_current_wp.GUID) {
+         Json::FastWriter w;
+@@ -1008,6 +1030,9 @@
+     if(m_bArrival ||
+        (m_current_wp.eq(finish) && fabs(heading_resolve(finish.arrival_bearing - bearing)) > 90)) {
+         // reached destination
++#ifdef __OCPN__IOS__
++        IosRouteEnded();
++#endif
+         SendPluginMessage("OCPN_RTE_ENDED", "");
+         DeactivateRoute();
+         return;
+@@ -1053,6 +1078,9 @@
+     m_current_wp.lat = w.lat;
+     m_current_wp.lon = w.lon;
+     m_current_wp.GUID = "";
++#ifdef __OCPN__IOS__
++    if( !m_current_wp.eq(finish) ) m_ios_followed = true;
++#endif
+ 
+     DistanceBearing(m_lastfix.Lat, m_lastfix.Lon, m_current_wp.lat, m_current_wp.lon, &m_current_bearing, 0);
+ 
+--- a/src/autopilot_route_pi.h
++++ b/src/autopilot_route_pi.h
+@@ -179,6 +179,8 @@
+     // iOS: the app's route box shows the active route instead of this console (OCI-79).
+     bool IosRouteInfo(double &bearing, double &xte, double &rng);
+     bool IosRouteIds(wxString &route, wxString &waypoint);  // OCI-126
++    void IosRouteEnded();                                   // OCI-157
++    bool m_ios_followed = false;  // steered along the route since it was activated
+ #endif
+ protected:
+     void Render(piDC &dc, PlugIn_ViewPort &vp);

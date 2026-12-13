@@ -53,6 +53,7 @@
 bool ocpnios_TrackpadPanChart(QWidget* w, const QPoint& delta);
 
 void ocpnios_InstallGlassNav();  // glass_nav.cpp
+void ocpnios_InstallNumberPad();  // number_pad.mm
 
 namespace {
 
@@ -340,6 +341,11 @@ class KineticFilter : public QObject {
           p->mapFromGlobal(e->globalPosition().toPoint()).x() >= p->width() - grip)
         return false;
     }
+    // A wheel for day and time on a page (wr_form_view.h): the finger turns it.
+    for (QWidget* p = w; p; p = p->parentWidget())
+      if (const QRect own = p->property("ocpnios_own_drag").toRect();
+          own.isValid() && own.contains(p->mapFromGlobal(e->globalPosition().toPoint())))
+        return false;
     QAbstractScrollArea* sa = ScrollAreaFor(w);
     if (!sa) return false;
     m_area = sa;
@@ -641,6 +647,7 @@ void InstallTouchUi() {
   QCoreApplication* app = QCoreApplication::instance();
   if (!app) return;
   ocpnios_InstallGlassNav();  // glass_nav.cpp: iOS 26 header buttons
+  ocpnios_InstallNumberPad();  // number_pad.mm: number pad by day, red pad at night (B-35)
   bool style = !std::getenv("OCPNIOS_NO_TOUCH_STYLE");
   bool kinetic = !std::getenv("OCPNIOS_NO_KINETIC");
   if (style || kinetic) app->installEventFilter(new KineticFilter(app, style, kinetic));

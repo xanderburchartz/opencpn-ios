@@ -1,0 +1,70 @@
+From 7c65a079f8e1a439ac25b47cbae2325e0363dfc7 Mon Sep 17 00:00:00 2001
+From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 23:06:08 +0100
+Subject: [PATCH] frame: on iOS, skip applying an unchanged colour scheme after
+ Options
+
+ProcessOptionsDialog() applied the colour scheme again after every Done
+in Options, also when neither the scheme nor a setting it depends on had
+changed. On iOS that reloads all mark icons and redraws every pane: about
+0.25 s of the 0.53 s that Done took. Now the scheme is applied only when it
+differs from the scheme last applied, or when S52, font, locale, toolbar,
+style, OpenGL or menu settings changed. Otherwise only the iOS part runs
+(true screen width, fixed settings) and the viewports are reloaded, so the
+canvases pick up the display size before the chart is drawn again.
+
+Other platforms are not affected (__OCPN__IOS__).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/src/ocpn_frame.cpp | 26 ++++++++++++++++++++++++++
+ 1 file changed, 26 insertions(+)
+
+diff --git a/gui/src/ocpn_frame.cpp b/gui/src/ocpn_frame.cpp
+index 4408bae1f..3da893b7c 100644
+--- a/gui/src/ocpn_frame.cpp
++++ b/gui/src/ocpn_frame.cpp
+@@ -926,7 +926,16 @@ void MyFrame::ReloadAllVP() {
+   }
+ }
+ 
++#ifdef __OCPN__IOS__
++// iOS: the scheme last applied by SetAndApplyColorScheme(), so that
++// ProcessOptionsDialog() can skip applying it again unchanged.
++static ColorScheme s_applied_color_scheme = GLOBAL_COLOR_SCHEME_RGB;
++#endif
++
+ void MyFrame::SetAndApplyColorScheme(ColorScheme cs) {
++#ifdef __OCPN__IOS__
++  s_applied_color_scheme = cs;
++#endif
+   bool scheme_day =
+       (cs == GLOBAL_COLOR_SCHEME_DAY) | (cs == GLOBAL_COLOR_SCHEME_DAY_HICON);
+   int is_day = scheme_day ? 1 : 0;
+@@ -4399,6 +4408,23 @@ void MyFrame::ProcessOptionsDialog(int rr, ArrayOfCDI *pNewDirArray) {
+ 
+   // Process HighContrast Color selection
+   ValidateColorScheme();
++#ifdef __OCPN__IOS__
++  // iOS: applying an unchanged scheme reloads all mark icons and redraws
++  // every pane, about 0.3 s on each Done in Options. Apply it only when the
++  // scheme or a setting it depends on has changed. Otherwise do the iOS part
++  // (true screen width, fixed settings) and reload the viewports, as applying
++  // the scheme did, so that the canvases pick up the display size before the
++  // chart is drawn again.
++  const int scheme_deps = S52_CHANGED | FONT_CHANGED | LOCALE_CHANGED |
++                          TOOLBAR_CHANGED | STYLE_CHANGED | GL_CHANGED |
++                          MENU_CHANGED;
++  if (global_color_scheme == s_applied_color_scheme && !(rr & scheme_deps) &&
++      !b_masterScaleChange) {
++    ocpnios_ApplySchemeColors(this);
++    ReloadAllVP();
++    return;
++  }
++#endif
+   SetAndApplyColorScheme(global_color_scheme);
+ 
+   return;
+-- 
+2.54.0 (Apple Git-157)
+

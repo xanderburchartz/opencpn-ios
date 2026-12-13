@@ -1,6 +1,7 @@
 # Plugins
 
-The plugins are built into the app. After a new installation only the Chart Downloader is on.
+The plugins are built into the app. After a new installation only the Chart Downloader and
+Course Predictor are on.
 
 ## Turn a plugin on
 

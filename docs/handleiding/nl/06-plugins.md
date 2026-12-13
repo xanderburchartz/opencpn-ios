@@ -1,6 +1,7 @@
 # Plugins
 
-De plugins zitten in de app. Na een nieuwe installatie staat alleen de Kaart-downloader aan.
+De plugins zitten in de app. Na een nieuwe installatie staan alleen de Kaart-downloader en
+Koersvoorspelling aan.
 
 ## Een plugin aanzetten
 

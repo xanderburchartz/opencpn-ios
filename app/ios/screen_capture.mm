@@ -17,9 +17,12 @@
 #import <UIKit/UIKit.h>
 
 #include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QEvent>
 #include <QTimer>
 #include <QWidget>
+
+#include <wx/log.h>
 
 bool ocpnios_TestDiagnostics();
 
@@ -105,7 +108,14 @@ class CaptureFilter : public QObject {
  public:
   explicit CaptureFilter(QObject* parent) : QObject(parent) {
     m_timer.setSingleShot(true);
-    QObject::connect(&m_timer, &QTimer::timeout, this, [this]() { Capture(m_reason); });
+    QObject::connect(&m_timer, &QTimer::timeout, this, [this]() {
+      // It holds up the app while it draws all windows: how long, for the sheet times in
+      // the log (OCI-124).
+      QElapsedTimer t;
+      t.start();
+      Capture(m_reason);
+      wxLogMessage("opencpn-ios: test screenshot took %lld ms", (long long)t.elapsed());
+    });
   }
 
   bool eventFilter(QObject* obj, QEvent* ev) override {

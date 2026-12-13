@@ -1,0 +1,67 @@
+From 1147badc157d2834c8e823be46f92063105fd8b9 Mon Sep 17 00:00:00 2001
+From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 11:24:32 +0100
+Subject: [PATCH] Built-in plugins: on iOS, keep the common name untranslated
+
+The plugin loader knows a built-in plugin by its English common name. The
+app's own catalogue translates "Dashboard", so a disabled Dashboard was
+taken for a plugin that is no longer in the catalogue and left the list of
+plugins. On iOS the three core plugins that translate their common name now
+return it as it is; the app shows a translated name of its own. Other
+platforms are not changed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ plugins/chartdldr_pi/src/chartdldr_pi.cpp | 4 ++++
+ plugins/dashboard_pi/src/dashboard_pi.cpp | 4 ++++
+ plugins/wmm_pi/src/wmm_pi.cpp             | 4 ++++
+ 3 files changed, 12 insertions(+)
+
+diff --git a/plugins/chartdldr_pi/src/chartdldr_pi.cpp b/plugins/chartdldr_pi/src/chartdldr_pi.cpp
+index bb30c23bb..6f613579d 100644
+--- a/plugins/chartdldr_pi/src/chartdldr_pi.cpp
++++ b/plugins/chartdldr_pi/src/chartdldr_pi.cpp
+@@ -299,7 +299,11 @@ int chartdldr_pi::GetPlugInVersionMinor() { return PLUGIN_VERSION_MINOR; }
+ 
+ wxBitmap *chartdldr_pi::GetPlugInBitmap() { return _img_chartdldr_pi; }
+ 
++#ifdef __OCPN__IOS__  // not translated: the loader knows the plugin by this name
++wxString chartdldr_pi::GetCommonName() { return _T("ChartDownloader"); }
++#else
+ wxString chartdldr_pi::GetCommonName() { return _("ChartDownloader"); }
++#endif
+ 
+ wxString chartdldr_pi::GetShortDescription() {
+   return _("Chart Downloader PlugIn for OpenCPN");
+diff --git a/plugins/dashboard_pi/src/dashboard_pi.cpp b/plugins/dashboard_pi/src/dashboard_pi.cpp
+index 4ff13567b..f0a3580c6 100644
+--- a/plugins/dashboard_pi/src/dashboard_pi.cpp
++++ b/plugins/dashboard_pi/src/dashboard_pi.cpp
+@@ -979,7 +979,11 @@ int dashboard_pi::GetPlugInVersionMinor() { return PLUGIN_VERSION_MINOR; }
+ 
+ wxBitmap *dashboard_pi::GetPlugInBitmap() { return _img_dashboard_pi; }
+ 
++#ifdef __OCPN__IOS__  // not translated: the loader knows the plugin by this name
++wxString dashboard_pi::GetCommonName() { return _T("Dashboard"); }
++#else
+ wxString dashboard_pi::GetCommonName() { return _("Dashboard"); }
++#endif
+ 
+ wxString dashboard_pi::GetShortDescription() {
+   return _("Dashboard PlugIn for OpenCPN");
+diff --git a/plugins/wmm_pi/src/wmm_pi.cpp b/plugins/wmm_pi/src/wmm_pi.cpp
+index d706097e7..6c23e9e7d 100644
+--- a/plugins/wmm_pi/src/wmm_pi.cpp
++++ b/plugins/wmm_pi/src/wmm_pi.cpp
+@@ -297,7 +297,11 @@ int wmm_pi::GetPlugInVersionMinor() { return PLUGIN_VERSION_MINOR; }
+ 
+ wxBitmap *wmm_pi::GetPlugInBitmap() { return _img_wmm_pi; }
+ 
++#ifdef __OCPN__IOS__  // not translated: the loader knows the plugin by this name
++wxString wmm_pi::GetCommonName() { return _T("WMM"); }
++#else
+ wxString wmm_pi::GetCommonName() { return _("WMM"); }
++#endif
+ 
+ wxString wmm_pi::GetShortDescription() {
+   return _("World Magnetic Model PlugIn for OpenCPN");

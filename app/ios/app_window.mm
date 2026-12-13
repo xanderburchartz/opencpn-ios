@@ -6,9 +6,24 @@
 // Xander 10 nov 2026). Qt-coördinaten zijn relatief aan het app-venster (UIWindow).
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#import <QuartzCore/QuartzCore.h>
 #import <UIKit/UIKit.h>
+#import <objc/runtime.h>
 
+#include <QCoreApplication>
+#include <QEvent>
+#include <QGuiApplication>
 #include <QRect>
+#include <QTimer>
+#include <QWidget>
+#include <QWindow>
+
+#include <cmath>
+
+#include <functional>
+
+#include <wx/log.h>
+#include <wx/string.h>
 
 QRect ocpnios_AppWindowRect() {
   UIWindowScene* best = nil;
@@ -56,6 +71,15 @@ bool ocpnios_AppIsOnMac() {
   return false;
 }
 
+// Own tests only (test_screen_ios.cpp, Documents/ocpnios_test_quit): the app is ended as
+// iOS ends it (swiped away, Cmd-Q on a Mac): UIKit's will-terminate notification, on which
+// Qt leaves the event loop and OpenCPN runs its own exit (wxEntry cleanup, ~MyFrame).
+void ocpnios_TestTerminate() {
+  UIApplication* app = [UIApplication sharedApplication];
+  [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationWillTerminateNotification
+                                                      object:app];
+}
+
 // Own tests only (test_screen_ios.cpp, Documents/ocpnios_test_rotate): turn the app to
 // landscape or portrait, as a turn of the device, without the simulator's window.
 void ocpnios_TestRotate(bool landscape) {
@@ -70,3 +94,105 @@ void ocpnios_TestRotate(bool landscape) {
                                  }];
   }
 }
+
+// No "Undo / Redo" alert on shaking the device (OCI-109, build 14 on an iPhone): the
+// action UIKit put on its undo stack for a Qt text field was replayed after its target
+// was gone, an unrecognized selector and an abort. On a moving boat a shake is also
+// easily made by accident.
+void ocpnios_NoShakeToUndo() {
+  [UIApplication sharedApplication].applicationSupportsShakeToEdit = NO;
+}
+
+// The Qt window a finger at `at` touches (the order of the native views, which is not always
+// Qt's own: OCI-150), and with "log" set that order, from the back to the front. Test hook.
+QWindow* ocpnios_TouchedWindow(const QPoint& at, bool log) {
+  QWindow* found = nullptr;
+  UIWindow* win = nil;
+  for (QWindow* w : QGuiApplication::topLevelWindows())
+    if (w->isVisible() && w->handle()) win = reinterpret_cast<UIView*>(w->winId()).window ?: win;
+  if (!win) return nullptr;
+  for (UIView* v = [win hitTest:CGPointMake(at.x(), at.y()) withEvent:nil]; v && !found;
+       v = v.superview)
+    for (QWindow* w : QGuiApplication::topLevelWindows())
+      if (w->handle() && reinterpret_cast<UIView*>(w->winId()) == v) found = w;
+  if (log) {
+    std::function<void(UIView*)> walk = [&walk](UIView* p) {
+      for (UIView* v in p.subviews) {
+        for (QWindow* w : QGuiApplication::topLevelWindows())
+          if (w->handle() && w->isVisible() && reinterpret_cast<UIView*>(w->winId()) == v)
+            wxLogMessage("ocpnios native order: '%s' flags %x parent '%s' at z %.0f",
+                         wxString::FromUTF8(w->title().toUtf8().constData()), int(w->flags()),
+                         w->transientParent()
+                             ? wxString::FromUTF8(w->transientParent()->title().toUtf8().constData())
+                             : wxString("-"),
+                         v.layer.zPosition);
+        walk(v);
+      }
+    };
+    walk(win);
+  }
+  return found;
+}
+
+// The grabber of a sheet takes touches from a little above the sheet's edge as well, around the
+// middle: a finger that came down just over the edge moved the chart (OCI-152). iOS gives such
+// a touch to the sheet's own view, so it also works for a sheet that blocks the app under it;
+// beside the middle the chart keeps it.
+static const char kGrabAbove = 0;
+static BOOL (*s_pointInside)(id, SEL, CGPoint, UIEvent*) = nullptr;
+static BOOL PointInsideOrGrab(id self, SEL sel, CGPoint p, UIEvent* ev) {
+  if (s_pointInside(self, sel, p, ev)) return YES;
+  if (p.y >= 0 || !objc_getAssociatedObject(self, &kGrabAbove)) return NO;
+  return p.y >= -22 && std::abs(p.x - ((UIView*)self).bounds.size.width / 2) <= 90;
+}
+void ocpnios_GrabAbove(QWidget* sheet, bool on) {
+  QWindow* w = sheet ? sheet->windowHandle() : nullptr;
+  if (!w || !w->handle()) return;
+  UIView* v = reinterpret_cast<UIView*>(w->winId());
+  if (!s_pointInside) {
+    const SEL sel = @selector(pointInside:withEvent:);
+    Method m = class_getInstanceMethod([v class], sel);
+    s_pointInside = reinterpret_cast<BOOL (*)(id, SEL, CGPoint, UIEvent*)>(method_getImplementation(m));
+    class_replaceMethod([v class], sel, reinterpret_cast<IMP>(PointInsideOrGrab),
+                        method_getTypeEncoding(m));
+  }
+  objc_setAssociatedObject(v, &kGrabAbove, on ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+// A window that came up while the app was still busy starting was sometimes never drawn: Qt's
+// first paint got lost, later ones waited for it, and the sheet took the touches but could not
+// be seen (Settings opened right after the start, 6 of 16 times; OCI-162). Its layer then has no
+// picture size yet. Looked at a few times after each window shows; drawn at once if so.
+namespace {
+bool NeverDrawn(QWidget* w) {
+  if (!w->isVisible() || !w->windowHandle() || !w->windowHandle()->isExposed()) return false;
+  CALayer* l = reinterpret_cast<UIView*>(w->windowHandle()->winId()).layer;
+  if (![l isKindOfClass:[CAMetalLayer class]]) return false;
+  return static_cast<CAMetalLayer*>(l).drawableSize.width < 1;
+}
+
+class FirstPaint : public QObject {
+ public:
+  using QObject::QObject;
+  bool eventFilter(QObject* obj, QEvent* ev) override {
+    if (ev->type() != QEvent::Show || !obj->isWidgetType()) return false;
+    auto* w = static_cast<QWidget*>(obj);
+    if (!w->isWindow()) return false;
+    for (int ms : {300, 800, 1500, 3000, 5000})
+      QTimer::singleShot(ms, w, [w, ms] {
+        if (!NeverDrawn(w)) return;
+        w->repaint();
+        wxLogMessage("ocpnios: '%s' was not drawn %d ms after it showed, drawn now: %d",
+                     wxString::FromUTF8(w->windowTitle().toUtf8().constData()), ms, int(!NeverDrawn(w)));
+      });
+    return false;
+  }
+};
+
+void InstallFirstPaint() {
+  if (QCoreApplication* app = QCoreApplication::instance())
+    app->installEventFilter(new FirstPaint(app));
+}
+}  // namespace
+
+Q_COREAPP_STARTUP_FUNCTION(InstallFirstPaint)

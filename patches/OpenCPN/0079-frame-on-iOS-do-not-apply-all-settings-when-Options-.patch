@@ -1,0 +1,39 @@
+From 5a3440419b240a23581018a038a06bc59e331e14 Mon Sep 17 00:00:00 2001
+From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 11:24:01 +0100
+Subject: [PATCH 79/79] frame: on iOS, do not apply all settings when Options
+ has just opened
+
+DoSettings() applied the settings right after showing the dialog: two size
+events, new toolbars and a full chart redraw. The dialog is not modal, so
+nothing has changed at that point; Done applies the changes. On iOS skip it,
+unless the status bar was switched on or off before. Other platforms are not
+changed (inside __OCPN__IOS__).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/src/ocpn_frame.cpp | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/gui/src/ocpn_frame.cpp b/gui/src/ocpn_frame.cpp
+index 3da893b7c..e6e72d61f 100644
+--- a/gui/src/ocpn_frame.cpp
++++ b/gui/src/ocpn_frame.cpp
+@@ -3050,6 +3050,14 @@ void MyFrame::DoSettings() {
+   LoadS57();
+   DoOptionsDialog();
+ 
++#ifdef __OCPN__IOS__
++  // iOS: the dialog is not modal, so nothing has changed yet when it has just
++  // opened; Done applies the settings (ProcessOptionsDialog). Two size events,
++  // new toolbars and a full chart redraw here held up the dialog on the
++  // screen. Only a status bar switched on or off earlier is still done here.
++  if (g_bShowStatusBar == (m_pStatusBar != NULL)) return;
++#endif
++
+   //              Apply various system settings
+   ApplyGlobalSettings(true);
+ 
+-- 
+2.54.0 (Apple Git-157)
+

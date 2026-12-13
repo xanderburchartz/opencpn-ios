@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <string>
 #include <vector>
@@ -51,6 +52,7 @@
 #include "mui_bar.h"
 #include "navutil.h"  // pConfig
 #include "ocpn_frame.h"
+#include "piano.h"
 #include "viewport.h"  // global_color_scheme
 #include "color_scheme.h"  // ocpnios_UiLook, ocpnios_Accent
 
@@ -60,9 +62,10 @@ int ocpnios_BarStyle();  // toolbar_ios.cpp
 QImage ocpnios_SymbolImage(const char* name, int pointSize);         // ios_look.mm
 int ocpnios_OverlayInsetLeft(wxWindow* canvas, int top, int bottom);   // window_fit.cpp
 int ocpnios_OverlayInsetRight(wxWindow* canvas, int top, int bottom);  // window_fit.cpp
+int ocpnios_OverlayInsetTab(wxWindow* canvas, int top, int bottom, bool right);  // window_fit.cpp
 void ocpnios_ToolbarRelayout();      // toolbar_ios.cpp
 void ocpnios_StatusPanelRelayout();  // status_panel.cpp
-int ocpnios_ChartBarBand();  // below
+int ocpnios_ChartBarGapPt();  // below
 void ocpnios_GlassBehind(QWidget* w, int radius);  // glass_layer.mm
 bool ocpnios_HasGlass(QWidget* w);                 // glass_layer.mm
 int ocpnios_ChartBarInsetBottom(wxWindow* canvas);  // window_fit.cpp
@@ -70,8 +73,10 @@ QRect ocpnios_SlidePlace(QWidget* w, const char* key, bool swipe, const QRect& i
                          const QRect& area, std::function<void()> refresh);  // overlay_slide.cpp
 bool ocpnios_SlideIsOut(QWidget* w);  // overlay_slide.cpp
 QRect ocpnios_ToolbarRect();  // toolbar_ios.cpp
+double ocpnios_InternalGpsAccuracy();  // internal_gps.mm
 
 QRect ocpnios_OverlayArea(QWidget* mw, const QRect& area);  // window_fit.cpp
+void ocpnios_SlideSwipeAlso(QWidget* bar, QWidget* other);  // overlay_slide.cpp
 wxString ocpnios_Tr(const char* en, const char* nl);  // ios_tr.cpp
 
 namespace {
@@ -226,6 +231,9 @@ QString UpModeWord(int mode) {
 
 QString GpsWord() {
   if (!bGPSValid) return Q(Tr("No fix", "Geen fix"));
+  // The device GPS: its accuracy, not "0 sat" (iOS gives no satellite count, B-14).
+  const double acc = ocpnios_InternalGpsAccuracy();
+  if (acc >= 0) return QString::fromUtf8("\u00b1%1 m").arg(std::lround(acc));
   if (!g_bSatValid || g_SatsInView < 0) return "GPS";
   return QString("%1 sat").arg(g_SatsInView);
 }
@@ -471,6 +479,12 @@ const char* GpsSymbolAndColor(QColor* c) {
     *c = QColor(255, 69, 58);  // no position: red
     return "location.slash";
   }
+  // The device GPS: green up to 10 m, yellow above (Xander, 7 Dec 2026).
+  const double acc = ocpnios_InternalGpsAccuracy();
+  if (acc >= 0) {
+    *c = acc <= 10 ? QColor(52, 199, 89) : QColor(255, 204, 0);
+    return "location.fill";
+  }
   if (!g_bSatValid) {
     *c = QColor(142, 142, 147);  // stale
     return "location";
@@ -562,7 +576,8 @@ void Update() {
     s_follow->setChecked(cc->GetbFollow());
     s_menu->setIcon(Symbol("square.3.layers.3d", ic));
     const bool day = global_color_scheme == GLOBAL_COLOR_SCHEME_DAY ||
-                     global_color_scheme == GLOBAL_COLOR_SCHEME_RGB;
+                     global_color_scheme == GLOBAL_COLOR_SCHEME_RGB ||
+                     global_color_scheme == GLOBAL_COLOR_SCHEME_DAY_HICON;
     double roseDeg = -cc->GetVPRotation() * 180.0 / M_PI;
     // Own tests only: env OCPNIOS_TEST_ROSE_DEG turns the rose as a turned chart would.
     if (const char* t = std::getenv("OCPNIOS_TEST_ROSE_DEG")) roseDeg += std::atof(t);
@@ -627,7 +642,7 @@ void Update() {
   {
     const QSize sz = s_zoom->size();
     // Above the chart bar when it shows (its keys run under the bar otherwise).
-    const int top = area.bottom() - 8 - sz.height() - ocpnios_ChartBarBand();
+    const int top = area.bottom() - ocpnios_ChartBarGapPt() - sz.height();
     const int x = area.right() - std::max(8, insetRight(top, sz.height())) - sz.width();
     s_zoom->move(ocpnios_SlidePlace(s_zoom, "ZoomBar", true, QRect(QPoint(x, top), sz), area,
                                     []() { Update(); })
@@ -666,7 +681,8 @@ void Update() {
       const int h = kButton + 2 * kPad;
       s_scale->resize(s_scale->width(), h);
       s_scale->move(s_zoom->x() - 8 - s_scale->width(), s_zoom->y() + s_zoom->height() - h);
-      // Goes with the zoom bar.
+      // Goes with the zoom bar, also with a swipe on it (OCI-99).
+      ocpnios_SlideSwipeAlso(s_zoom, s_scale);
       s_scale->setVisible(!ocpnios_SlideIsOut(s_zoom));
       s_scale->raise();
     }
@@ -711,6 +727,39 @@ void ocpnios_MapControlsInit() {
         : sev == "warning" ? NotificationSeverity::kWarning
                            : NotificationSeverity::kInformational,
         "Test notification", 600);
+  }
+  // Own tests only: env OCPNIOS_TEST_ZOOMSEQ="start_ms,steps,factor,interval_ms" zooms the
+  // chart in small steps, as a pinch does, to see what earlier frames leave behind (OCI-119).
+  if (const char* t = std::getenv("OCPNIOS_TEST_ZOOMSEQ")) {
+    int start = 15000, steps = 20, every = 80;
+    double factor = 1.1;
+    std::sscanf(t, "%d,%d,%lf,%d", &start, &steps, &factor, &every);
+    QTimer::singleShot(start, qApp, [steps, factor, every]() {
+      auto* zt = new QTimer(qApp);
+      auto* left = new int(steps);
+      zt->setInterval(every);
+      QObject::connect(zt, &QTimer::timeout, qApp, [zt, left, factor]() {
+        if (ChartCanvas* cc = Canvas()) cc->ZoomCanvasSimple(factor);
+        if (--*left <= 0) zt->stop();
+      });
+      zt->start();
+    });
+  }
+  // Own tests only: env OCPNIOS_TEST_PAN="start_ms,steps,dx,dy,interval_ms" moves the chart
+  // in small steps, as a drag does (OCI-125).
+  if (const char* t = std::getenv("OCPNIOS_TEST_PAN")) {
+    int start = 15000, steps = 20, dx = 20, dy = 20, every = 80;
+    std::sscanf(t, "%d,%d,%d,%d,%d", &start, &steps, &dx, &dy, &every);
+    QTimer::singleShot(start, qApp, [=]() {
+      auto* pt = new QTimer(qApp);
+      auto* left = new int(steps);
+      pt->setInterval(every);
+      QObject::connect(pt, &QTimer::timeout, qApp, [=]() {
+        if (ChartCanvas* cc = Canvas()) cc->PanCanvas(dx, dy);
+        if (--*left <= 0) pt->stop();
+      });
+      pt->start();
+    });
   }
   s_timer = new QTimer(qApp);
   s_timer->setInterval(500);
@@ -764,14 +813,58 @@ void ocpnios_SetCompassWanted(bool wanted) {
 
 #endif  // __OCPN__IOS__
 
-// Height of the chart bar (piano) at the bottom of the chart while it shows, in points;
-// 0 when hidden. The bars and boxes on the chart keep clear of it (build 11).
-int ocpnios_ChartBarBand() {
+// The height in points the chart bar takes when it shows, also while it is hidden, as
+// long as the user wants it (chart_bar_ios.cpp hides it when a single chart is in view);
+// 0 when it is switched off. For the tabs of the bars put away: they keep still while
+// the bar comes and goes (OCI-99).
+int ocpnios_ChartBarWanted();  // chart_bar_ios.cpp
+int ocpnios_ChartBarReservePt() {
   ChartCanvas* cc = gFrame ? gFrame->GetPrimaryCanvas() : nullptr;
-  if (!cc || !g_bShowChartBar || !cc->GetPiano()) return 0;
-  // Without the home indicator strip the chart bar keeps below it (piano.cpp): the area
-  // for the overlays already ends above that strip (ocpnios_OverlayArea).
-  return std::max(0, cc->GetPianoHeight() - ocpnios_ChartBarInsetBottom(cc));
+  if (!cc || !cc->GetPiano() || ocpnios_ChartBarWanted() == 0) return 0;
+  const int band = std::max(0, cc->GetPiano()->GetHeight() - ocpnios_ChartBarInsetBottom(cc));
+  const double sf = g_bopengl ? cc->GetContentScaleFactor() : 1.0;
+  return (int)std::lround(band / std::max(1.0, sf));
+}
+
+// Room the zoom bar and the status box keep below them, in points: 12 pt above the
+// chart bar while it is wanted, as the lower tabs of OCI-99; 8 pt from the edge otherwise.
+// Also while the bar is hidden with a single chart in view: the zoom bar and the status
+// box moved up and down with it while the chart was moved (OCI-121).
+// In points: the chart bar's height is in physical pixels with OpenGL (OCI-115).
+int ocpnios_ChartBarGapPt() {
+  const int band = ocpnios_ChartBarReservePt();
+  return band > 0 ? band + 12 : 8;
+}
+
+// How far a tab at the left (or right) edge between `top` and `bottom` (main window
+// coordinates) keeps in from that edge: clear of the camera island and the rounded
+// corners, less the 8 pt a bar keeps more than its tab (OCI-99: each tab by its own
+// height, the same rule on both sides).
+int ocpnios_TabInset(bool right, int top, int bottom) {
+  QMainWindow* mw = MainWindow();
+  ChartCanvas* cc = gFrame ? gFrame->GetPrimaryCanvas() : nullptr;
+  QWidget* cw = cc ? cc->GetHandle() : nullptr;
+  if (!mw || !cw) return 0;
+  // The straight part of the tab: its ends are rounded (10 pt) and may reach into the
+  // margin.
+  const int y0 = cw->mapFrom(mw, QPoint(0, top + 10)).y();
+  const int y1 = cw->mapFrom(mw, QPoint(0, bottom - 10)).y();
+  const int in = ocpnios_OverlayInsetTab(cc, y0, y1, right);
+  return std::max(0, in - 8);
+}
+
+// Bottom of the depth unit the core embosses at the chart's top right ("Feet", chcanv.cpp
+// EmbossDepthScale: 40 px below the chart's top), in main window coordinates; 0 when it
+// is hidden. Its height, 17 pt, is measured (iPhone 17 Pro, landscape): the core keeps
+// the size private. The upper tabs keep below it (OCI-99: "Feet" lay over the tab at
+// the top right in landscape).
+int ocpnios_DepthLabelBottom() {
+  QMainWindow* mw = MainWindow();
+  ChartCanvas* cc = gFrame ? gFrame->GetPrimaryCanvas() : nullptr;
+  QWidget* cw = cc ? cc->GetHandle() : nullptr;
+  if (!mw || !cw || g_bhide_depth_units) return 0;
+  const double sf = g_bopengl ? std::max(1.0, cc->GetContentScaleFactor()) : 1.0;
+  return cw->mapTo(mw, QPoint(0, 0)).y() + (int)std::lround(40 / sf) + 17;
 }
 
 // The controls on the chart that a floating box must not cover, in main window
@@ -785,6 +878,13 @@ std::vector<QRect> ocpnios_OverlayObstacles() {
   const QRect tb = ocpnios_ToolbarRect();
   if (tb.isValid()) out.push_back(QRect(mw->mapFromGlobal(tb.topLeft()), tb.size()));
   return out;
+}
+
+// The chart scale next to the zoom bar, in main window coordinates; empty when it is hidden.
+QRect ocpnios_ScaleRect() {
+  QMainWindow* mw = MainWindow();
+  if (!mw || !s_scale || !s_scale->isVisible()) return QRect();
+  return QRect(s_scale->mapTo(mw, QPoint(0, 0)), s_scale->size());
 }
 
 // The bar style changed (toolbar_ios.cpp): restyle at once.
@@ -802,4 +902,10 @@ wxColour ocpnios_ScaleBarColour(const wxColour& colour) {
     default:
       return colour;
   }
+}
+
+// The GRIB message bar (GribOverlayFactory DrawMessageWindow) is plain yellow in every
+// colour scheme, bright on the dark chart at dusk and night: there in the same red.
+wxColour ocpnios_MessageBarColour(const wxColour& colour) {
+  return ocpnios_ScaleBarColour(colour);
 }

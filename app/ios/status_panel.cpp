@@ -18,8 +18,10 @@
 #include <QGridLayout>
 #include <QLabel>
 #include <QMainWindow>
+#include <QMessageBox>
 #include <QPainter>
 #include <QPointer>
+#include <QPushButton>
 #include <QStatusBar>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -34,6 +36,9 @@
 #include "navutil.h"             // pConfig
 #include "chcanv.h"
 #include "ocpn_frame.h"           // gFrame
+#include "gui_lib.h"              // OCPNMessageBox
+#include "model/navobj_db.h"      // NavObj_dB
+#include "model/select.h"         // pSelect
 #include "viewport.h"            // global_color_scheme
 #include "color_scheme.h"  // ocpnios_UiLook, ocpnios_Accent
 
@@ -42,27 +47,45 @@
 void ocpnios_ChartBarTick();  // app/ios/chart_bar_ios.cpp
 int ocpnios_OverlayInsetLeft(wxWindow* canvas, int top, int bottom);  // window_fit.cpp
 QRect ocpnios_ToolbarRect();  // toolbar_ios.cpp
-int ocpnios_ChartBarBand();    // map_controls_ios.cpp
+int ocpnios_ChartBarGapPt();  // map_controls_ios.cpp
 int ocpnios_BarStyle();        // toolbar_ios.cpp
+int ocpnios_TouchEnds();       // pinch_zoom.cpp
 std::vector<QRect> ocpnios_OverlayObstacles();  // map_controls_ios.cpp
 QRect ocpnios_SlidePlace(QWidget* w, const char* key, bool swipe, const QRect& inPlace,
                          const QRect& area, std::function<void()> refresh);  // overlay_slide.cpp
 bool ocpnios_SlideDragEnd(QWidget* w, const QPoint& fingerInMainWindow);  // overlay_slide.cpp
 void ocpnios_SlideTouched(QWidget* w);  // overlay_slide.cpp
+void ocpnios_SlideGone(QWidget* w);     // overlay_slide.cpp
+void ocpnios_SlideIn(QWidget* w);       // overlay_slide.cpp
 
 QRect ocpnios_OverlayArea(QWidget* mw, const QRect& area);  // window_fit.cpp
 void ocpnios_GlassBehind(QWidget* w, int radius);  // glass_layer.mm
 bool ocpnios_HasGlass(QWidget* w);                 // glass_layer.mm
 wxString ocpnios_Tr(const char* en, const char* nl);  // ios_tr.cpp
+wxString ocpnios_TrC(const char* ctx, const char* en, const char* nl);  // ios_tr.cpp
 
 #include "ios_datetime.h"  // ocpnios_FormatEta, ocpnios_TimeZoneName
 
+#include "ocpn_aui_manager.h"
+#include "field_sheet_ios.h"
+#ifdef OCPNIOS_OCPN_MASTER
+#include "observable/evtvar.h"
+using obs::ObservableListener;
+using obs::ObservedEvt;
+#else
+#include "observable_evt.h"
+#include "observable_evtvar.h"
+#endif
+void ocpnios_FloatPluginPanes(wxAuiManager* mgr);  // aui_panes_ios.cpp
+
 namespace {
 
-enum Field { kSog, kCog, kHdg, kPos, kWpt, kDest, kEta, kFieldCount };
+enum Field { kSog, kCog, kHdg, kPos, kWpt, kDest, kEta, kTtd, kFieldCount };
 // Fields of the route box (not in the status box's settings).
 enum RouteField { kXte = 100, kBrg, kVmg, kRng, kTtg };
-const char* const kFieldKeys[kFieldCount] = {"sog", "cog", "hdg", "pos", "wpt", "dest", "eta"};
+const char* const kFieldKeys[kFieldCount] = {"sog", "cog", "hdg", "pos", "wpt", "dest", "eta", "ttd"};
+const int kRouteFields[] = {kXte, kBrg, kVmg, kRng, kTtg};
+const char* const kRouteKeys[] = {"xte", "brg", "vmg", "rng", "ttg"};
 const char* const kConfigPath = "/Settings/iOS";
 
 // The app has no translation catalogue of its own; Dutch and English are enough for
@@ -71,7 +94,9 @@ wxString Tr(const char* en, const char* nl) { return ocpnios_Tr(en, nl); }
 
 struct Config {
   int style = 1;          // 0 = bar, 1 = floating box (default since 26 nov 2026)
-  unsigned fields = 0x3;  // bit per Field; default SOG and COG
+  // The fields in their order (B-19: the order is set in the Status Box sheet); default
+  // SOG and COG.
+  std::vector<int> fields = {kSog, kCog};
   // Where the user dragged the box, as a fraction of the free room (0 = left/top,
   // 1 = right/bottom), so it keeps its corner after rotating. -1: the default corner,
   // bottom left.
@@ -98,10 +123,13 @@ Config ReadConfig() {
   pConfig->Read("StatusBoxY", &c.fy, -1.0);
   wxString f;
   if (pConfig->Read("StatusFields", &f)) {
-    c.fields = 0;
-    for (int i = 0; i < kFieldCount; i++)
-      if (wxString("," + f + ",").Contains(wxString(",") + kFieldKeys[i] + ","))
-        c.fields |= 1u << i;
+    // In the stored order (before B-19 always in the order of kFieldKeys).
+    c.fields.clear();
+    for (const wxString& key : wxSplit(f, ','))
+      for (int i = 0; i < kFieldCount; i++)
+        if (key == kFieldKeys[i] &&
+            std::find(c.fields.begin(), c.fields.end(), i) == c.fields.end())
+          c.fields.push_back(i);
   }
   pConfig->SetPath(old);
   return c;
@@ -116,8 +144,8 @@ void WriteConfig(const Config& c) {
   pConfig->Write("StatusBoxX", c.fx);
   pConfig->Write("StatusBoxY", c.fy);
   wxString f;
-  for (int i = 0; i < kFieldCount; i++)
-    if (c.fields & (1u << i)) f += (f.empty() ? "" : ",") + wxString(kFieldKeys[i]);
+  for (int i : c.fields)
+    if (i >= 0 && i < kFieldCount) f += (f.empty() ? "" : ",") + wxString(kFieldKeys[i]);
   pConfig->Write("StatusFields", f);
   pConfig->SetPath(old);
   pConfig->Flush();
@@ -145,6 +173,7 @@ QString Caption(int f) {
     case kHdg: return "HDG";
     case kPos: return Q(Tr("Position", "Positie"));
     case kDest: return Q(Tr("To destination", "Tot bestemming"));
+    case kTtd: return Q(Tr("Time to destination", "Tijd tot bestemming"));
     // The zone of the time below it, as chosen in Settings > Units (review 2).
     case kEta: {
       const wxString zone = ocpnios_TimeZoneName();
@@ -159,8 +188,91 @@ QString Caption(int f) {
   }
 }
 
+}  // namespace
+
+// autopilot_route_pi: the route it follows, and the waypoint it steers to when it steers to
+// one ("" when it steers to a point on the route ahead of the boat, its default); patch
+// 0005 of that plugin (OCI-126).
+bool (*ocpnios_apr_route_ids)(char* route, char* waypoint, int size) = nullptr;
+
+// Own tests and route_gui.cpp: the route autopilot_route_pi follows. OpenCPN itself has no
+// active route then (routeman.cpp, g_bPluginHandleAutopilotRoute).
+Route* ocpnios_FollowedRoute(wxString* waypoint = nullptr) {
+  if (!ocpnios_apr_route_ids || !g_pRouteMan || g_pRouteMan->GetpActiveRoute()) return nullptr;
+  char r[128] = "", w[128] = "";
+  if (!ocpnios_apr_route_ids(r, w, sizeof r) || !*r) return nullptr;
+  if (waypoint) *waypoint = wxString::FromUTF8(w);
+  return g_pRouteMan->FindRouteByGUID(wxString::FromUTF8(r));
+}
+
+// For the chart (route_gui.cpp): drawn in the colour of an active route.
+// Asked for every route at every draw: only its own id is compared.
+bool ocpnios_RouteIsFollowed(const Route* r) {
+  if (!r || !ocpnios_apr_route_ids || !g_pRouteMan || g_pRouteMan->GetpActiveRoute()) return false;
+  char id[128] = "", w[128] = "";
+  return ocpnios_apr_route_ids(id, w, sizeof id) && *id && r->m_GUID == wxString::FromUTF8(id);
+}
+
+namespace {
+
+// The next waypoint on the followed route and the distances from the boat, worked out here:
+// the plugin's own range goes to the point it steers to, 100 m ahead by default, and its
+// next waypoint is not always set.
+struct Followed {
+  bool ok = false;
+  double rng = NAN, brg = NAN;  // to the next waypoint
+  double total = NAN;           // to the end of the route
+  wxString name;
+};
+
+Followed FollowedNow() {
+  Followed f;
+  wxString steersTo;
+  Route* rt = ocpnios_FollowedRoute(&steersTo);
+  if (!rt || std::isnan(gLat) || std::isnan(gLon)) return f;
+  std::vector<RoutePoint*> pts(rt->pRoutePointList->begin(), rt->pRoutePointList->end());
+  if (pts.size() < 2) return f;
+  size_t next = 0;
+  for (size_t i = 0; i < pts.size(); i++)
+    if (!steersTo.empty() && pts[i]->m_GUID == steersTo) next = i;
+  if (steersTo.empty()) {
+    // The leg closest to the boat, the later one when two are as close (at a waypoint), as
+    // the plugin does. On a plane around the boat, in miles.
+    const double cosLat = std::cos(gLat * M_PI / 180.0);
+    auto x = [cosLat](const RoutePoint* p) {
+      return std::remainder(p->m_lon - gLon, 360.0) * 60.0 * cosLat;
+    };
+    auto y = [](const RoutePoint* p) { return (p->m_lat - gLat) * 60.0; };
+    double best = INFINITY;
+    for (size_t i = 1; i < pts.size(); i++) {
+      const double ax = x(pts[i - 1]), ay = y(pts[i - 1]);
+      const double dx = x(pts[i]) - ax, dy = y(pts[i]) - ay;
+      const double len2 = dx * dx + dy * dy;
+      const double t = len2 > 0 ? -(ax * dx + ay * dy) / len2 : 0;
+      const double c = std::clamp(t, 0.0, 1.0);
+      const double d = std::hypot(ax + c * dx, ay + c * dy);
+      if (d > best + 1e-6) continue;
+      best = d;
+      // Still before the start of the route: the first waypoint comes first.
+      next = i == 1 && t < 0 && d > pts[0]->GetWaypointArrivalRadius() ? 0 : i;
+    }
+  }
+  DistanceBearingMercator(pts[next]->m_lat, pts[next]->m_lon, gLat, gLon, &f.brg, &f.rng);
+  f.total = f.rng;
+  for (size_t i = next + 1; i < pts.size(); i++) {
+    double leg = 0;
+    DistanceBearingMercator(pts[i]->m_lat, pts[i]->m_lon, pts[i - 1]->m_lat, pts[i - 1]->m_lon,
+                            nullptr, &leg);
+    f.total += leg;
+  }
+  f.name = pts[next]->GetName();
+  f.ok = true;
+  return f;
+}
+
 // Distance still to go on the active route, NaN without one.
 double RemainingRoute() {
+  if (const Followed f = FollowedNow(); f.ok) return f.total;
   if (!g_pRouteMan || !g_pRouteMan->GetpActivePoint() || !g_pRouteMan->GetpActiveRoute())
     return NAN;
   double total = g_pRouteMan->GetCurrentRngToActivePoint();
@@ -171,6 +283,71 @@ double RemainingRoute() {
     if (rp == rt->m_pRouteActivePoint) after = true;
   }
   return total;
+}
+
+// autopilot_route_pi takes over an activated route (routeman.cpp, g_bPluginHandleAutopilotRoute):
+// the core then has no active route. The plugin gives its figures through these (patch
+// 0003 of autopilot_route_pi), so the route box shows them in its own style (OCI-79).
+bool (*ocpnios_apr_route_info)(double* bearing, double* xte, double* rng) = nullptr;
+void (*ocpnios_apr_deactivate)() = nullptr;
+
+// The route to the active waypoint: the core's, else the plugin's.
+struct RouteNow {
+  bool ok = false;
+  double rng = NAN, brg = NAN, xte = NAN;  // xte: negative is left
+  double toWpt = NAN;                      // bearing to the waypoint of rng (VMG, TTG)
+};
+
+RouteNow CurrentRoute() {
+  RouteNow r;
+  if (g_pRouteMan && g_pRouteMan->GetpActivePoint()) {
+    r.ok = true;
+    r.rng = g_pRouteMan->GetCurrentRngToActivePoint();
+    r.brg = g_pRouteMan->GetCurrentBrgToActivePoint();
+    const double xte = g_pRouteMan->GetCurrentXTEToActivePoint();
+    r.xte = g_pRouteMan->GetXTEDir() < 0 ? -xte : xte;
+    r.toWpt = r.brg;
+  } else if (ocpnios_apr_route_info) {
+    // Bearing and cross track error: what the plugin steers by. The range to the next
+    // waypoint, not to its steering point (OCI-126, Xander's choice A).
+    r.ok = ocpnios_apr_route_info(&r.brg, &r.xte, &r.rng);
+    r.toWpt = r.brg;
+    if (const Followed f = FollowedNow(); r.ok && f.ok) {
+      r.rng = f.rng;
+      r.toWpt = f.brg;
+    }
+  }
+  return r;
+}
+
+bool PluginRouteActive() {
+  double b, x, r;
+  return !(g_pRouteMan && g_pRouteMan->GetpActiveRoute()) && ocpnios_apr_route_info &&
+         ocpnios_apr_route_info(&b, &x, &r);
+}
+
+// Deactivate from the route box: OpenCPN's active route (also one the plugin follows, as
+// with Navigate To Here), else the plugin's own (OCI-79).
+void Place();
+void DeactivateRoute() {
+  if (g_pRouteMan && g_pRouteMan->GetpActiveRoute())
+    g_pRouteMan->DeactivateRoute();
+  else if (ocpnios_apr_deactivate)
+    ocpnios_apr_deactivate();
+  // The temporary route of Navigate To Here goes with it (OCI-122, Xander's choice A).
+  // OpenCPN deletes it only on arrival, and with autopilot_route_pi following it, not
+  // even then: it stayed on the chart as an ordinary route. Only routes OpenCPN marks
+  // as temporary (delete on arrival).
+  if (g_pRouteMan && pRouteList) {
+    std::vector<Route*> temporary;
+    for (Route* r : *pRouteList)
+      if (r && r->m_bDeleteOnArrival && !r->m_bIsInLayer && !r->m_bIsBeingEdited)
+        temporary.push_back(r);
+    for (Route* r : temporary) g_pRouteMan->DeleteRoute(r);
+    if (!temporary.empty() && gFrame)
+      if (ChartCanvas* cc = gFrame->GetPrimaryCanvas()) cc->Refresh(false);
+  }
+  Place();
 }
 
 QString Value(int f) {
@@ -192,14 +369,15 @@ QString Value(int f) {
     case kVmg:
     case kRng:
     case kTtg: {
-      if (!g_pRouteMan || !g_pRouteMan->GetpActivePoint()) return "---";
-      const double rng = g_pRouteMan->GetCurrentRngToActivePoint();
-      const double brg = g_pRouteMan->GetCurrentBrgToActivePoint();
+      const RouteNow now = CurrentRoute();
+      if (!now.ok) return "---";
+      const double rng = now.rng;
+      const double brg = now.brg;
       const bool moving = !std::isnan(gCog) && !std::isnan(gSog);
-      const double vmg = moving ? gSog * std::cos((brg - gCog) * M_PI / 180.0) : NAN;
+      const double vmg = moving ? gSog * std::cos((now.toWpt - gCog) * M_PI / 180.0) : NAN;
       if (f == kXte) {
-        const double xte = g_pRouteMan->GetCurrentXTEToActivePoint();
-        const char* side = g_pRouteMan->GetXTEDir() < 0 ? "L" : "R";
+        const double xte = std::fabs(now.xte);
+        const char* side = now.xte < 0 ? "L" : "R";
         return QString::asprintf("%.2f ", toUsrDistance(xte)) + Q(getUsrDistanceUnit()) +
                (xte > 0.0 ? QString(" ") + side : QString());
       }
@@ -215,6 +393,7 @@ QString Value(int f) {
       return QString::asprintf("%ld:%02ld:%02ld", sec / 3600, (sec / 60) % 60, sec % 60);
     }
     case kDest:
+    case kTtd:
     case kEta: {
       // As OpenCPN's route console (concanv.cpp): the distance to the active waypoint
       // plus the legs after it; ETA from that distance at SOG.
@@ -223,13 +402,21 @@ QString Value(int f) {
       if (f == kDest)
         return QString::asprintf(total < 10.0 ? "%.2f " : "%.1f ", toUsrDistance(total)) +
                Q(getUsrDistanceUnit());
-      if (std::isnan(gSog) || gSog <= 0.0) return "--:--";
+      // Lying still (as COG above): no time.
+      if (std::isnan(gSog) || gSog <= 0.05) return "--:--";
       const double sec = total / gSog * 3600.0;
+      if (f == kTtd) {
+        const long s = std::lround(sec);
+        return QString::asprintf("%ld:%02ld:%02ld", s / 3600, (s / 60) % 60, s % 60);
+      }
       wxDateTime eta = wxDateTime::Now().Add(wxTimeSpan::Seconds((wxLongLong)sec));
       // In the order and form of the iOS region, the zone in the caption (Caption).
       return Q(ocpnios_FormatEta(eta));
     }
     default: {
+      if (const Followed fo = FollowedNow(); fo.ok)
+        return QString::asprintf("%.1f ", toUsrDistance(fo.rng)) + Q(getUsrDistanceUnit()) +
+               "  " + Course(fo.brg);
       if (!g_pRouteMan || !g_pRouteMan->GetpActivePoint()) return "---";
       const double rng = g_pRouteMan->GetCurrentRngToActivePoint();
       const double brg = g_pRouteMan->GetCurrentBrgToActivePoint();
@@ -274,7 +461,10 @@ class StatusPanel : public QWidget {
     m_grid = new QGridLayout(this);
   }
 
-  void Rebuild(const std::vector<int>& fields, bool floating, int columns) {
+  // `header`: a short line above the fields (the route box: "Autopilot" while
+  // autopilot_route_pi follows the route, OCI-126); empty for none.
+  void Rebuild(const std::vector<int>& fields, bool floating, int columns,
+               const QString& header = QString()) {
     m_floating = floating;
     m_fields = fields;
     // Start from scratch: the bar style puts each pair in a box widget, the floating
@@ -296,13 +486,21 @@ class StatusPanel : public QWidget {
                                  .arg(col.value.name())
                                  .arg(floating ? 28 : 17);
     int n = 0;
+    const int top = header.isEmpty() ? 0 : 1;
+    if (top) {
+      auto* h = new QLabel(header, this);
+      h->setStyleSheet(QString("color: %1; font-size: %2px; font-weight: 700;")
+                           .arg(col.value.name())
+                           .arg(floating ? 13 : 11));
+      m_grid->addWidget(h, 0, 0, 1, columns);
+    }
     for (int f : m_fields) {
       auto* cap = new QLabel(Caption(f), this);
       auto* val = new QLabel(this);
       cap->setStyleSheet(capStyle);
       val->setStyleSheet(f == kPos ? valStyle + QString("font-size: %1px;").arg(floating ? 17 : 13)
                                    : valStyle);
-      const int row = (n / columns) * 2, colIx = n % columns;
+      const int row = top + (n / columns) * 2, colIx = n % columns;
       if (floating) {
         m_grid->addWidget(cap, row, colIx);
         m_grid->addWidget(val, row + 1, colIx);
@@ -321,9 +519,9 @@ class StatusPanel : public QWidget {
         const bool wide = f == kPos && columns < kFieldCount;
         if (wide && n % columns) n += columns - n % columns;
         if (wide)
-          m_grid->addWidget(box, n / columns, 0, 1, columns);
+          m_grid->addWidget(box, top + n / columns, 0, 1, columns);
         else
-          m_grid->addWidget(box, n / columns, n % columns);
+          m_grid->addWidget(box, top + n / columns, n % columns);
         if (wide) n += columns - 1;
       }
       m_captions.push_back(cap);
@@ -433,7 +631,7 @@ QRect FreeRoom(QMainWindow* mw, const QRect& area, const QSize& sz) {
   const int top = area.top() + 8;
   // Above the chart bar while it shows: the box covered its keys (Xander: MBTiles was
   // hard to switch on, build 11).
-  const int bottom = area.bottom() - 8 - sz.height() - ocpnios_ChartBarBand();
+  const int bottom = area.bottom() - ocpnios_ChartBarGapPt() - sz.height();
   // Clear of the toolbar when it reaches down to the box's line (landscape: the toolbar
   // runs the full height and the box lay over it, simulator 26 nov 2026). In portrait
   // the toolbar ends above the box and the box keeps the corner.
@@ -484,11 +682,33 @@ DragState s_drag;       // status box
 DragState s_routeDrag;  // route box
 
 // Drags a box; on release its place goes to *fx/*fy (fractions of the free room) and
-// `save` stores it.
+// `save` stores it. A press held for half a second without moving calls `longPress`
+// (B-19: the box's sheet); `canDrag` false (the status bar) leaves only that.
 class BoxDrag : public QObject {
  public:
-  BoxDrag(QObject* parent, DragState* st, double* fx, double* fy, std::function<void()> save)
-      : QObject(parent), m_st(st), m_fx(fx), m_fy(fy), m_save(std::move(save)) {}
+  BoxDrag(QObject* parent, DragState* st, double* fx, double* fy, std::function<void()> save,
+          std::function<void()> longPress, std::function<bool()> canDrag)
+      : QObject(parent),
+        m_st(st),
+        m_fx(fx),
+        m_fy(fy),
+        m_save(std::move(save)),
+        m_longPress(std::move(longPress)),
+        m_canDrag(std::move(canDrag)) {
+    m_long.setSingleShot(true);
+    m_long.setInterval(500);
+    QObject::connect(&m_long, &QTimer::timeout, this, [this]() {
+      if (m_st->active) return;
+      if (m_touchEnds != ocpnios_TouchEnds()) {  // the finger is gone, without a release
+        *m_st = DragState();
+        return;
+      }
+      m_longFired = true;
+      *m_st = DragState();
+      // The sheet waits in ShowModal: from the event loop, not inside the timer.
+      if (m_longPress) QTimer::singleShot(0, qApp, m_longPress);
+    });
+  }
   bool eventFilter(QObject* obj, QEvent* ev) override {
     auto* box = qobject_cast<QWidget*>(obj);
     if (!box) return false;
@@ -504,10 +724,24 @@ class BoxDrag : public QObject {
       d0.active = false;
       d0.start = g;
       d0.origin = box->pos();
-      ocpnios_SlideTouched(box);
+      m_longFired = false;
+      m_touchEnds = ocpnios_TouchEnds();
+      m_long.start();
+      if (CanDrag()) ocpnios_SlideTouched(box);
       return true;
     }
+    if (m_longFired) {
+      // The long press opened the sheet: the rest of this touch is no drag.
+      if (t == QEvent::MouseButtonRelease) m_longFired = false;
+      return true;
+    }
+    if (t == QEvent::MouseButtonRelease) m_long.stop();
+    if (t == QEvent::MouseMove && (g - d0.start).manhattanLength() >= 8) m_long.stop();
     if (!d0.pressed) return false;
+    if (!CanDrag()) {
+      if (t == QEvent::MouseButtonRelease) d0 = DragState();
+      return true;
+    }
     QMainWindow* mw = MainWindow();
     if (!mw) return false;
     QWidget* central = mw->centralWidget();
@@ -537,15 +771,26 @@ class BoxDrag : public QObject {
       *m_fx = room.width() > 0 ? double(box->x() - room.left()) / room.width() : 0.0;
       *m_fy = room.height() > 0 ? double(box->y() - room.top()) / room.height() : 1.0;
       m_save();
+      QTimer::singleShot(0, qApp, []() { Place(); });  // the tabs make room at once
     }
     return true;
   }
 
  private:
+  bool CanDrag() const { return !m_canDrag || m_canDrag(); }
+
   DragState* m_st;
   double *m_fx, *m_fy;
   std::function<void()> m_save;
+  std::function<void()> m_longPress;
+  std::function<bool()> m_canDrag;
+  QTimer m_long;
+  bool m_longFired = false;
+  int m_touchEnds = 0;  // at the press
 };
+
+void ShowStatusSheet();
+void ShowRouteSheet();
 
 // ---- route box --------------------------------------------------------------------
 // OpenCPN's route console (XTE, BRG, VMG, RNG, TTG; green on black, fixed at the right)
@@ -553,8 +798,105 @@ class BoxDrag : public QObject {
 // be dragged, its place kept (Xander, 27 Nov 2026). The console itself stays hidden.
 QPointer<StatusPanel> s_route;
 double s_routeFx = -1, s_routeFy = -1;
+// The route box's fields in their order (B-19: set in the Route Box sheet).
+std::vector<int> s_routeFields(std::begin(kRouteFields), std::end(kRouteFields));
 bool s_routeLoaded = false;
 int s_routeBuilt = -1;
+
+// ---- autopilot_route_pi and the route it follows (OCI-157) ----
+
+// Sailed the other way, the route does not end at once too: the leg closest to the boat is
+// not the last one with the boat past its end. As the plugin looks for it (on a plane around
+// the boat, in miles; the later leg when two are as close).
+bool ReverseHelps(const Route* rt) {
+  if (std::isnan(gLat) || std::isnan(gLon)) return false;
+  std::vector<RoutePoint*> pts(rt->pRoutePointList->rbegin(), rt->pRoutePointList->rend());
+  if (pts.size() < 2) return false;
+  const double cosLat = std::cos(gLat * M_PI / 180.0);
+  auto x = [cosLat](const RoutePoint* p) {
+    return std::remainder(p->m_lon - gLon, 360.0) * 60.0 * cosLat;
+  };
+  auto y = [](const RoutePoint* p) { return (p->m_lat - gLat) * 60.0; };
+  double best = INFINITY;
+  bool pastEnd = false;
+  for (size_t i = 1; i < pts.size(); i++) {
+    const double ax = x(pts[i - 1]), ay = y(pts[i - 1]);
+    const double dx = x(pts[i]) - ax, dy = y(pts[i]) - ay;
+    const double len2 = dx * dx + dy * dy;
+    const double t = len2 > 0 ? -(ax * dx + ay * dy) / len2 : 0;
+    const double c = std::clamp(t, 0.0, 1.0);
+    const double d = std::hypot(ax + c * dx, ay + c * dy);
+    if (d > best + 1e-6) continue;
+    best = d;
+    pastEnd = i + 1 == pts.size() && t >= 1;
+  }
+  return !pastEnd;
+}
+
+// Reverse as the route menu does (canvas_menu.cpp, ID_RT_MENU_REVERSE), then activate.
+void ReverseAndActivate(const wxString& guid) {
+  Route* rt = g_pRouteMan ? g_pRouteMan->FindRouteByGUID(guid) : nullptr;
+  if (!rt || rt->m_bIsInLayer) return;
+  const int answer = OCPNMessageBox(gFrame, g_pRouteMan->GetRouteReverseMessage(),
+                                    wxGetTranslation("Rename Waypoints?"), wxYES_NO | wxCANCEL);
+  if (answer == wxID_CANCEL) return;
+  rt = g_pRouteMan->FindRouteByGUID(guid);  // the question let the app go on
+  if (!rt) return;
+  pSelect->DeleteAllSelectableRouteSegments(rt);
+  rt->Reverse(answer == wxID_YES);
+  pSelect->AddAllSelectableRouteSegments(rt);
+  NavObj_dB::GetInstance().UpdateRoute(rt);
+  if (g_pRouteMan->GetpActiveRoute()) g_pRouteMan->DeactivateRoute();
+  g_pRouteMan->ActivateRoute(rt, g_pRouteMan->FindBestActivatePoint(rt, gLat, gLon, gCog, gSog));
+  if (gFrame) gFrame->RefreshAllCanvas();
+}
+
+// The plugin ended the route by itself. A route the user deactivates gives no message.
+void RouteEnded(const wxString& guid, bool arrived) {
+  Route* rt = g_pRouteMan ? g_pRouteMan->FindRouteByGUID(guid) : nullptr;
+  auto* box = new QMessageBox(gFrame ? gFrame->GetHandle() : nullptr);
+  box->setAttribute(Qt::WA_DeleteOnClose);
+  box->setWindowTitle("Autopilot Route");
+  QPushButton* reverse = nullptr;
+  if (arrived) {
+    box->setText(Q(Tr("Route completed", "Route voltooid")));
+  } else if (!bGPSValid) {
+    box->setText(Q(Tr("Autopilot Route does not follow this route: no position.",
+                      "Autopilot Route volgt deze route niet: geen positie.")));
+  } else {
+    const QString why = Q(Tr("Autopilot Route does not follow this route: you are past its end.",
+                             "Autopilot Route volgt deze route niet: je ligt voorbij het eindpunt."));
+    if (rt && !rt->m_bIsInLayer && !rt->m_bDeleteOnArrival && ReverseHelps(rt)) {
+      box->setText(why + ' ' + Q(Tr("Reverse the route or choose another one.",
+                                    "Draai de route om of kies een andere.")));
+      reverse = box->addButton(Q(Tr("Reverse", "Omdraaien")), QMessageBox::ActionRole);
+    } else {
+      box->setText(why + ' ' + Q(Tr("Choose another route.", "Kies een andere route.")));
+    }
+  }
+  QPushButton* ok = box->addButton(QMessageBox::Ok);
+  box->setDefaultButton(ok);
+  box->setEscapeButton(ok);
+  if (reverse)
+    QObject::connect(reverse, &QPushButton::clicked, qApp, [guid]() {
+      // After the alert is gone: the question is an alert too.
+      QTimer::singleShot(400, qApp, [guid]() { ReverseAndActivate(guid); });
+    });
+  wxLogMessage("ocpnios: Autopilot Route ended route %s: %s", guid,
+               arrived ? "completed" : "not followed");
+  box->open();
+}
+
+// The plugin is switched on while OpenCPN has an active route: the plugin takes it over.
+// Deactivated first, so OpenCPN's own output to the autopilot stops before the plugin's starts.
+void HandOverRoute() {
+  Route* rt = g_pRouteMan ? g_pRouteMan->GetpActiveRoute() : nullptr;
+  if (!rt || !ocpnios_apr_route_info || !g_bPluginHandleAutopilotRoute) return;
+  wxLogMessage("ocpnios: Autopilot Route takes over route %s", rt->m_GUID);
+  g_pRouteMan->DeactivateRoute();
+  g_pRouteMan->ActivateRoute(rt);
+  Place();
+}
 
 void SaveRoutePlace() {
   if (!pConfig) return;
@@ -566,6 +908,23 @@ void SaveRoutePlace() {
   pConfig->Flush();
 }
 
+// A route is activated, from any menu or list: OpenCPN tells its plugins so, also when
+// autopilot_route_pi takes the route over or follows it already.
+bool s_routeActivated = false;
+wxDEFINE_EVENT(EVT_IOS_ROUTE_MSG, ObservedEvt);
+void WatchActivation() {
+  static bool done = false;
+  if (done || !g_pRouteMan) return;
+  done = true;
+  static wxEvtHandler handler;
+  static ObservableListener listener;
+  handler.Bind(EVT_IOS_ROUTE_MSG, [](ObservedEvt& ev) {
+    if (ev.GetString() == "OCPN_RTE_ACTIVATED") s_routeActivated = true;
+    if (ev.GetString() == "OCPN_RTE_DEACTIVATED") s_routeActivated = false;
+  });
+  listener.Listen(g_pRouteMan->json_msg, &handler, EVT_IOS_ROUTE_MSG);
+}
+
 void PlaceRouteBox(QMainWindow* mw, const QRect& area) {
   if (!s_routeLoaded && pConfig) {
     s_routeLoaded = true;
@@ -573,19 +932,39 @@ void PlaceRouteBox(QMainWindow* mw, const QRect& area) {
     pConfig->SetPath(kConfigPath);
     pConfig->Read("RouteBoxX", &s_routeFx, -1.0);
     pConfig->Read("RouteBoxY", &s_routeFy, -1.0);
+    wxString f;
+    if (pConfig->Read("RouteFields", &f)) {
+      std::vector<int> fields;
+      for (const wxString& key : wxSplit(f, ','))
+        for (size_t i = 0; i < std::size(kRouteKeys); i++)
+          if (key == kRouteKeys[i] &&
+              std::find(fields.begin(), fields.end(), kRouteFields[i]) == fields.end())
+            fields.push_back(kRouteFields[i]);
+      if (!fields.empty()) s_routeFields = fields;
+    }
     pConfig->SetPath(old);
   }
-  const bool active = g_pRouteMan && g_pRouteMan->GetpActiveRoute() &&
-                      g_pRouteMan->GetpActivePoint();
+  const bool active = (g_pRouteMan && g_pRouteMan->GetpActiveRoute() &&
+                       g_pRouteMan->GetpActivePoint()) ||
+                      PluginRouteActive();
+  WatchActivation();
   if (!active) {
-    if (s_route) s_route->hide();
+    if (s_route) {
+      s_route->hide();
+      ocpnios_SlideGone(s_route);
+    }
     return;
   }
   if (!s_route) s_route = new StatusPanel(mw);
   const int columns = area.width() < 600 ? 2 : 3;
-  const int built = ocpnios_UiLook() * 100 + ocpnios_BarStyle() * 10 + columns;
+  // "Autopilot" above the values while autopilot_route_pi follows the route: OpenCPN
+  // itself has no active route then and draws it as an ordinary one (OCI-126).
+  const bool byPlugin = PluginRouteActive();
+  const int built =
+      (byPlugin ? 1000 : 0) + ocpnios_UiLook() * 100 + ocpnios_BarStyle() * 10 + columns;
   if (s_routeBuilt != built) {
-    s_route->Rebuild({kXte, kBrg, kVmg, kRng, kTtg}, true, columns);
+    s_route->Rebuild(s_routeFields, true, columns,
+                     byPlugin ? Q(ocpnios_TrC("fieldsheet", "Autopilot", "Autopilot")) : QString());
     s_routeBuilt = built;
   } else {
     s_route->Update();
@@ -607,12 +986,18 @@ void PlaceRouteBox(QMainWindow* mw, const QRect& area) {
                                             AvoidObstacles(want, room, obstacles), area,
                                             []() { Place(); }));
   }
+  // Activated just now: the box comes back when it was put away, else nothing on the screen
+  // told that the route is active (OCI-158).
+  if (s_routeActivated) {
+    s_routeActivated = false;
+    QTimer::singleShot(0, s_route, []() { ocpnios_SlideIn(s_route); });
+  }
   if (s_route->testAttribute(Qt::WA_TransparentForMouseEvents))
     s_route->setAttribute(Qt::WA_TransparentForMouseEvents, false);
   if (!s_route->property("ocpnios_dragfilter").toBool()) {
     s_route->setProperty("ocpnios_dragfilter", true);
-    s_route->installEventFilter(
-        new BoxDrag(s_route, &s_routeDrag, &s_routeFx, &s_routeFy, SaveRoutePlace));
+    s_route->installEventFilter(new BoxDrag(s_route, &s_routeDrag, &s_routeFx, &s_routeFy,
+                                            SaveRoutePlace, ShowRouteSheet, nullptr));
   }
   for (QWidget* c : s_route->findChildren<QWidget*>())
     if (!c->testAttribute(Qt::WA_TransparentForMouseEvents))
@@ -652,7 +1037,7 @@ void Place() {
   } routeAfter{mw};
   QStatusBar* sb = StatusBarOf(mw);
   const bool floating = s_config.style == 1;
-  const bool wanted = g_bShowStatusBar && s_config.fields != 0;
+  const bool wanted = g_bShowStatusBar && !s_config.fields.empty();
   if (!s_panel) {
     s_panel = new StatusPanel(mw);
     ocpnios_GlassBehind(s_panel, 14);  // glass_layer.mm
@@ -664,10 +1049,7 @@ void Place() {
   const int columns = floating ? (area.width() < 600 ? 2 : 3) : (area.width() < 600 ? 3 : kFieldCount);
   if (s_builtScheme != ocpnios_UiLook() * 10 + ocpnios_BarStyle() || s_builtColumns != columns ||
       s_builtStyle != s_config.style) {
-    std::vector<int> fields;
-    for (int i = 0; i < kFieldCount; i++)
-      if (s_config.fields & (1u << i)) fields.push_back(i);
-    s_panel->Rebuild(fields, floating, columns);
+    s_panel->Rebuild(s_config.fields, floating, columns);
     s_builtScheme = ocpnios_UiLook() * 10 + ocpnios_BarStyle();
     s_builtColumns = columns;
     s_builtStyle = s_config.style;
@@ -680,8 +1062,19 @@ void Place() {
     return;
   }
   if (!floating) {
-    if (!s_panel->testAttribute(Qt::WA_TransparentForMouseEvents))
-      s_panel->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    // The bar takes the finger too, for the long press (B-19); it lies below the chart,
+    // so no tap on the chart is lost. It is not dragged (BoxDrag's canDrag).
+    if (s_panel->testAttribute(Qt::WA_TransparentForMouseEvents))
+      s_panel->setAttribute(Qt::WA_TransparentForMouseEvents, false);
+    if (!s_panel->property("ocpnios_dragfilter").toBool()) {
+      s_panel->setProperty("ocpnios_dragfilter", true);
+      s_panel->installEventFilter(new BoxDrag(s_panel, &s_drag, &s_config.fx, &s_config.fy,
+                                              [] { WriteConfig(s_config); }, ShowStatusSheet,
+                                              [] { return s_config.style == 1; }));
+    }
+    for (QWidget* c : s_panel->findChildren<QWidget*>())
+      if (!c->testAttribute(Qt::WA_TransparentForMouseEvents))
+        c->setAttribute(Qt::WA_TransparentForMouseEvents, true);
     // Bar: our row inside the status bar, the desktop fields hidden. wx creates new
     // field labels when the field count changes, so hide them on every pass.
     if (s_panel->parentWidget() != sb) {
@@ -732,7 +1125,8 @@ void Place() {
   if (!s_panel->property("ocpnios_dragfilter").toBool()) {
     s_panel->setProperty("ocpnios_dragfilter", true);
     s_panel->installEventFilter(new BoxDrag(s_panel, &s_drag, &s_config.fx, &s_config.fy,
-                                            [] { WriteConfig(s_config); }));
+                                            [] { WriteConfig(s_config); }, ShowStatusSheet,
+                                            [] { return s_config.style == 1; }));
   }
   // Labels let the finger through to the box, so it can be dragged anywhere on it.
   for (QWidget* c : s_panel->findChildren<QWidget*>())
@@ -742,7 +1136,88 @@ void Place() {
   s_panel->raise();
 }
 
+// ---- sheets (B-19) ------------------------------------------------------------------
+// A long press on the status box or bar opens "Status Box", on the route box "Route Box"
+// (Xander 8 Dec 2026: "dan hebben we een statusblok en een routeblok ... voor beiden een
+// eigen pagina"). Changes apply at once.
+// A context of its own in the catalogue, as the sheet's own words (field_sheet_ios.cpp).
+wxString FieldName(int f) {
+  switch (f) {
+    case kPos: return ocpnios_TrC("fieldsheet", "Position", "Positie");
+    case kWpt: return ocpnios_TrC("fieldsheet", "Next Waypoint", "Volgend waypoint");
+    case kDest: return ocpnios_TrC("fieldsheet", "To Destination", "Tot bestemming");
+    case kEta: return "ETA";
+    case kTtd: return ocpnios_TrC("fieldsheet", "Time to Destination", "Tijd tot bestemming");
+    default: return wxString::FromUTF8(Caption(f).toUtf8().constData());
+  }
+}
+
+void ShowStatusSheet() {
+  ocpnios_FieldSheet spec;
+  spec.title = ocpnios_TrC("fieldsheet", "Status Box", "Statusblok");
+  for (int i = 0; i < kFieldCount; i++) spec.all.push_back({i, FieldName(i)});
+  spec.shown = s_config.fields;
+  spec.styles = {ocpnios_TrC("fieldsheet", "Floating Box", "Zwevend blok"),
+                 ocpnios_TrC("fieldsheet", "Bar at Bottom", "Balk onderaan")};
+  spec.style = s_config.style == 1 ? 0 : 1;
+  spec.changed = [](const std::vector<int>& shown, int style) {
+    s_config.fields = shown;
+    s_config.style = style == 0 ? 1 : 0;
+    WriteConfig(s_config);
+    s_builtStyle = -1;  // rebuild
+    Place();
+  };
+  ocpnios_ShowFieldSheet(spec);
+}
+
+void SaveRouteFields() {
+  if (!pConfig) return;
+  wxString f;
+  for (int id : s_routeFields)
+    for (size_t i = 0; i < std::size(kRouteFields); i++)
+      if (kRouteFields[i] == id) f += (f.empty() ? "" : ",") + wxString(kRouteKeys[i]);
+  const wxString old = pConfig->GetPath();
+  pConfig->SetPath(kConfigPath);
+  pConfig->Write("RouteFields", f);
+  pConfig->SetPath(old);
+  pConfig->Flush();
+}
+
+void ShowRouteSheet() {
+  ocpnios_FieldSheet spec;
+  spec.title = ocpnios_TrC("fieldsheet", "Route Box", "Routeblok");
+  for (int id : kRouteFields) spec.all.push_back({id, FieldName(id)});
+  spec.shown = s_routeFields;
+  spec.changed = [](const std::vector<int>& shown, int) {
+    s_routeFields = shown;
+    SaveRouteFields();
+    s_routeBuilt = -1;  // rebuild
+    Place();
+  };
+  // Deactivate the route from here, as the plugin's console did (OCI-79).
+  if (PluginRouteActive() || (g_pRouteMan && g_pRouteMan->GetpActiveRoute())) {
+    ocpnios_FieldAction stop;
+    stop.label = ocpnios_TrC("fieldsheet", "Deactivate", "Deactiveren");
+    stop.destructive = true;
+    stop.run = []() {
+      // Close this sheet first: the route box goes away with the route.
+      for (wxWindow* w : wxTopLevelWindows)
+        if (auto* d = dynamic_cast<wxDialog*>(w); d && d->IsModal()) d->EndModal(wxID_OK);
+      DeactivateRoute();
+    };
+    spec.actions.push_back(stop);
+  }
+  ocpnios_ShowFieldSheet(spec);
+}
+
 }  // namespace
+
+// The floating status box on screen (global coordinates), or an empty rect: an iPad panel
+// card keeps clear of it (window_fit.cpp, B-12).
+QRect ocpnios_StatusBoxRect() {
+  if (!s_panel || !s_panel->isVisible() || s_config.style != 1) return QRect();
+  return QRect(s_panel->mapToGlobal(QPoint(0, 0)), s_panel->size());
+}
 
 // Start the status display (from ocpnios_OnStartupDone, app/ios/frame_ios.cpp).
 void ocpnios_StatusPanelInit() {
@@ -755,6 +1230,10 @@ void ocpnios_StatusPanelInit() {
   QObject::connect(s_timer, &QTimer::timeout, qApp, []() {
     Place();
     ocpnios_ChartBarTick();  // app/ios/chart_bar_ios.cpp
+    // A plugin pane added again (Tactics after Preferences or Vertical/Horizontal) is
+    // dockable again, and a double tap on its title docked it over the toolbar (B-21):
+    // floating and not dockable again within a second. Cheap when nothing changed.
+    ocpnios_FloatPluginPanes(g_pauimgr);  // aui_panes_ios.cpp
   });
   s_timer->start();
   // Not directly: this can run while OpenCPN is building the status bar (resize in
@@ -815,15 +1294,21 @@ wxStaticBoxSizer* ocpnios_StatusFieldsCard(wxWindow* page) {
   std::vector<wxCheckBox*> checks;
   for (int i = 0; i < kFieldCount; i++) {
     auto* cb = new wxCheckBox(box->GetStaticBox(), wxID_ANY, names[i]);
-    cb->SetValue(s_config.fields & (1u << i));
+    cb->SetValue(std::find(s_config.fields.begin(), s_config.fields.end(), i) !=
+                 s_config.fields.end());
     box->Add(cb, 0, wxEXPAND | wxALL, 6);
     checks.push_back(cb);
   }
   auto apply = [checks](wxCommandEvent& e) {
     e.Skip();
-    s_config.fields = 0;
+    // The order stays (Status Box sheet, B-19): a field switched on goes at the end.
+    std::vector<int> fields;
+    for (int i : s_config.fields)
+      if (i >= 0 && i < kFieldCount && checks[i]->GetValue()) fields.push_back(i);
     for (int i = 0; i < kFieldCount; i++)
-      if (checks[i]->GetValue()) s_config.fields |= 1u << i;
+      if (checks[i]->GetValue() && std::find(fields.begin(), fields.end(), i) == fields.end())
+        fields.push_back(i);
+    s_config.fields = fields;
     WriteConfig(s_config);
     s_builtStyle = -1;  // rebuild
     Place();
@@ -832,6 +1317,112 @@ wxStaticBoxSizer* ocpnios_StatusFieldsCard(wxWindow* page) {
   return box;
 }
 
+// Own tests only (test_screen_ios.cpp): the sheet a long press on the status box opens.
+void ocpnios_TestStatusSheet() { ShowStatusSheet(); }
+
 wxString ocpnios_StatusPageTitle() { return Tr("Status Bar", "Statusbalk"); }
 
+// A plugin label at the left edge of the chart (the GRIB message bar, GribOverlayFactory
+// DrawMessageWindow) would sit under the status box when that box is low on the left,
+// as it is on an iPad. Returns the label's top in canvas points: as asked, or moved up
+// until it clears the floating boxes and panels.
+int ocpnios_CanvasLabelTop(wxWindow* canvas, int top, int width, int height) {
+  QMainWindow* mw = MainWindow();
+  QWidget* cw = canvas ? canvas->GetHandle() : nullptr;
+  if (!mw || !cw || width <= 0 || height <= 0) return top;
+  std::vector<QRect> boxes;
+  for (QWidget* w : {(QWidget*)s_panel.data(), (QWidget*)s_route.data()})
+    if (w && w->isVisible()) boxes.push_back(QRect(w->mapToGlobal(QPoint(0, 0)), w->size()));
+  for (const QRect& o : ocpnios_OverlayObstacles())
+    boxes.push_back(QRect(mw->mapToGlobal(o.topLeft()), o.size()));
+  // Narrow panels over the chart, such as the GRIB panel itself on an iPad. A sheet as
+  // wide as the chart (the same panel on an iPhone) covers the label as before.
+  for (QWidget* win : QApplication::topLevelWidgets()) {
+    if (win == mw || !win->isVisible() || win->isMinimized()) continue;
+    const Qt::WindowType type = win->windowType();
+    if (type == Qt::Popup || type == Qt::ToolTip) continue;
+    if (win->frameGeometry().width() * 10 >= cw->width() * 9) continue;
+    boxes.push_back(win->frameGeometry());
+  }
+  const QPoint origin = cw->mapToGlobal(QPoint(0, 0));
+  constexpr int kGap = 6;
+  QRect r(origin.x(), origin.y() + top, width, height);
+  for (size_t pass = 0; pass <= boxes.size(); pass++) {
+    bool moved = false;
+    for (const QRect& b : boxes) {
+      if (!r.intersects(b)) continue;
+      r.moveBottom(b.top() - kGap - 1);
+      moved = true;
+    }
+    if (!moved) break;
+  }
+  return std::max(0, r.top() - origin.y());
+}
+
+
+// autopilot_route_pi hands its active route to the route box (patch 0003 of that plugin,
+// OCI-79); nullptrs when it is unloaded.
+extern "C" void ocpnios_RegisterPluginRoute(bool (*info)(double*, double*, double*),
+                                            void (*deactivate)()) {
+  ocpnios_apr_route_info = info;
+  ocpnios_apr_deactivate = deactivate;
+  if (info) QTimer::singleShot(0, qApp, []() { HandOverRoute(); });  // after its Init
+}
+// The plugin ended the route itself (patch 0006 of that plugin, OCI-157). Called from within
+// the plugin's work: the message comes after it.
+extern "C" void ocpnios_PluginRouteEnded(const char* route, bool arrived) {
+  const wxString guid = wxString::FromUTF8(route);
+  QTimer::singleShot(0, qApp, [guid, arrived]() { RouteEnded(guid, arrived); });
+}
+// The route and waypoint it follows (patch 0005 of that plugin, OCI-126).
+extern "C" void ocpnios_RegisterPluginRouteIds(bool (*ids)(char*, char*, int)) {
+  ocpnios_apr_route_ids = ids;
+}
+
 #endif  // __OCPN__IOS__
+
+// Own tests only (test_actions_ios.cpp, route-volgen): what the boxes show for the route, with
+// the position, to check the figures.
+void ocpnios_TestRouteFigures(const char* when) {
+  const Followed f = FollowedNow();
+  auto u = [](int field) { return Value(field).toUtf8(); };
+  wxLogMessage("ocpnios test: route figures %s: lat %.6f lon %.6f sog %.3f cog %.1f | followed %d "
+               "next '%s' rng %.5f total %.5f | BRG %s XTE %s VMG %s RNG %s TTG %s DEST %s TTD %s "
+               "ETA %s",
+               when, gLat, gLon, gSog, gCog, ocpnios_FollowedRoute() ? 1 : 0, f.name, f.rng,
+               f.total, u(kBrg).constData(), u(kXte).constData(), u(kVmg).constData(),
+               u(kRng).constData(), u(kTtg).constData(), u(kDest).constData(), u(kTtd).constData(),
+               u(kEta).constData());
+}
+
+// Deactivate in the menu of a route that autopilot_route_pi follows (canvas_menu.cpp,
+// routemanagerdialog.cpp): as the route box does.
+void ocpnios_DeactivateRoute() { DeactivateRoute(); }
+
+// Own tests only (test_actions_ios.cpp): Deactivate in the route box's sheet (OCI-122).
+void ocpnios_TestRouteBoxDeactivate() {
+  auto state = [](const char* when) {
+    double b, x, r;
+    const bool plugin = ocpnios_apr_route_info && ocpnios_apr_route_info(&b, &x, &r);
+    wxLogMessage("ocpnios test: route box %s: OpenCPN route %s, plugin route %s", when,
+                 g_pRouteMan && g_pRouteMan->GetpActiveRoute() ? "active" : "none",
+                 plugin ? "followed" : "none");
+  };
+  state("before Deactivate");
+  DeactivateRoute();
+  // The plugin hears of it by message: look again a moment later.
+  QTimer::singleShot(2000, qApp, [state]() { state("2 s after Deactivate"); });
+}
+
+// The bearing and range of the route box to the next waypoint, for Tactics while the boat sends
+// no RMB (tactics_pi, OCI-164): its polar on the chart waited for one with a route active here.
+bool ocpnios_OwnRouteBearing(double* brg, double* rng, wxString* to) {
+  const RouteNow r = CurrentRoute();
+  if (!r.ok || !std::isfinite(r.toWpt) || !std::isfinite(r.rng)) return false;
+  *brg = r.toWpt;
+  *rng = r.rng;
+  *to = wxString();
+  if (g_pRouteMan && g_pRouteMan->GetpActivePoint()) *to = g_pRouteMan->GetpActivePoint()->GetName();
+  else if (const Followed f = FollowedNow(); f.ok) *to = f.name;
+  return true;
+}

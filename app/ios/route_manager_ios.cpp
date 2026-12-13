@@ -516,13 +516,38 @@ void Tab(wxWindow* dlg, wxScrolledWindow* panel, const std::vector<wxButton*>& c
     hint->setStyleSheet(QString("QLabel { color: #8e8e93; background: transparent; font-size: %1px; }").arg(ocpnios_TextPx(17)));
     QPointer<QTreeView> v(tv);
     QPointer<QLabel> h(hint);
-    auto* t = new QTimer(hint);
-    QObject::connect(t, &QTimer::timeout, hint, [v, h] {
+    // Hidden until the list is known to be empty: shown first and hidden by the timer,
+    // it stood over an existing route for up to a second (B-08).
+    hint->hide();
+    auto update = [v, h] {
       if (!v || !h) return;
       h->setGeometry(v->viewport()->rect());
       h->setVisible(!v->model() || v->model()->rowCount() == 0);
-    });
+    };
+    if (QAbstractItemModel* m = tv->model()) {
+      QObject::connect(m, &QAbstractItemModel::rowsInserted, hint, update);
+      QObject::connect(m, &QAbstractItemModel::rowsRemoved, hint, update);
+      QObject::connect(m, &QAbstractItemModel::modelReset, hint, update);
+      QObject::connect(m, &QAbstractItemModel::layoutChanged, hint, update);
+    }
+    // At once when the list is shown or resized (a tab opened), not at the next tick.
+    struct Follow : QObject {
+      std::function<void()> f;
+      bool eventFilter(QObject*, QEvent* e) override {
+        if (e->type() == QEvent::Resize || e->type() == QEvent::Show) f();
+        return false;
+      }
+    };
+    auto* follow = new Follow;
+    follow->setParent(hint);
+    follow->f = update;
+    tv->installEventFilter(follow);
+    tv->viewport()->installEventFilter(follow);
+    // A model set later.
+    auto* t = new QTimer(hint);
+    QObject::connect(t, &QTimer::timeout, hint, update);
     t->start(1000);
+    QTimer::singleShot(0, hint, update);
   }
   page->Layout();
 }

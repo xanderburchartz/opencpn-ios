@@ -81,6 +81,49 @@ def ais_payload_class_a(mmsi: int, lat: float, lon: float, sog_kn: float, cog: f
     return out
 
 
+def ais_payload_static(mmsi: int, naam: str, lengte_m: int, breedte_m: int):
+    """Statische gegevens type 5 (424 bits), met afmetingen, zodat "Show AIS targets real
+    size" iets te tekenen heeft. Geeft (payload, vulbits)."""
+    bits = ""
+
+    def put(value: int, n: int):
+        nonlocal bits
+        value &= (1 << n) - 1
+        bits += format(value, f"0{n}b")
+
+    def text(t: str, n: int):
+        t = t.upper().ljust(n, "@")[:n]
+        for ch in t:
+            c = ord(ch)
+            put(c - 64 if c >= 64 else c, 6)
+
+    put(5, 6)
+    put(0, 2)
+    put(mmsi, 30)
+    put(0, 2)          # AIS version
+    put(0, 30)         # IMO
+    text("TEST1", 7)   # call sign
+    text(naam, 20)
+    put(70, 8)         # ship type: cargo
+    put(lengte_m // 2, 9)   # to bow
+    put(lengte_m - lengte_m // 2, 9)  # to stern
+    put(breedte_m // 2, 6)  # to port
+    put(breedte_m - breedte_m // 2, 6)  # to starboard
+    put(1, 4)          # EPFD: GPS
+    put(0, 4); put(0, 5); put(24, 5); put(60, 6)  # ETA not available
+    put(50, 8)         # draught 5,0 m
+    text("", 20)       # destination
+    put(0, 1)
+    put(0, 1)
+    fill = (6 - len(bits) % 6) % 6
+    bits += "0" * fill
+    out = ""
+    for i in range(0, len(bits), 6):
+        v = int(bits[i:i + 6], 2)
+        out += chr(v + 48 if v < 40 else v + 56)
+    return out, fill
+
+
 def run_client(conn, addr, args):
     print(f"verbonden: {addr}")
     lat, lon = args.lat, args.lon
@@ -96,9 +139,15 @@ def run_client(conn, addr, args):
             conn.sendall(sentence(f"GPRMC,{hhmmss}.00,A,{la},{ns},{lo},{ew},{sog:.1f},{cog:.1f},{date},,,A"))
             conn.sendall(sentence(f"GPGGA,{hhmmss}.00,{la},{ns},{lo},{ew},1,08,0.9,5.0,M,-33.0,M,,"))
             if t % 5 == 0:
-                # verzonnen AIS-doel 0,5 nm noordelijk, varend naar het zuidwesten
-                payload = ais_payload_class_a(244000001, lat + 0.008, lon + 0.004, 7.5, 225.0)
+                # verzonnen AIS-doel (standaard 0,5 nm noordelijk), varend naar het zuidwesten
+                payload = ais_payload_class_a(244000001, lat + args.ais_dlat, lon + args.ais_dlat / 2,
+                                              7.5, 225.0)
                 conn.sendall(sentence(f"AIVDM,1,1,,A,{payload},0", start="!"))
+            if t % 30 == 0:
+                # statische gegevens van hetzelfde doel: 100 m lang, 16 m breed, in twee delen
+                stat, fill = ais_payload_static(244000001, "TESTSCHIP", 100, 16)
+                conn.sendall(sentence(f"AIVDM,2,1,3,A,{stat[:60]},0", start="!"))
+                conn.sendall(sentence(f"AIVDM,2,2,3,A,{stat[60:]},{fill}", start="!"))
             # verplaatsen: sog in kn, 1 s per stap
             afstand_nm = sog / 3600.0
             lat += afstand_nm * math.cos(math.radians(cog)) / 60.0
@@ -122,6 +171,8 @@ def main():
     ap.add_argument("--snelheid", type=float, default=5.0, help="knopen")
     ap.add_argument("--keer", type=int, default=0,
                     help="na zoveel seconden 180 graden keren (0 = nooit)")
+    ap.add_argument("--ais-dlat", type=float, default=0.008,
+                    help="AIS-doel zoveel graden noordelijk (en half zoveel oostelijk)")
     ap.add_argument("--adres", default="0.0.0.0")
     args = ap.parse_args()
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)

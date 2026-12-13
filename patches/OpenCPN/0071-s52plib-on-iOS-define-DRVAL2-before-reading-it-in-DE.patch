@@ -1,0 +1,36 @@
+From c06fb149c7e3081a055f2bc6ba267a0e7272ef65 Mon Sep 17 00:00:00 2001
+From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 17:15:08 +0100
+Subject: [PATCH] s52plib: on iOS, define DRVAL2 before reading it in DEPARE01
+
+DEPARE01 left drval2 uninitialized when a depth area has no DRVAL2, as the
+CM93 ocean areas at small scale. In an iOS release build every depth
+comparison then failed and those areas were coloured as intertidal (DEPIT,
+green) instead of deep water; the debug build happened to show them right.
+drval2 now starts at drval1 + 0.01, as the commented line intended, before
+DRVAL2 is read. Only on iOS (__OCPN__IOS__); other platforms are not changed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ libs/s52plib/src/s52cnsy.cpp | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/libs/s52plib/src/s52cnsy.cpp b/libs/s52plib/src/s52cnsy.cpp
+index 2505e923b..713fa8c13 100644
+--- a/libs/s52plib/src/s52cnsy.cpp
++++ b/libs/s52plib/src/s52cnsy.cpp
+@@ -626,6 +626,11 @@ static void *DEPARE01(void *param) {
+   drval1 = -1.0;  // default values
+   drval1_found = GetDoubleAttr(obj, "DRVAL1", drval1);
+   // drval2 = drval1 + 0.01;
++#ifdef __OCPN__IOS__
++  // Defined when DRVAL2 is missing (CM93 ocean areas): left uninitialized, an
++  // iOS release build coloured those areas as intertidal (DEPIT).
++  drval2 = drval1 + 0.01;
++#endif
+   GetDoubleAttr(obj, "DRVAL2", drval2);
+   //make sure drval2 is higher then drval1, always even in bad charts
+   if (drval2 <= drval1) drval2 = drval1 + 0.01;
+-- 
+2.54.0 (Apple Git-157)
+

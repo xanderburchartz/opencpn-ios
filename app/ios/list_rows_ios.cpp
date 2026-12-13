@@ -84,7 +84,37 @@ class TwoLineRows : public QStyledItemDelegate {
   TwoLineRows(QObject* parent, int title, int icon)
       : QStyledItemDelegate(parent), m_title(title), m_icon(icon) {}
   QSize sizeHint(const QStyleOptionViewItem& o, const QModelIndex& i) const override {
-    return QSize(QStyledItemDelegate::sizeHint(o, i).width(), ocpnios_TextPx(56));
+    const int base = ocpnios_TextPx(56);
+    // The grey line gets a second line when it does not fit (OCI-61: with large text
+    // Watchdog's "New Alarm" cut every description after a few words).
+    return QSize(QStyledItemDelegate::sizeHint(o, i).width(),
+                 SubWraps(o, i) ? base + SubFont(o).height() : base);
+  }
+  static QFontMetrics SubFont(const QStyleOptionViewItem& o) {
+    QFont f = o.font;
+    f.setPixelSize(ocpnios_TextPx(13));
+    return QFontMetrics(f);
+  }
+  // The values after the title, as the grey line shows them. The Weather Routing state
+  // is counted too (OCI-111: with the largest text its routing line was cut); the line
+  // shows it only for a failure, so this may give a second line a little early.
+  bool SubWraps(const QStyleOptionViewItem& o, const QModelIndex& i) const {
+    if (i.column() != m_title) return false;
+    const QAbstractItemModel* m = i.model();
+    auto* tv = qobject_cast<QTreeView*>(parent());
+    if (!m || !tv) return false;
+    QStringList parts;
+    for (int c = 0; c < m->columnCount(); c++) {
+      if (c == m_title || c == m_icon) continue;
+      // Weather Routing keeps one line at the standard text size (as before OCI-111).
+      if (ocpnios_WrStateColumn(m->headerData(c, Qt::Horizontal).toString()) &&
+          ocpnios_TextPx(13) <= 13)
+        return false;
+      const QString v = ocpnios_ListDate(i.sibling(i.row(), c).data().toString().trimmed());
+      if (!v.isEmpty()) parts << v;
+    }
+    const int w = tv->header()->sectionSize(m_title) - (m_icon >= 0 ? 4 : 12) - 12;
+    return w > 40 && SubFont(o).horizontalAdvance(parts.join(QString::fromUtf8("  ·  "))) > w;
   }
   void paint(QPainter* p, const QStyleOptionViewItem& o, const QModelIndex& i) const override {
     if (i.column() != m_title) {  // the state column: an eye, on or off
@@ -137,7 +167,17 @@ class TwoLineRows : public QStyledItemDelegate {
     const QVariant fv = i.data(Qt::ForegroundRole);
     if (fv.canConvert<QBrush>()) {
       const QColor c = qvariant_cast<QBrush>(fv).color();
-      if (c.isValid() && c.saturation() > 80) fg = c;
+      if (c.isValid() && c.saturation() > 80) {
+        // Dusk and night: the night filter makes every pixel its grey times the night red,
+        // so a pure red would come out almost black. Full brightness and bold instead.
+        if (ocpnios_UiNight()) {
+          fg = QColor(Qt::white);
+          f.setWeight(QFont::DemiBold);
+          p->setFont(f);
+        } else {
+          fg = c;
+        }
+      }
     }
     // Weather Routing: the routing's state on the title line, at the right, with a symbol;
     // while computing its progress and a thin bar at the bottom of the row (opencpn-ios #8:
@@ -196,11 +236,20 @@ class TwoLineRows : public QStyledItemDelegate {
       if (!v.isEmpty()) parts << v;
     }
     f.setPixelSize(ocpnios_TextPx(13));
+    f.setWeight(o.font.weight());
     p->setFont(f);
     p->setPen(QColor(0x8e, 0x8e, 0x93));
-    p->drawText(r, Qt::AlignLeft | Qt::AlignBottom,
-                QFontMetrics(f).elidedText(parts.join(QString::fromUtf8("  ·  ")),
-                                           Qt::ElideRight, r.width()));
+    const QString sub = parts.join(QString::fromUtf8("  ·  "));
+    const QFontMetrics sfm(f);
+    if (SubWraps(o, i)) {
+      // Two lines at most; what does not fit in two ends in "…".
+      QRect two = r;
+      two.setTop(r.bottom() - 2 * sfm.height() + 1);
+      p->drawText(two, Qt::AlignLeft | Qt::AlignBottom | Qt::TextWordWrap,
+                  sfm.elidedText(sub, Qt::ElideRight, 2 * r.width() - sfm.averageCharWidth() * 6));
+    } else {
+      p->drawText(r, Qt::AlignLeft | Qt::AlignBottom, sfm.elidedText(sub, Qt::ElideRight, r.width()));
+    }
     p->restore();
   }
 
@@ -400,8 +449,12 @@ void ApplyNow(QTreeView* tv) {
   // The state column stays, as wide as a finger: the plugin finds a tap in it by its
   // width (Weather Routing switches a routing on or off there).
   if (h->minimumSectionSize() > 20) h->setMinimumSectionSize(20);
-  if (icon >= 0 && h->sectionSize(icon) != kIconW) h->resizeSection(icon, kIconW);
-  const int tw = w - (icon >= 0 ? kIconW : 0);
+  // A list that draws its state itself (Watchdog's switches, watchdog_ios.cpp) sets the
+  // state column's width ("ocpnios_iconw") and keeps room at the right ("ocpnios_rightroom").
+  const QVariant iwv = tv->property("ocpnios_iconw");
+  const int iw = iwv.isValid() ? iwv.toInt() : kIconW;
+  if (icon >= 0 && h->sectionSize(icon) != iw) h->resizeSection(icon, iw);
+  const int tw = w - (icon >= 0 ? iw : 0) - tv->property("ocpnios_rightroom").toInt();
   if (tw > 60 && h->sectionSize(title) != tw) h->resizeSection(title, tw);
   // The shown columns first: a hidden column before the name still took its place in
   // wxQt's header and pushed the name to the right.

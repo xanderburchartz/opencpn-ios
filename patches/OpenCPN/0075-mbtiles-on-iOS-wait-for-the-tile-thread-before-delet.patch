@@ -1,0 +1,90 @@
+From 31900369a432b4d70689fa624a651e198e87e470 Mon Sep 17 00:00:00 2001
+From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 09:39:38 +0100
+Subject: [PATCH] mbtiles: on iOS, wait for the tile thread before deleting it
+
+Closing an MBTiles chart stopped waiting for its tile thread after about
+0.1 s and then deleted the thread's object and queue. When one tile took
+longer to load, the thread went on with a deleted queue and the app aborted
+in std::mutex::lock(). Seen when an MBTiles file is opened while tiles of an
+open chart are still loading, as the chart database update closes all charts.
+On iOS, wait until the thread has ended, which it does after the tile it is
+working on; make both flags atomic and release the tile first, as it refers to
+the chart's tile cache. Other platforms are not changed (inside
+__OCPN__IOS__), apart from one include.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/src/mbtiles/tile_thread.cpp | 12 ++++++++++++
+ gui/src/mbtiles/tile_thread.h   |  6 ++++++
+ 2 files changed, 18 insertions(+)
+
+diff --git a/gui/src/mbtiles/tile_thread.cpp b/gui/src/mbtiles/tile_thread.cpp
+index 7b073a03f..5a7a4a0d4 100644
+--- a/gui/src/mbtiles/tile_thread.cpp
++++ b/gui/src/mbtiles/tile_thread.cpp
+@@ -28,6 +28,12 @@ void MbtTilesThread::RequestTile(SharedTilePtr tile) {
+ void MbtTilesThread::RequestStop() {
+   m_exit_thread = true;
+   m_tile_queue.Push(nullptr);
++#ifdef __OCPN__IOS__
++  // The caller deletes this object, and with it the queue the thread uses.
++  // Loading one tile can take longer than the limit below, so wait until the
++  // thread has ended; it does so after the tile it is working on.
++  while (!m_finished) wxMilliSleep(1);
++#else
+   int tsec = 10;
+   wxMilliSleep(10);
+ 
+@@ -35,6 +41,7 @@ void MbtTilesThread::RequestStop() {
+     wxYield();
+     wxMilliSleep(10);
+   }
++#endif
+ }
+ 
+ size_t MbtTilesThread::GetQueueSize() { return m_tile_queue.GetSize(); }
+@@ -71,6 +78,11 @@ void MbtTilesThread::Run() {
+     // Check if the thread has been requested to be destroyed
+   } while (!m_exit_thread);
+ 
++#ifdef __OCPN__IOS__
++  // A tile refers to the tile cache, which goes once m_finished is set.
++  tile = nullptr;
++#endif
++
+   // Since the worker is a detached thread, we need a special mecanism to
+   // allow the main thread to wait for its deletion
+   m_finished = true;
+diff --git a/gui/src/mbtiles/tile_thread.h b/gui/src/mbtiles/tile_thread.h
+index 1d0654a38..4c1b7659f 100644
+--- a/gui/src/mbtiles/tile_thread.h
++++ b/gui/src/mbtiles/tile_thread.h
+@@ -2,6 +2,7 @@
+ #ifndef _MBTILESTHREAD_H_
+ #define _MBTILESTHREAD_H_
+ 
++#include <atomic>
+ #include <thread>
+ 
+ #include <wx/event.h>
+@@ -60,11 +61,16 @@ public:
+   virtual void Run();
+ 
+ private:
++#ifdef __OCPN__IOS__
++  std::atomic<bool> m_exit_thread;
++  std::atomic<bool> m_finished;
++#else
+   /// Set to true to tell the main loop to stop execution
+   bool m_exit_thread;
+ 
+   /// Set to true when the thread has finished
+   bool m_finished;
++#endif
+ 
+   /// The queue storing all the tile requests
+   TileQueue m_tile_queue;
+-- 
+2.54.0 (Apple Git-157)
+

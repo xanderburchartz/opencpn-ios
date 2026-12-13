@@ -1,7 +1,7 @@
 # Plugins
 
-Die Plugins sind in die App eingebaut. Nach einer neuen Installation ist nur der Chart
-Downloader eingeschaltet.
+Die Plugins sind in die App eingebaut. Nach einer neuen Installation sind nur der Chart
+Downloader und Kursvorhersage eingeschaltet.
 
 ## Ein Plugin einschalten
 

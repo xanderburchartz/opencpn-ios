@@ -8,7 +8,7 @@ compass and GPS box, the zoom buttons and the SOG/COG box are drawn in iOS style
 works like the iOS Settings app, and dialogs open as sheets that fit the screen. On an iPad
 with a trackpad, and in the iPad app on a Mac, you scroll with two fingers and pinch to zoom.
 Plugins are built into the app, because iOS does not allow apps to load them at runtime. After
-a fresh install only Chart Downloader is on; turn on the others under Settings › Plugins.
+a fresh install only Chart Downloader and Course Predictor are on; turn on the others under Settings › Plugins.
 A short [user guide](docs/handleiding/en/README.md) covers the first start, charts, connecting
 the boat and the differences from the desktop version; it is also in Spanish, French, German,
 Swedish, Italian and Dutch.
@@ -55,7 +55,7 @@ the OpenCPN project.
 - Data input over the network (NMEA 0183, AIS, and NMEA 2000 through a network gateway)
   and from the built-in GPS of the device.
 - Plugins: dashboard, GRIB, WMM, chart downloader, radar (radar_pi), weather routing,
-  watchdog, VDR, polar, tactics, climatology, Raymarine autopilot, Navico autopilot, pypilot, autopilot
+  watchdog, VDR, polar, tactics, climatology, course predictor, Raymarine autopilot, Navico autopilot, pypilot, autopilot
   route and o-charts.
 - [mayara_pi](https://github.com/opencpn-radar-pi/mayara_pi): radar picture and radar overlay
   on the chart from a [mayara-server](https://github.com/MarineYachtRadar/mayara-server)
@@ -72,7 +72,7 @@ The app is available as an unofficial beta on TestFlight:
 [testflight.apple.com/join/RFM5evw4](https://testflight.apple.com/join/RFM5evw4). Install
 Apple's TestFlight app first, then open the link on your iPhone, iPad or Mac. Open the link
 in Safari, not in the browser inside another app such as Facebook, as the link may not open
-TestFlight from there. The current build is 13.2.3; what changed per build is in [CHANGELOG.md](CHANGELOG.md). Please send
+TestFlight from there. The current build is 14.0.1225; what changed per build is in [CHANGELOG.md](CHANGELOG.md). Please send
 feedback through the TestFlight app.
 
 Feedback sent with TestFlight from 27 November 2026 on is public: once an hour it is copied to an issue in this
@@ -128,3 +128,5 @@ The app as a whole is distributed under the GNU General Public License, version 
 
 This port is not an official OpenCPN release. The OpenCPN project and the plugin authors are
 not responsible for it.
+
+Background map and coastline: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL.

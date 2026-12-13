@@ -36,6 +36,7 @@
 #include <QStyledItemDelegate>
 #include <QFileInfo>
 #include <QTimer>
+#include <QEvent>
 #include <QDateTime>
 #include <dirent.h>
 #include <climits>
@@ -79,6 +80,8 @@
 #include "model/routeman.h"  // WayPointman
 
 void ocpnios_ApplyChartTextSize(int v);  // below
+void ocpnios_SheetGrabber(QWidget* w);  // window_fit.cpp
+void ocpnios_SlideSheetAway(QWidget* w, std::function<void()> then);  // window_fit.cpp
 void ocpnios_KeepColour(QWidget* w, const QColor& c);  // glass_nav.cpp
 #include "ocpn_platform.h"  // g_Platform
 #include "ocpn_frame.h"  // gFrame
@@ -111,10 +114,13 @@ void ocpnios_AddPending(QObject* owner, int key, std::function<void()> commit,
                         std::function<void(bool)> mark);
 void ocpnios_UndoPending(QObject* owner, int key);
 void ocpnios_ForgetFolderAccess(const QString& path);  // file_picker.mm
+wxString ocpnios_ChartFolderOf(const wxString& path);  // plugins_ios.cpp
 bool ocpnios_IsPending(QObject* owner, int key);
 int ocpnios_PendingCount();
 void ocpnios_CommitPending();
 void ocpnios_RevertPending();
+bool ocpnios_ChoiceSheetBusy();                          // action_sheet.mm
+void ocpnios_AfterChoiceSheet(std::function<void()> f);  // action_sheet.mm
 void ocpnios_WatchPending(std::function<void()> f);
 
 #if defined(__OCPN__IOS__) && defined(OCPN_OPTIONS_USE_LISTBOOK)
@@ -500,6 +506,8 @@ wxNotebook* options::IosCurrentNotebook() {
 // The settings that the iOS layer keeps itself, shown with their current value when a
 // page opens, from the list or from a search result.
 bool ocpnios_ChartOutlines();              // chart_bar_ios.cpp
+int ocpnios_ChartBarTextMode();             // chart_bar_ios.cpp
+void ocpnios_SetChartBarTextMode(int mode);  // chart_bar_ios.cpp
 void ocpnios_SetChartOutlines(bool show);  // chart_bar_ios.cpp
 
 static void IosSyncValues(options* o) {
@@ -644,6 +652,8 @@ void options::IosBack() {
     IosGoLevel(0);
 }
 
+void ocpnios_ConnEditBarToHeader(wxWindow* host, wxSizer* head, bool editing);  // connections_ios.cpp
+
 // Hide the whole header row (Back/Cancel/Apply/Done) and the large title while a
 // connection is being edited; the edit panel has its own titled Cancel/Done bar.
 void options::ShowOKButtons(bool _show) {
@@ -654,6 +664,7 @@ void options::ShowOKButtons(bool _show) {
   if (m_OKButton) m_OKButton->Show(_show);
   if (m_ApplyButton) m_ApplyButton->Hide();
   if (m_iosTitle) m_iosTitle->Show(_show && m_iosLevel == 0);
+  ocpnios_ConnEditBarToHeader(this, m_iosHead, !_show);  // OCI-110
   Layout();
 }
 
@@ -907,6 +918,7 @@ void ocpnios_SetNavSymbols(QAbstractItemView* view,
 
 QString ocpnios_DarkSwitchStyle();  // app/ios/fit_width.cpp
 QString ocpnios_ButtonStyle(bool dark);  // app/ios/fit_width.cpp
+QString ocpnios_SheetStyle(bool dark);   // app/ios/fit_width.cpp
 
 // Sets the top margin of a one-button card (the space for its heading, above the
 // white card) so that there is as much card above the button as below it.
@@ -1168,6 +1180,9 @@ void options::IosApplyLook() {
   if (s_barTitle) s_barTitle->Recolour(IosTitleColour());  // the bar title too
   if (QWidget* q = GetHandle()) {
     QString ss = q->styleSheet();
+    // The style all sheets have (ocpnios_SheetLook) comes after this one and stays: it was
+    // cut off here until the next change of day and night, and then came back (OCI-165).
+    const bool sheet = ss.contains("/*ocpnios-sheetlook*/");
     const int cut = ss.indexOf("/*ocpnios-look*/");
     if (cut >= 0) ss.truncate(cut);
     ss += QString(
@@ -1207,6 +1222,7 @@ void options::IosApplyLook() {
     ss.replace("BTNPRESSED", ocpnios_ButtonPressed());
     ss.replace("BTNTEXT", ocpnios_ButtonText());
     ss += ocpnios_ButtonStyle(dark);  // app/ios/fit_width.cpp
+    if (sheet) ss += ocpnios_SheetStyle(dark);
     q->setStyleSheet(ss);
   }
 }
@@ -1230,6 +1246,8 @@ void options::IosApplyLayout() {
       // sheet was closed, Charts and Tides kept black behind its cards in light mode and
       // Download Charts kept light rows with white text in dark mode (iPad, 28 Nov 2026).
       ocpnios_SheetLook(this);
+      // From here on only its colours: the pages set their own sizes (IosFitPage).
+      if (QWidget* q = GetHandle()) q->setProperty("ocpnios_ownsizes", true);
     }
   }
   // Windowed mode (iPadOS 26): the window controls (●●●) sit at the left of the
@@ -1728,9 +1746,45 @@ static wxSizer* IosParentSizer(wxSizer* root, wxSizer* target) {
 wxString ocpnios_Tr(const char* en, const char* nl);  // ios_tr.cpp
 static wxString IosText(const char* en, const char* nl) { return ocpnios_Tr(en, nl); }
 
+// While it lives: a quit (QEvent::Quit, or a close of a window) is held, and the ENC
+// prepare progress dialog is told to skip the rest.
+namespace {
+class IosQuitGuard : public QObject {
+ public:
+  bool quit_held = false;
+  IosQuitGuard() { qApp->installEventFilter(this); }
+  ~IosQuitGuard() override { qApp->removeEventFilter(this); }
+
+ protected:
+  bool eventFilter(QObject* o, QEvent* e) override {
+    // Nothing else closes a window while the modal progress dialog is up: a close
+    // of any window here is part of the quit (Qt closes all windows on quit).
+    const bool quit = e->type() == QEvent::Quit ||
+                      (e->type() == QEvent::Close && o->isWidgetType() &&
+                       static_cast<QWidget*>(o)->isWindow());
+    if (!quit) return false;
+    if (!quit_held) wxLogMessage("iOS: quit held until the ENC prepare stops");
+    quit_held = true;
+    for (wxWindow* w : wxTopLevelWindows) {
+      auto* prog = dynamic_cast<wxGenericProgressDialog*>(w);
+      if (!prog) continue;
+      wxWindow* skip = prog->FindWindow(32000);  // progdlgg.cpp: wxID_SKIP
+      if (skip) {
+        wxCommandEvent ev(wxEVT_BUTTON, skip->GetId());
+        ev.SetEventObject(skip);
+        skip->GetEventHandler()->ProcessEvent(ev);
+      }
+    }
+    e->ignore();
+    return true;
+  }
+};
+}  // namespace
+
 // After the chart database changed (a folder added or removed, or "Update charts"):
 // prepare the ENC charts as "Prepare all ENC Charts" did, so they open at once
 // (Xander, 27 Nov 2026: scanning and preparing happen by themselves).
+void ocpnios_CrashReportEnding();  // crash_report.mm
 static void IosPrepareEncLater() {
   extern void ParseAllENC(wxWindow * parent);
   // Not with CallAfter: the update's progress dialog lets waiting calls run while it
@@ -1746,7 +1800,34 @@ static void IosPrepareEncLater() {
     t->stop();
     t->deleteLater();
     if (!gFrame) return;
+    // Quitting while the ENCs are prepared (Cmd-Q on the Mac) closed the frame, and
+    // with it the progress dialog, inside the dialog's Update: ParseAllENC then used
+    // the deleted dialog (SIGSEGV). Hold the quit, skip the remaining charts (they are
+    // prepared when first opened, or at the next update) and quit after.
+    IosQuitGuard guard;
+    // iOS ends the app (swiped away, Cmd-Q on a Mac) with a will-terminate notice: Qt
+    // then leaves the event loops by a long jump, OpenCPN's exit runs while ParseAllENC
+    // is still on the stack, and returns into it with the dialog gone (SIGSEGV). Save
+    // the settings as on exit and end here; the rest of the charts is prepared at the
+    // next start.
+    QMetaObject::Connection ending =
+        QObject::connect(qApp, &QCoreApplication::aboutToQuit, qApp, [] {
+          if (pConfig) {
+            pConfig->UpdateSettings();
+            pConfig->Flush();
+          }
+          wxLogMessage("iOS: app ends during ENC prepare");
+          if (wxLog* l = wxLog::GetActiveTarget()) l->Flush();
+          ocpnios_CrashReportEnding();  // crash_report.mm
+          _exit(0);
+        });
     ParseAllENC(gFrame);
+    QObject::disconnect(ending);
+    if (guard.quit_held) {
+      wxLogMessage("iOS: quit after ENC prepare");
+      QTimer::singleShot(0, qApp, [] { QCoreApplication::quit(); });
+      return;
+    }
     gFrame->ChartsRefresh();
   });
   t->start();
@@ -1754,6 +1835,7 @@ static void IosPrepareEncLater() {
 
 // Folders added in this visit of Settings: not in the database until Done.
 static std::set<wxString> s_newDirs;
+static void IosForgetOcharts();  // below, with IosFolderHasOcharts
 
 // Options > Charts > Chart files: one button "Update charts" (scan and prepare) instead
 // of a switch and two buttons; "Rebuild chart database" under the heading "Repair".
@@ -1783,6 +1865,7 @@ static void IosChartUpdateControls(options* o) {
   }
   update->Bind(wxEVT_BUTTON, [o](wxCommandEvent&) {
     // As the switch "Scan charts and update database" with Apply.
+    IosForgetOcharts();
     o->pScanCheckBox->SetValue(true);
     wxCommandEvent apply(wxEVT_BUTTON, o->m_ApplyButton->GetId());
     apply.SetEventObject(o->m_ApplyButton);
@@ -1794,7 +1877,19 @@ static void IosChartUpdateControls(options* o) {
   // database (OpenCPN); the ENC charts are prepared after it.
   for (wxButton* b : {o->m_OKButton, o->m_ApplyButton})
     b->Bind(wxEVT_BUTTON, [o](wxCommandEvent& e) {
-      if ((o->k_charts & CHANGE_CHARTS) || o->pScanCheckBox->GetValue()) IosPrepareEncLater();
+      if ((o->k_charts & CHANGE_CHARTS) || o->pScanCheckBox->GetValue()) {
+        // OpenCPN's update from here (options::DoDBSUpdate) empties the chart cache but
+        // leaves each canvas its single chart: drawing and the group refresh after the
+        // update then used a deleted chart (OCI-107, crashes in build 14 on an iPad). Let
+        // go of it first, as MyFrame::UpdateChartDatabaseInplace does.
+        for (unsigned i = 0; i < g_canvasArray.GetCount(); i++)
+          if (ChartCanvas* cc = g_canvasArray.Item(i)) {
+            cc->InvalidateQuilt();
+            cc->SetQuiltRefChart(-1);
+            cc->m_singleChart = nullptr;
+          }
+        IosPrepareEncLater();
+      }
       s_newDirs.clear();
       e.Skip();
     });
@@ -1853,6 +1948,17 @@ static bool IosFolderReadable(const wxString& path) {
   return ok;
 }
 
+// Why a folder cannot be read, in a few words (OCI-167).
+static wxString IosFolderTrouble(const wxString& path) {
+  struct stat st;
+  if (stat(path.utf8_str(), &st) == 0)
+    return S_ISDIR(st.st_mode) ? IosText("No access: choose again", "Geen toegang: kies opnieuw")
+                               : IosText("Not a folder", "Geen map");
+  return errno == ENOENT || errno == ENOTDIR
+             ? IosText("Folder not found", "Map niet gevonden")
+             : IosText("No access: choose again", "Geen toegang: kies opnieuw");
+}
+
 // The same folder, also when written differently (a trailing slash, a symlink).
 static bool IosSameFolder(const wxString& a, const wxString& b) {
   auto norm = [](const wxString& p) {
@@ -1864,31 +1970,38 @@ static bool IosSameFolder(const wxString& a, const wxString& b) {
   return norm(a) == norm(b);
 }
 
-// Whether a folder holds o-charts charts (.oesu, .oernc), also in a folder below it. They
-// are not in the chart database while o-charts cannot be read on iOS. Looked up once per
-// folder.
+// Whether a folder holds o-charts charts (.oesu, .oernc, and the older .oesenc and
+// .oeevc), also in a folder below it. They are not in the chart database while o-charts
+// cannot be read on iOS. Looked up once per folder, until "Update Charts" or a folder is
+// added (IosForgetOcharts). The look stops after a few thousand entries: it runs on the
+// main thread, and a large folder without charts (iCloud Drive) would hold the screen.
+static std::map<wxString, bool> s_ocharts;
+static void IosForgetOcharts() { s_ocharts.clear(); }
 static bool IosFolderHasOcharts(const wxString& folder) {
-  static std::map<wxString, bool> cache;
-  auto it = cache.find(folder);
-  if (it != cache.end()) return it->second;
+  auto it = s_ocharts.find(folder);
+  if (it != s_ocharts.end()) return it->second;
   struct Find : wxDirTraverser {
     bool found = false;
+    int seen = 0;
     wxDirTraverseResult OnFile(const wxString& f) override {
       const wxString ext = wxFileName(f).GetExt().Lower();
-      if (ext == "oesu" || ext == "oernc") {
+      if (ext == "oesu" || ext == "oernc" || ext == "oesenc" || ext == "oeevc") {
         found = true;
         return wxDIR_STOP;
       }
-      return wxDIR_CONTINUE;
+      return ++seen < 5000 ? wxDIR_CONTINUE : wxDIR_STOP;
     }
-    wxDirTraverseResult OnDir(const wxString&) override { return wxDIR_CONTINUE; }
+    wxDirTraverseResult OnDir(const wxString&) override {
+      return ++seen < 5000 ? wxDIR_CONTINUE : wxDIR_STOP;
+    }
   } find;
   wxDir dir;
   {
     wxLogNull quiet;  // a folder below it that cannot be read
     if (dir.Open(folder)) dir.Traverse(find);
   }
-  cache[folder] = find.found;
+  if (find.seen >= 5000) wxLogMessage("ocpnios charts: o-charts look in %s stopped at 5000", folder);
+  s_ocharts[folder] = find.found;
   return find.found;
 }
 
@@ -1896,11 +2009,11 @@ static bool IosFolderHasOcharts(const wxString& folder) {
 // one most of its charts are; nothing when the database has none from it (not scanned).
 static wxString IosFolderSummary(const wxString& folder) {
   if (!ChartData || folder.empty()) return wxString();
-  if (!IosFolderReadable(folder)) return IosText("No access", "Geen toegang");
+  if (!IosFolderReadable(folder)) return IosFolderTrouble(folder);
   if (s_newDirs.count(folder)) return IosText("New", "Nieuw");
   int n = 0;
   const std::map<wxString, int> kinds = IosFolderKinds(folder, &n);
-  if (n == 0) return IosFolderHasOcharts(folder) ? wxString("o-charts") : IosText("No charts", "Geen kaarten");
+  if (n == 0) return IosFolderHasOcharts(folder) ? wxString("o-charts") : IosText("No charts OpenCPN can read", "Geen kaarten die OpenCPN kan lezen");
   wxString kind;
   int most = 0;
   for (const auto& [k, c] : kinds)
@@ -1937,7 +2050,9 @@ static void IosAddChartFolder(options* o, const wxString& start, bool again = fa
       o, &sel, _("Add a directory containing chart files"),
       start.empty() ? (pInit_Chart_Dir ? *pInit_Chart_Dir : wxString()) : start, false);
   if (r == wxID_CANCEL || sel.empty()) return;
+  sel = ocpnios_ChartFolderOf(sel);
   IosForgetReadable();  // the pick may have given access
+  IosForgetOcharts();
   for (size_t i = 0; i < o->ActiveChartArray.GetCount(); i++) {
     const wxString have = o->ActiveChartArray[i].fullpath;
     if (!IosSameFolder(have, sel)) continue;
@@ -1966,8 +2081,8 @@ static void IosAddChartFolder(options* o, const wxString& start, bool again = fa
 void ocpnios_ShowChoiceSheet(const QString& title, const QString& message,
                              const std::vector<QString>& choices,
                              const std::vector<bool>& destructive, QWidget* anchor,
-                             const QString& cancel,
-                             std::function<void(int)> done);  // action_sheet.mm
+                             const QString& cancel, std::function<void(int)> done,
+                             const std::vector<bool>& at_once = {});  // action_sheet.mm
 
 static QString IosQ(const wxString& s) { return QString::fromUtf8(s.utf8_str().data()); }
 
@@ -1977,14 +2092,14 @@ static void IosChartFolderSheet(options* o, wxWindow* row, const wxString& path,
   const bool readable = IosFolderReadable(path);
   wxString msg;
   if (!readable) {
-    msg = IosText("No access", "Geen toegang");
+    msg = IosFolderTrouble(path);
   } else if (s_newDirs.count(path)) {
     msg = IosText("New", "Nieuw");
   } else {
     int n = 0;
     const std::map<wxString, int> kinds = IosFolderKinds(path, &n);
     if (n == 0)
-      msg = IosFolderHasOcharts(path) ? wxString("o-charts") : IosText("No charts", "Geen kaarten");
+      msg = IosFolderHasOcharts(path) ? wxString("o-charts") : IosText("No charts OpenCPN can read", "Geen kaarten die OpenCPN kan lezen");
     for (const auto& [k, c] : kinds) {
       if (!msg.empty()) msg += "\n";
       msg += k + wxString::FromUTF8(" · ") + IosChartCount(c);
@@ -1999,6 +2114,8 @@ static void IosChartFolderSheet(options* o, wxWindow* row, const wxString& path,
   const int removeAt = static_cast<int>(choices.size());
   choices.push_back(IosQ(IosText("Remove Folder", "Verwijder map")));
   red.push_back(true);
+  std::vector<bool> atOnce(choices.size(), false);
+  atOnce[removeAt] = true;
   wxWeakRef<wxWindow> wr(row);
   // The folder's name as the title, as in Files; where it is and what it holds under it.
   // The last part of the path as the row shows it ("iCloud Drive", not com~apple~CloudDocs).
@@ -2010,14 +2127,17 @@ static void IosChartFolderSheet(options* o, wxWindow* row, const wxString& path,
   ocpnios_ShowChoiceSheet(
       IosQ(name), IosQ(msg), choices, red, row->GetHandle(),
       IosQ(wxGetTranslation("Cancel")), [wo = wxWeakRef<options>(o), wr, path, remove, removeAt](int i) {
-        // The choice comes 350 ms after the sheet: Settings may be closed by then.
+        // "Choose Folder Again" comes 350 ms after the sheet (it opens the picker):
+        // Settings may be closed by then. "Remove Folder" comes at once, so the row is
+        // struck through before Done can be tapped.
         if (!wo) return;
         if (i == removeAt) {
           if (wr) remove(wr.get());
         } else {
           IosAddChartFolder(wo.get(), path, true);
         }
-      });
+      },
+      atOnce);
 }
 
 static void IosChartDirRows(options* o) {
@@ -2811,8 +2931,8 @@ static void IosChartDisplayForm(options* o) {
   f.Switches(all, {o->pCBLookAhead, o->pCDOQuilting, o->pPreserveScale,
                    o->pEnableZoomToCursor, o->pSDisplayGrid, o->pCDOOutlines,
                    o->pSDepthUnits, o->pHiconColors});
-  // Chart text size: one slider (see ocpnios_ApplyChartTextSize), and the size of the
-  // chart objects.
+  // Chart text size (see ocpnios_ApplyChartTextSize), the size of the depth soundings
+  // on their own (OCI-35), and the size of the chart objects.
   {
     wxStaticBoxSizer* sizes = f.PlainCard();
     if (o->m_pSlider_ENCText_Factor && o->m_pSlider_Text_Factor) {
@@ -2824,8 +2944,14 @@ static void IosChartDisplayForm(options* o) {
         e.Skip();  // Options applies it a moment later (direct apply)
         const int v = sl->GetValue();
         o->m_pSlider_ENCText_Factor->SetValue(v);
-        o->m_pSlider_Text_Factor->SetValue(v);
         ocpnios_ApplyChartTextSize(v);
+      });
+      auto* depth =
+          new wxSlider(page, wxID_ANY, std::clamp(g_ENCSoundingScaleFactor, -5, 10), -5, 10);
+      f.SliderRow(sizes, IosText("Depth soundings", "Dieptecijfers"), depth);
+      depth->Bind(wxEVT_SLIDER, [o, depth](wxCommandEvent& e) {
+        e.Skip();
+        o->m_pSlider_Text_Factor->SetValue(depth->GetValue());
       });
     }
     f.SliderRow(sizes, _("Chart Object scale factor"), o->m_pSlider_Chart_Factor);
@@ -2993,7 +3119,22 @@ static void IosScreenForm(options* o) {
   // Under its own heading "Chart bar" the switch needs no more than this (the core's
   // text ends in a full stop).
   if (o->pChartBarEX) o->pChartBarEX->SetLabel(IosText("Extended information", "Uitgebreide informatie"));
-  f.Switches(f.Card(IosText("Chart Bar", "Kaartbalk")), {o->pShowChartBar, o->pChartBarEX});
+  {
+    wxStaticBoxSizer* chartBar = f.Card(IosText("Chart Bar", "Kaartbalk"));
+    f.Switches(chartBar, {o->pShowChartBar, o->pChartBarEX});
+    // Text in the keys (B-27): none, the chart type, or the type and its scale.
+    auto* text = new wxChoice(page, wxID_ANY);
+    text->Append(IosText("None", "Geen"));
+    text->Append(IosText("Type", "Type"));
+    text->Append(IosText("Type and Scale", "Type en schaal"));
+    text->SetSelection(ocpnios_ChartBarTextMode());
+    text->SetName("ocpnios_choicerow");
+    text->Bind(wxEVT_CHOICE, [](wxCommandEvent& e) {
+      e.Skip();
+      ocpnios_SetChartBarTextMode(e.GetSelection());
+    });
+    f.ValueRow(f.Grid(chartBar), IosText("Text in Chart Bar", "Tekst in kaartbalk"), text);
+  }
   f.Switches(f.Card(IosText("Chart Buttons", "Kaartknoppen")), {o->pShowCompassWin});
   // One or two chart panes (only where the screen is large enough, options.cpp).
   if (o->m_sconfigSelect_single && o->m_sconfigSelect_twovertical) {
@@ -4880,6 +5021,9 @@ void options::IosFitPage(wxWindow* page) {
             if (!c->IsTopLevel() && c->IsShown()) {
               int y = 0;
               sw->CalcUnscrolledPosition(0, c->GetPosition().y, nullptr, &y);
+              // A child down to the scroll height follows it (a plugin panel the sizer
+              // stretches): measured, the height grew 16 pt per pass (Chart Downloader).
+              if (std::abs(y + c->GetSize().y - sw->GetVirtualSize().y) <= 1) continue;
               bottom = std::max(bottom, y + c->GetSize().y);
             }
           bottom += 16;
@@ -5073,16 +5217,20 @@ void options::IosFitPage(wxWindow* page) {
     for (int ms : {0, 500})
       QTimer::singleShot(ms, [ref]() {
         if (!ref) return;
-        int bottom = 0;
-        for (wxWindow* c : ref->GetChildren())
-          if (c->IsShown() && !c->IsTopLevel())
-            bottom = std::max(bottom, c->GetPosition().y + c->GetSize().y);
         int vx = 0, vy = 0, px = 0, py = 0;
         ref->GetVirtualSize(&vx, &vy);
         ref->GetViewStart(&px, &py);
         int ux = 0, uy = 0;
         ref->GetScrollPixelsPerUnit(&ux, &uy);
-        bottom += py * std::max(1, uy) + 24;  // positions are relative to the view
+        const int top = py * std::max(1, uy);  // positions are relative to the view
+        int bottom = 0;
+        for (wxWindow* c : ref->GetChildren())
+          if (c->IsShown() && !c->IsTopLevel()) {
+            const int b = top + c->GetPosition().y + c->GetSize().y;
+            if (std::abs(b - vy) <= 1) continue;  // follows the scroll height (see fix above)
+            bottom = std::max(bottom, b);
+          }
+        bottom += 24;
         if (bottom > vy) ref->SetVirtualSize(vx, bottom);
       });
   }
@@ -5244,10 +5392,40 @@ void options::IosMoveButtonsToHeader(int border_size) {
   // Deletes that wait (swipe_rows.cpp) are carried out on Done, before OpenCPN applies
   // the settings (OnXidOkClick reads the lists). Bound handlers run before the table.
   m_OKButton->Bind(wxEVT_BUTTON, [this](wxCommandEvent& e) {
+    // A choice from a sheet (Remove Folder) that UIKit has not handed over yet: Done
+    // after it, or the removal was lost.
+    if (ocpnios_ChoiceSheetBusy()) {
+      wxWeakRef<wxButton> ok(m_OKButton);
+      ocpnios_AfterChoiceSheet([ok] {
+        if (!ok) return;
+        wxCommandEvent again(wxEVT_BUTTON, ok->GetId());
+        again.SetEventObject(ok.get());
+        ok->GetEventHandler()->ProcessEvent(again);
+      });
+      return;  // no Skip: OpenCPN's own Done waits too
+    }
+    // The sheet goes down first; the same event again does the work (OCI-124).
+    static bool s_slidAway = false;
+    if (!s_slidAway && GetHandle() && GetHandle()->isVisible()) {
+      if (GetHandle()->property("ocpnios_sliding").toBool()) return;  // a second tap
+      wxWeakRef<wxButton> ok(m_OKButton);
+      ocpnios_SlideSheetAway(GetHandle(), [ok] {
+        if (!ok) return;
+        s_slidAway = true;
+        wxCommandEvent again(wxEVT_BUTTON, ok->GetId());
+        again.SetEventObject(ok.get());
+        ok->GetEventHandler()->ProcessEvent(again);
+        s_slidAway = false;
+      });
+      return;
+    }
     ocpnios_CommitPending();
     IosLangRestore(this);  // OpenCPN reads the language back by its own name
     e.Skip();
   });
+  // A swipe down on the grabber closes as Done (window_fit.cpp finds it by this name).
+  if (QWidget* q = m_OKButton->GetHandle()) q->setObjectName("ocpnios_sheet_done");
+  if (GetHandle()) ocpnios_SheetGrabber(GetHandle());
   // "Revert changes" at the top of Settings: every delete that waits comes back. Only
   // on the first level (there the left of the header is free); enabled while a delete
   // waits.
@@ -5625,6 +5803,22 @@ wxString ocpnios_TcFull(const wxString& shown) {
 void ocpnios_RefreshOptionsLook() {
   if (!g_options || !g_options->IsShown()) return;
   g_options->IosApplyLayout();
+  // The waypoint icons in the colours of the look: they were filled in with the page. After
+  // this: OpenCPN dims its icons later in the same change.
+  QTimer::singleShot(0, qApp, [] {
+    if (!g_options || !pWayPointMan) return;
+    for (OCPNIconCombo* c : {g_options->pWaypointDefaultIconChoice, g_options->pRoutepointDefaultIconChoice}) {
+      if (!c || c->GetCount() == 0) continue;
+      // By name: the change of scheme loads the icons again, and their number can differ by
+      // one from when the page was made (OCI-171).
+      const wxString chosen = c->GetStringSelection();
+      c->Clear();
+      for (int i = 0; i < pWayPointMan->GetNumIcons(); i++)
+        c->Append(*pWayPointMan->GetIconDescription(i),
+                  pWayPointMan->GetIconBitmapForList(i, 2 * g_options->GetCharHeight()));
+      if (const int at = c->FindString(chosen, true); at != wxNOT_FOUND) c->Select(at);
+    }
+  });
   if (QWidget* q = g_options->GetHandle())
     for (QWidget* c : q->findChildren<QWidget*>()) c->update();
 }

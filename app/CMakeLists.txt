@@ -205,7 +205,11 @@ qt_add_executable(opencpn MACOSX_BUNDLE ${GUI_SRC}
   "${OCPNIOS_ROOT}/app/ios/trackpad_pinch.mm"
   "${OCPNIOS_ROOT}/app/ios/data_safety.mm"
   "${OCPNIOS_ROOT}/app/ios/chart_source_move.mm"
+  "${OCPNIOS_ROOT}/app/ios/stable_cache.mm"
   "${OCPNIOS_ROOT}/app/ios/share_sheet.mm"
+  "${OCPNIOS_ROOT}/app/ios/place_search_ios.mm"
+  "${OCPNIOS_ROOT}/app/ios/chart_pick_ios.cpp"
+  "${OCPNIOS_ROOT}/app/ios/coast_ios.cpp"
   "${OCPNIOS_ROOT}/app/ios/color_scheme.mm"
   "${OCPNIOS_ROOT}/app/ios/display_mm.mm"
   "${OCPNIOS_ROOT}/app/ios/swipe_rows.cpp"
@@ -233,9 +237,14 @@ qt_add_executable(opencpn MACOSX_BUNDLE ${GUI_SRC}
   "${OCPNIOS_ROOT}/app/ios/popover_ios.mm"
   "${OCPNIOS_ROOT}/app/ios/context_menu_ios.mm"
   "${OCPNIOS_ROOT}/app/ios/context_menu_items.cpp"
+  "${OCPNIOS_ROOT}/app/ios/paste_ios.cpp"
+  "${OCPNIOS_ROOT}/app/ios/position_field_ios.cpp"
+  "${OCPNIOS_ROOT}/app/ios/panel_resize_ios.cpp"
   "${OCPNIOS_ROOT}/app/ios/alert_ios.mm"
   "${OCPNIOS_ROOT}/app/ios/crash_report.mm"
   "${OCPNIOS_ROOT}/app/ios/file_picker.mm"
+  "${OCPNIOS_ROOT}/app/ios/open_in.mm"
+  "${OCPNIOS_ROOT}/app/ios/open_in_ios.cpp"
   "${OCPNIOS_ROOT}/app/ios/display_path.cpp"
   "${OCPNIOS_ROOT}/app/ios/plugins_ios.cpp"
   "${OCPNIOS_ROOT}/app/ios/plugin_list_ios.cpp"
@@ -249,6 +258,7 @@ qt_add_executable(opencpn MACOSX_BUNDLE ${GUI_SRC}
   "${OCPNIOS_ROOT}/app/ios/wr_progress_ios.cpp"
   "${OCPNIOS_ROOT}/app/ios/ios_tr.cpp"
   "${OCPNIOS_ROOT}/app/ios/test_screen_ios.cpp"
+  "${OCPNIOS_ROOT}/app/ios/modal_guard_ios.cpp"
   "${OCPNIOS_ROOT}/app/ios/test_actions_ios.cpp"
   "${OCPNIOS_ROOT}/app/ios/ais_list_ios.cpp"
   "${OCPNIOS_ROOT}/app/ios/tc_win_ios.cpp"
@@ -259,7 +269,12 @@ qt_add_executable(opencpn MACOSX_BUNDLE ${GUI_SRC}
   "${OCPNIOS_ROOT}/app/ios/icon_combo_ios.cpp"
   "${OCPNIOS_ROOT}/app/ios/status_panel.cpp"
   "${OCPNIOS_ROOT}/app/ios/chart_bar_ios.cpp"
+  "${OCPNIOS_ROOT}/app/ios/chart_info_ios.cpp"
+  "${OCPNIOS_ROOT}/app/ios/chart_info_sheet.mm"
+  "${OCPNIOS_ROOT}/app/ios/number_pad.mm"
   "${OCPNIOS_ROOT}/app/ios/toolbar_ios.cpp"
+  "${OCPNIOS_ROOT}/app/ios/toolbar_edit_ios.cpp"
+  "${OCPNIOS_ROOT}/app/ios/field_sheet_ios.cpp"
   "${OCPNIOS_ROOT}/app/ios/map_controls_ios.cpp")
 # Lidfuncties van kernklassen staan in deze bestanden. De OpenCPN-reeks declareert ze per
 # commit (canvas, hoofdvenster, Opties, dialogen); bouw een bestand pas als de kern zijn haak
@@ -398,38 +413,46 @@ endif()
 # Qt's standaard-Info.plist zet CFBundleDisplayName op "{PRODUCT_NAME}", wat alleen
 # Xcode invult. Met Ninja blijft dat letterlijk staan (zichtbaar in de terugknop van
 # iOS). Na het bouwen vervangen, en de vraag om lokaal netwerk (NMEA/AIS) toevoegen.
+# Een "Delete" die mag mislukken staat in een eigen sh -c: Ninja zet deze opdrachten met
+# && achter de linkopdracht, en een losse "|| true" maakte van een mislukte link een
+# geslaagde (exit 0, polar-linkfout in de integratiebouw van 8 dec 2026, B-56).
 add_custom_command(TARGET opencpn POST_BUILD
   COMMAND /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName '${OCPNIOS_APP_NAME}'"
           "$<TARGET_BUNDLE_CONTENT_DIR:opencpn>/Info.plist"
-  COMMAND /usr/libexec/PlistBuddy -c "Delete :NSLocalNetworkUsageDescription"
-          "$<TARGET_BUNDLE_CONTENT_DIR:opencpn>/Info.plist" || true
+  COMMAND sh -c "/usr/libexec/PlistBuddy -c 'Delete :NSLocalNetworkUsageDescription' \"$1\" 2>/dev/null || true" sh
+          "$<TARGET_BUNDLE_CONTENT_DIR:opencpn>/Info.plist"
   COMMAND /usr/libexec/PlistBuddy -c
           "Add :NSLocalNetworkUsageDescription string 'OpenCPN leest NMEA- en AIS-gegevens van instrumenten op het lokale netwerk.'"
           "$<TARGET_BUNDLE_CONTENT_DIR:opencpn>/Info.plist"
   # Documents-map van de app zichtbaar in Finder (iPhone aangesloten) en in de
   # Bestanden-app, zodat kaarten (ENC, CM93) zonder devicectl erin kunnen.
-  COMMAND /usr/libexec/PlistBuddy -c "Delete :UIFileSharingEnabled"
-          "$<TARGET_BUNDLE_CONTENT_DIR:opencpn>/Info.plist" || true
+  COMMAND sh -c "/usr/libexec/PlistBuddy -c 'Delete :UIFileSharingEnabled' \"$1\" 2>/dev/null || true" sh
+          "$<TARGET_BUNDLE_CONTENT_DIR:opencpn>/Info.plist"
   COMMAND /usr/libexec/PlistBuddy -c "Add :UIFileSharingEnabled bool true"
           "$<TARGET_BUNDLE_CONTENT_DIR:opencpn>/Info.plist"
-  COMMAND /usr/libexec/PlistBuddy -c "Delete :LSSupportsOpeningDocumentsInPlace"
-          "$<TARGET_BUNDLE_CONTENT_DIR:opencpn>/Info.plist" || true
+  COMMAND sh -c "/usr/libexec/PlistBuddy -c 'Delete :LSSupportsOpeningDocumentsInPlace' \"$1\" 2>/dev/null || true" sh
+          "$<TARGET_BUNDLE_CONTENT_DIR:opencpn>/Info.plist"
   COMMAND /usr/libexec/PlistBuddy -c "Add :LSSupportsOpeningDocumentsInPlace bool true"
+          "$<TARGET_BUNDLE_CONTENT_DIR:opencpn>/Info.plist"
+  # Bestanden die met OpenCPN gedeeld kunnen worden (app/ios/open_in.mm, B-57).
+  COMMAND sh -c "for k in UTImportedTypeDeclarations UTExportedTypeDeclarations CFBundleDocumentTypes; do /usr/libexec/PlistBuddy -c \"Delete :$k\" \"$1\" 2>/dev/null || true; done" sh
+          "$<TARGET_BUNDLE_CONTENT_DIR:opencpn>/Info.plist"
+  COMMAND /usr/libexec/PlistBuddy -c "Merge '${OCPNIOS_ROOT}/app/ios/document_types.plist'"
           "$<TARGET_BUNDLE_CONTENT_DIR:opencpn>/Info.plist"
   # Ingebouwde GPS (app/ios/internal_gps.mm): uitleg bij de toestemming, en doorlopen op de
   # achtergrond zolang die verbinding aan staat.
-  COMMAND /usr/libexec/PlistBuddy -c "Delete :NSLocationWhenInUseUsageDescription"
-          "$<TARGET_BUNDLE_CONTENT_DIR:opencpn>/Info.plist" || true
+  COMMAND sh -c "/usr/libexec/PlistBuddy -c 'Delete :NSLocationWhenInUseUsageDescription' \"$1\" 2>/dev/null || true" sh
+          "$<TARGET_BUNDLE_CONTENT_DIR:opencpn>/Info.plist"
   COMMAND /usr/libexec/PlistBuddy -c
           "Add :NSLocationWhenInUseUsageDescription string 'OpenCPN gebruikt de GPS van dit toestel als positiebron wanneer de verbinding Ingebouwde GPS aan staat.'"
           "$<TARGET_BUNDLE_CONTENT_DIR:opencpn>/Info.plist"
-  COMMAND /usr/libexec/PlistBuddy -c "Delete :NSMotionUsageDescription"
-          "$<TARGET_BUNDLE_CONTENT_DIR:opencpn>/Info.plist" || true
+  COMMAND sh -c "/usr/libexec/PlistBuddy -c 'Delete :NSMotionUsageDescription' \"$1\" 2>/dev/null || true" sh
+          "$<TARGET_BUNDLE_CONTENT_DIR:opencpn>/Info.plist"
   COMMAND /usr/libexec/PlistBuddy -c
           "Add :NSMotionUsageDescription string 'OpenCPN leest de barometer van dit toestel voor de luchtdruk.'"
           "$<TARGET_BUNDLE_CONTENT_DIR:opencpn>/Info.plist"
-  COMMAND /usr/libexec/PlistBuddy -c "Delete :UIBackgroundModes"
-          "$<TARGET_BUNDLE_CONTENT_DIR:opencpn>/Info.plist" || true
+  COMMAND sh -c "/usr/libexec/PlistBuddy -c 'Delete :UIBackgroundModes' \"$1\" 2>/dev/null || true" sh
+          "$<TARGET_BUNDLE_CONTENT_DIR:opencpn>/Info.plist"
   COMMAND /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes array"
           "$<TARGET_BUNDLE_CONTENT_DIR:opencpn>/Info.plist"
   COMMAND /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes:0 string location"
@@ -442,8 +465,8 @@ add_custom_command(TARGET opencpn POST_BUILD
   # iPhone en iPad (1,2). XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY geldt alleen met de
   # Xcode-generator; met Ninja ontbrak UIDeviceFamily en draaide de app op de iPad in
   # de iPhone-compatibiliteitsstand (8 nov 2026).
-  COMMAND /usr/libexec/PlistBuddy -c "Delete :UIDeviceFamily"
-          "$<TARGET_BUNDLE_CONTENT_DIR:opencpn>/Info.plist" || true
+  COMMAND sh -c "/usr/libexec/PlistBuddy -c 'Delete :UIDeviceFamily' \"$1\" 2>/dev/null || true" sh
+          "$<TARGET_BUNDLE_CONTENT_DIR:opencpn>/Info.plist"
   COMMAND /usr/libexec/PlistBuddy -c "Add :UIDeviceFamily array"
           "$<TARGET_BUNDLE_CONTENT_DIR:opencpn>/Info.plist"
   COMMAND /usr/libexec/PlistBuddy -c "Add :UIDeviceFamily:0 integer 1"

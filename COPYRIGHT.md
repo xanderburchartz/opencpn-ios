@@ -35,10 +35,16 @@ each component at a fixed commit (`scripts/fetch-upstream.sh --lijst` prints the
 | IXWebSocket (bundled with mayara_pi) | see `fetch-upstream.sh` | BSD-3-Clause |
 | nlohmann/json (bundled with mayara_pi) | see `fetch-upstream.sh` | MIT |
 | mdns (bundled with mayara_pi) | see `fetch-upstream.sh` | public domain |
+| course_predictor_pi | see `fetch-upstream.sh` | GPL-2.0-or-later |
 | o-charts_pi (plugin source only) | 2.2.5.0 | GPL-2.0-or-later |
 
 The licence text of each component is in its own source tree after `fetch-upstream.sh` has
 run (for example `upstream/wxWidgets/docs/licence.txt` and `upstream/openssl/LICENSE.txt`).
+
+**Map data:** the background map and the coastline that Weather Routing keeps clear of are
+© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the
+[Open Database License](https://opendatacommons.org/licenses/odbl/) (ODbL). OpenCPN ships them as
+`basemap_low.shp`. The app names the source under About OpenCPN.
 
 **o-charts:** this app does **not** include `oexserverd`, the closed-source decryption
 service of o-charts. Only the GPL plugin source is built, with a stub in place of the

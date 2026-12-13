@@ -1,0 +1,62 @@
+iOS: the app also gets the GUID of the route this plugin follows and of the waypoint it
+steers to (OCI-126). It draws that route as an active one and shows the distance to the next
+waypoint and to the end of the route. What the plugin steers by and sends is not changed.
+
+--- a/src/autopilot_route_pi.cpp
++++ b/src/autopilot_route_pi.cpp
+@@ -139,6 +139,29 @@
+     return s_ios_instance && s_ios_instance->IosRouteInfo( *bearing, *xte, *rng );
+ }
+ 
++// The route followed, and the waypoint steered to when it is one (not in the modes that
++// steer to a point on the route ahead): the app draws that route as an active one and
++// works out the distances to the next waypoint and the end (OCI-126).
++extern "C" void ocpnios_RegisterPluginRouteIds( bool ( *ids )( char *, char *, int ) )
++    __attribute__((weak));
++
++bool autopilot_route_pi::IosRouteIds(wxString &route, wxString &waypoint)
++{
++    route = m_active_guid;
++    waypoint = m_current_wp.GUID;
++    return !route.IsEmpty();
++}
++
++static bool IosRouteIdsC( char *route, char *waypoint, int size )
++{
++    wxString r, w;
++    if( !s_ios_instance || !s_ios_instance->IosRouteIds( r, w ) )
++        return false;
++    snprintf( route, size, "%s", (const char *) r.utf8_str() );
++    snprintf( waypoint, size, "%s", (const char *) w.utf8_str() );
++    return true;
++}
++
+ static void IosDeactivateC()
+ {
+     if( s_ios_instance ) s_ios_instance->DeactivateRoute();
+@@ -151,6 +174,7 @@
+ #ifdef __OCPN__IOS__
+     s_ios_instance = this;
+     if( ocpnios_RegisterPluginRoute ) ocpnios_RegisterPluginRoute( IosRouteInfoC, IosDeactivateC );
++    if( ocpnios_RegisterPluginRouteIds ) ocpnios_RegisterPluginRouteIds( IosRouteIdsC );
+ 
+     // iOS: a toolbar button that opens the preferences (OCI-127). It activates nothing.
+     wxFileName icon;
+@@ -237,6 +261,7 @@
+ #ifdef __OCPN__IOS__
+     s_ios_instance = nullptr;
+     if( ocpnios_RegisterPluginRoute ) ocpnios_RegisterPluginRoute( nullptr, nullptr );
++    if( ocpnios_RegisterPluginRouteIds ) ocpnios_RegisterPluginRouteIds( nullptr );
+ #endif
+     PlugInHandleAutopilotRoute(false);
+     delete m_PreferencesDialog;
+--- a/src/autopilot_route_pi.h
++++ b/src/autopilot_route_pi.h
+@@ -178,6 +178,7 @@
+ #ifdef __OCPN__IOS__
+     // iOS: the app's route box shows the active route instead of this console (OCI-79).
+     bool IosRouteInfo(double &bearing, double &xte, double &rng);
++    bool IosRouteIds(wxString &route, wxString &waypoint);  // OCI-126
+ #endif
+ protected:
+     void Render(piDC &dc, PlugIn_ViewPort &vp);

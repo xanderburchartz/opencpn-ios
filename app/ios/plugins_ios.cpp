@@ -4,8 +4,11 @@
 // carries the declaration and the call, each inside #ifdef __OCPN__IOS__.
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <initializer_list>
+#include <set>
+#include <vector>
 
 #include <wx/wx.h>
+#include <wx/filename.h>
 #include <wx/scrolwin.h>
 #include <wx/sizer.h>
 #include <wx/textwrapper.h>
@@ -176,6 +179,9 @@ void ocpnios_ConfigTextScaleDefault(MyConfig* cfg) {
   }
 }
 
+extern int g_NeedDBUpdate;  // ocpn_app.cpp
+static void FixChartDirs(MyConfig* cfg);
+
 // Reset the language to the device language once. A bug in the iOS language
 // selection (options.cpp) stored en_US when the User Interface page was visited
 // while the app had no translations yet. After that the user's own choice
@@ -191,6 +197,7 @@ void ocpnios_ConfigLocaleResetOnce(MyConfig* cfg) {
     cfg->Write(_T ( "IOSLocaleResetApplied" ), 1L);
     cfg->Flush();
   }
+  FixChartDirs(cfg);
 }
 
 // The app bundle gets a new path on every (re)install, and on a Mac ("Designed for
@@ -269,12 +276,118 @@ wxString ocpnios_MapToContainer(const wxString& path) {
   return home + tail;
 }
 
+// The folder of a chart file; any other path as it is. Charts are added by the folder: a
+// chart file in the list of folders showed "No access" and no chart (OCI-167).
+wxString ocpnios_ChartFolderOf(const wxString& path) {
+  static const char* ext[] = {"kap", "geo", "mbtiles", "000", "oesenc", "oernc", "oeevc", "oesu"};
+  if (path.empty() || !wxFileExists(path)) return path;
+  const wxFileName fn(path);
+  for (const char* e : ext)
+    if (fn.GetExt().IsSameAs(e, false)) return fn.GetPath();
+  return path;
+}
+
+// The list of chart folders in the settings, before OpenCPN reads it: a chart file becomes
+// its folder, or goes when that folder is in the list already. The charts are read again.
+static void FixChartDirs(MyConfig* cfg) {
+  const wxString old_path = cfg->GetPath();
+  cfg->SetPath("/ChartDirectories");
+  std::vector<wxString> dirs;
+  std::set<wxString> seen;
+  bool changed = false;
+  wxString key, val;
+  long at = 0;
+  std::vector<wxString> keys;
+  for (bool more = cfg->GetFirstEntry(key, at); more; more = cfg->GetNextEntry(key, at))
+    keys.push_back(key);
+  for (const wxString& k : keys) {
+    if (!cfg->Read(k, &val) || val.empty()) continue;
+    const wxString path = ocpnios_MapToContainer(val.BeforeFirst('^'));
+    if (ocpnios_ChartFolderOf(path) == path) seen.insert(path);
+  }
+  for (const wxString& k : keys) {
+    if (!cfg->Read(k, &val) || val.empty()) continue;
+    const wxString path = ocpnios_MapToContainer(val.BeforeFirst('^'));
+    const wxString folder = ocpnios_ChartFolderOf(path);
+    if (folder == path) {
+      dirs.push_back(val);
+      continue;
+    }
+    changed = true;
+    wxLogMessage("ocpnios charts: %s in the list is a chart, its folder instead", path);
+    bool held = false;  // the folder, or one above it, is in the list
+    for (const wxString& s : seen) held |= folder == s || folder.StartsWith(s + "/");
+    if (held) continue;
+    seen.insert(folder);
+    dirs.push_back(folder + "^");
+  }
+  if (changed) {
+    for (const wxString& k : keys) cfg->DeleteEntry(k, false);
+    for (size_t i = 0; i < dirs.size(); i++)
+      cfg->Write(wxString::Format("ChartDir%d", static_cast<int>(i) + 1), dirs[i]);
+    cfg->Flush();
+    if (g_NeedDBUpdate == 0) g_NeedDBUpdate = 1;
+  }
+  cfg->SetPath(old_path);
+}
+
+static void MapChartGroups();
+
+// The app's own container before the last update, without "/private"; empty when the app is
+// still in the same one (OCI-137). Looked up at the first use: the chart database is read
+// before ocpnios_RememberContainer, the groups are in memory by then.
+static const wxString& OldHome() {
+  static wxString old;
+  static bool known = false;
+  if (known || !pConfig) return old;
+  known = true;
+  const QString uuid = ContainerOf(wxGetHomeDir() + "/Documents");
+  wxString saved;
+  pConfig->Read("/Settings/iOS/ContainerUUID", &saved);
+  const wxString now = wxString::FromUTF8(uuid.toUtf8().constData());
+  if (now.empty() || saved.empty() || saved.IsSameAs(now, false)) return old;
+  const wxString home = Plain(wxGetHomeDir());
+  const int at = home.Upper().Find(now);
+  if (at == wxNOT_FOUND) return old;
+  old = home.Left(at) + saved + home.Mid(at + now.length());
+  MapChartGroups();
+  return old;
+}
+
+bool ocpnios_MapChartPath(wxString& path) {
+  const wxString& old = OldHome();
+  if (old.empty()) return false;
+  const wxString p = Plain(path);
+  if (!p.StartsWith(old + "/")) return false;
+  path = wxGetHomeDir() + p.Mid(old.length());
+  return true;
+}
+
+// The chart groups keep the full path of a folder or chart: after an update of the app they
+// held no charts any more.
+static void MapChartGroups() {
+  if (!g_pGroupArray) return;
+  bool changed = false;
+  for (unsigned i = 0; i < g_pGroupArray->GetCount(); i++)
+    for (ChartGroupElement& e : g_pGroupArray->Item(i)->m_element_array) {
+      changed |= ocpnios_MapChartPath(e.m_element_name);
+      for (wxString& m : e.m_missing_name_array) changed |= ocpnios_MapChartPath(m);
+    }
+  if (!changed) return;
+  // OpenCPN writes the groups only when they are changed in Settings.
+  const wxString path = pConfig->GetPath();
+  pConfig->DestroyConfigGroups();
+  pConfig->CreateConfigGroups(g_pGroupArray);
+  pConfig->SetPath(path);
+}
+
 // After the paths were mapped: the current container is the one to recognise next time.
 void ocpnios_RememberContainer() {
   const QString uuid = ContainerOf(wxGetHomeDir() + "/Documents");
   if (!pConfig || uuid.isEmpty()) return;
   wxString saved;
   pConfig->Read("/Settings/iOS/ContainerUUID", &saved);
+  OldHome();  // before the saved one is replaced
   if (saved != wxString::FromUTF8(uuid.toUtf8().constData()))
     pConfig->Write("/Settings/iOS/ContainerUUID", wxString::FromUTF8(uuid.toUtf8().constData()));
 }

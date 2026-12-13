@@ -1,0 +1,93 @@
+From 576b575a36b3fd57e8838ec5ad513d0c806fe076 Mon Sep 17 00:00:00 2001
+From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 11:12:29 +0100
+Subject: [PATCH] Position fields: on iOS, keep the digits of an unedited
+ position
+
+The waypoint properties show a position with fewer digits than it has, so
+closing them moved the waypoint a little, also when only its name was
+changed. On iOS the stored latitude and longitude now stay as they are
+while their field is unedited. The app puts its own number boxes in place
+of the fields; it asks Center view for its canvas, and Center view does not
+read the clipboard by itself, for which iOS asks the user. Other platforms
+are not changed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/include/gui/go_to_position_dlg.h |  3 +++
+ gui/src/canvas_menu.cpp              |  2 ++
+ gui/src/mark_info.cpp                | 20 ++++++++++++++++++++
+ 3 files changed, 25 insertions(+)
+
+diff --git a/gui/include/gui/go_to_position_dlg.h b/gui/include/gui/go_to_position_dlg.h
+index 2f114da0b..fce835bbc 100644
+--- a/gui/include/gui/go_to_position_dlg.h
++++ b/gui/include/gui/go_to_position_dlg.h
+@@ -78,6 +78,9 @@ public:
+               long style = SYMBOL_GOTOPOS_STYLE);
+ 
+   void SetCanvas(AbstractChartCanvas* canvas) { m_hostCanvas = canvas; }
++#ifdef __OCPN__IOS__
++  AbstractChartCanvas* GetCanvas() const { return m_hostCanvas; }
++#endif
+   void SetColorScheme(ColorScheme cs);
+ 
+   void CreateControls();
+diff --git a/gui/src/canvas_menu.cpp b/gui/src/canvas_menu.cpp
+index aad0b0a7e..c98219151 100644
+--- a/gui/src/canvas_menu.cpp
++++ b/gui/src/canvas_menu.cpp
+@@ -1340,7 +1340,9 @@ void CanvasMenuHandler::PopupMenuHandler(wxCommandEvent &event) {
+                                         // Go To Position Dialog
+         pGoToPositionDialog = new GoToPositionDialog(parent);
+       pGoToPositionDialog->SetCanvas(parent);
++#ifndef __OCPN__IOS__  // iOS asks the user when an app reads the clipboard
+       pGoToPositionDialog->CheckPasteBufferForPosition();
++#endif
+       pGoToPositionDialog->Show();
+       break;
+ 
+diff --git a/gui/src/mark_info.cpp b/gui/src/mark_info.cpp
+index 749cb98b2..05306f7b1 100644
+--- a/gui/src/mark_info.cpp
++++ b/gui/src/mark_info.cpp
+@@ -1057,10 +1057,24 @@ void MarkInfoDlg::OnSelectScaMinExt(wxCommandEvent& event) {
+   }
+ }
+ 
++#ifdef __OCPN__IOS__
++/** The field's position; the stored one, with all its digits, if not edited. */
++static double FieldPosition(const wxTextCtrl* field, int NEflag,
++                            double stored) {
++  const wxString text = field->GetValue();
++  return text == ::toSDMM(NEflag, stored) ? stored : fromDMM(text);
++}
++#endif
++
+ void MarkInfoDlg::OnPositionCtlUpdated(wxCommandEvent& event) {
+   // Fetch the control values, convert to degrees
++#ifdef __OCPN__IOS__
++  double lat = FieldPosition(m_textLatitude, 1, m_pRoutePoint->m_lat);
++  double lon = FieldPosition(m_textLongitude, 2, m_pRoutePoint->m_lon);
++#else
+   double lat = fromDMM(m_textLatitude->GetValue());
+   double lon = fromDMM(m_textLongitude->GetValue());
++#endif
+   if (!m_pRoutePoint->m_bIsInLayer) {
+     m_pRoutePoint->SetPosition(lat, lon);
+     pSelect->ModifySelectablePoint(lat, lon, (void*)m_pRoutePoint,
+@@ -1688,8 +1702,14 @@ bool MarkInfoDlg::SaveChanges() {
+     m_pRoutePoint->m_MarkDescription = m_textDescription->GetValue();
+     m_pRoutePoint->SetVisible(m_checkBoxVisible->GetValue());
+     m_pRoutePoint->m_bShowName = m_checkBoxShowName->GetValue();
++#ifdef __OCPN__IOS__
++    m_pRoutePoint->SetPosition(
++        FieldPosition(m_textLatitude, 1, m_pRoutePoint->m_lat),
++        FieldPosition(m_textLongitude, 2, m_pRoutePoint->m_lon));
++#else
+     m_pRoutePoint->SetPosition(fromDMM(m_textLatitude->GetValue()),
+                                fromDMM(m_textLongitude->GetValue()));
++#endif
+     wxString* icon_name =
+         pWayPointMan->GetIconKey(m_bcomboBoxIcon->GetSelection());
+     if (icon_name && icon_name->Length())

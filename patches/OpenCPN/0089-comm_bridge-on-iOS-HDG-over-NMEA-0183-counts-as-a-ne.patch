@@ -1,0 +1,38 @@
+From 81d920a28873df93434490c70a48d815d2b5e80d Mon Sep 17 00:00:00 2001
+From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:04:25 +0100
+Subject: [PATCH] comm_bridge: on iOS, HDG over NMEA 0183 counts as a new true
+ heading
+
+HDT, THS and HDM tell the frame that there is a new heading, HDG did not.
+After a change from HDT to HDG the frame went on turning the last HDT at
+its last rate of turn. The same code runs on other platforms, which are
+not changed here.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ model/src/comm_bridge.cpp | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/model/src/comm_bridge.cpp b/model/src/comm_bridge.cpp
+index 16334ca5b..1ffae348d 100644
+--- a/model/src/comm_bridge.cpp
++++ b/model/src/comm_bridge.cpp
+@@ -870,7 +870,13 @@ bool CommBridge::HandleN0183_HDG(const N0183MsgPtr& n0183_msg) {
+     }
+   }
+ 
+-  if (bHDM) MakeHDTFromHDM();
++  if (bHDM) {
++    MakeHDTFromHDM();
++#ifdef __OCPN__IOS__
++    // As for HDM: else the frame keeps turning the last HDT at its old rate.
++    valid_flag += HDT_UPDATE;
++#endif
++  }
+ 
+   SendBasicNavdata(valid_flag, m_log_callbacks);
+   return true;
+-- 
+2.54.0 (Apple Git-157)
+

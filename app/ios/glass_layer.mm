@@ -184,6 +184,27 @@ bool ocpnios_HasGlass(QWidget* w) {
 
 namespace {
 
+// Whether a modal window other than `w`'s own (or one it opened) is open: Qt then gives
+// `w` no input, but the UIButton below lies outside Qt and would still click (Done of the
+// Polar window under its View popover closed the window and left the popover, B-15).
+// Every visible window, not QApplication::activeModalWidget(): that was null with the
+// popover open (measured).
+bool BlockedByModal(QWidget* w) {
+  QWidget* own = w ? w->window() : nullptr;
+  if (!own) return false;
+  for (QWidget* m : QApplication::topLevelWidgets()) {
+    if (m == own || !m->isVisible() || m->windowModality() == Qt::NonModal) continue;
+    bool inside = false;  // a window the modal one opened (its menu, a sheet on top)
+    for (QWidget* p = own->parentWidget(); p && !inside; p = p->parentWidget())
+      inside = p->window() == m;
+    if (inside) continue;
+    if (m->windowModality() == Qt::ApplicationModal) return true;
+    for (QWidget* p = m->parentWidget(); p; p = p->parentWidget())  // window modal: its parents
+      if (p->window() == own) return true;
+  }
+  return false;
+}
+
 UIColor* NightRedUI() { return [UIColor colorWithRed:0xd0 / 255.0 green:0x60 / 255.0 blue:0x60 / 255.0 alpha:1]; }
 
 UIImage* ToUIImage(const QImage& in) {
@@ -209,7 +230,7 @@ class NativeTwin : public QObject {
       m_ui = [[UIButton buttonWithType:UIButtonTypeSystem] retain];
       QPointer<QPushButton> guard(b);
       [m_ui addAction:[UIAction actionWithHandler:^(UIAction*) {
-              if (guard && guard->isEnabled()) guard->click();
+              if (guard && guard->isEnabled() && !BlockedByModal(guard)) guard->click();
             }]
           forControlEvents:UIControlEventPrimaryActionTriggered];
     }

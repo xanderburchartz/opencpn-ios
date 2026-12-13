@@ -791,6 +791,8 @@ void ocpnios_WeatherRoutingLook(wxWindow* root) {
   if (top) ClimatologyMain(top);
   if (!top || !IsWeatherRouting(top)) return;
   ocpnios_WeatherRoutingProgress();  // progress block and half panel while computing (#8)
+  // The window as an iOS sheet has its own buttons (wr_sheet_ios.cpp, OCI-91).
+  if (top->GetHandle() && top->GetHandle()->property("ocpnios_wrsheet").toBool()) return;
   const std::vector<wxString> labels = {
       Plain(wxGetTranslation("&Compute", kDomain)), Plain(wxGetTranslation("&Save as track", kDomain)),
       Plain(wxGetTranslation("Save as &route", kDomain)),

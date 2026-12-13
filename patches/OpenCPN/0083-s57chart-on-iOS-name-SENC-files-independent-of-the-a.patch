@@ -1,0 +1,76 @@
+From d2f906cdabaefa6cbaa2162d09ec4eddbf812472 Mon Sep 17 00:00:00 2001
+From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 12:38:49 +0100
+Subject: [PATCH 83/84] s57chart: on iOS, name SENC files independent of the
+ app's container
+
+buildSENCName() names a SENC file after the full path of the cell. On iOS
+the path of the app's own folders changes with every update of the app, so
+all SENC files of charts in there were made again and the old ones stayed.
+Use a path without the part that changes. Charts outside the app's own
+folders keep their names. buildSENCName() uses no members and is now static,
+so the iOS layer can tell which files are still in use.
+
+Other platforms: no change in behaviour.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/include/gui/s57chart.h      | 2 +-
+ gui/src/s57chart.cpp            | 6 ++++++
+ model/include/model/ios_hooks.h | 3 +++
+ 3 files changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/gui/include/gui/s57chart.h b/gui/include/gui/s57chart.h
+index 77fbaed95..d26858896 100644
+--- a/gui/include/gui/s57chart.h
++++ b/gui/include/gui/s57chart.h
+@@ -168,7 +168,7 @@ public:
+ 
+   int BuildRAZFromSENCFile(const wxString &SENCPath);
+   static void GetChartNameFromTXT(const wxString &FullPath, wxString &Name);
+-  wxString buildSENCName(const wxString &name);
++  static wxString buildSENCName(const wxString &name);
+ 
+   //    DEPCNT VALDCO array access
+   bool GetNearestSafeContour(double safe_cnt, double &next_safe_cnt);
+diff --git a/gui/src/s57chart.cpp b/gui/src/s57chart.cpp
+index 7357bdf17..b3e2292c7 100644
+--- a/gui/src/s57chart.cpp
++++ b/gui/src/s57chart.cpp
+@@ -58,6 +58,7 @@
+ #include "model/chartdata_input_stream.h"
+ #include "model/cutil.h"
+ #include "model/georef.h"
++#include "model/ios_hooks.h"
+ #include "model/logger.h"
+ #include "model/navutil_base.h"
+ #include "model/plugin_comm.h"
+@@ -2679,6 +2680,11 @@ wxString s57chart::buildSENCName(const wxString &name) {
+ 
+ #if 1
+   wxString source_dir = fn.GetPath(wxPATH_GET_SEPARATOR);
++#ifdef __OCPN__IOS__
++  // iOS: an update changes the path of the app's own folders, and all SENC
++  // files in there were made again.
++  source_dir = ocpnios_StablePath(source_dir);
++#endif
+   wxCharBuffer buf = source_dir.ToUTF8();
+   unsigned char sha1_out[20];
+   sha1((unsigned char *)buf.data(), strlen(buf.data()), sha1_out);
+diff --git a/model/include/model/ios_hooks.h b/model/include/model/ios_hooks.h
+index 4371681fe..33ddbecc6 100644
+--- a/model/include/model/ios_hooks.h
++++ b/model/include/model/ios_hooks.h
+@@ -110,6 +110,9 @@ void ocpnios_RmdFitButtons(wxWindow* dlg, int margin, wxScrolledWindow* winr,
+ wxColour ocpnios_ScaleBarColour(const wxColour& colour);
+ void ocpnios_ShowBusyHud();
+ void ocpnios_ShowStartupBusy();
++/** \a path without the part that changes when the app is updated. Only for use
++ * in the name of a cached file. */
++wxString ocpnios_StablePath(const wxString& path);
+ wxString ocpnios_TcFull(const wxString& shown);
+ wxString ocpnios_TcShow(const wxString& full);
+ void ocpnios_TidyDocuments();
+-- 
+2.54.0 (Apple Git-157)
+

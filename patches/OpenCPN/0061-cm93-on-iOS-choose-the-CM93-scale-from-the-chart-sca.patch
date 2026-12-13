@@ -1,0 +1,44 @@
+From c93b90a86bd86fcf474249225aab4988a65141e7 Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 22:01:40 +0100
+Subject: [PATCH] cm93: on iOS, choose the CM93 scale from the chart scale
+
+GetCMScaleFromVP() picks the CM93 scale from the metres covered by 3000
+screen pixels. Phone and tablet pixels are much smaller than desktop
+pixels, so at the same chart scale iOS chose a finer CM93 scale than the
+desktop: at 1:2.9 M the North Sea was full of light flares and platforms
+that the desktop only shows from about 1:1.2 M.
+
+On iOS, derive the metres from VPoint.chart_scale instead, taking 3000
+desktop pixels as 0.5 m (about 6000 pixels per metre, as OpenCPN 5.14.2
+uses on macOS). The overzoom check already uses chart_scale.
+
+Other platforms are not changed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/src/cm93.cpp | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/gui/src/cm93.cpp b/gui/src/cm93.cpp
+index 33cd38199..783491cdb 100644
+--- a/gui/src/cm93.cpp
++++ b/gui/src/cm93.cpp
+@@ -4657,6 +4657,14 @@ double scale_breaks[] = {
+ 
+ int cm93compchart::GetCMScaleFromVP(const ViewPort &vpt) {
+   double scale_mpp = 3000 / vpt.view_scale_ppm;
++#ifdef __OCPN__IOS__
++  // Phone and tablet pixels are much smaller than desktop pixels: 3000 of them
++  // cover less of the chart, and a finer CM93 scale was chosen than on the
++  // desktop at the same chart scale. Use the true chart scale instead, with
++  // 3000 desktop pixels taken as 0.5 m (about 6000 pixels per metre, as
++  // OpenCPN 5.14.2 on macOS uses).
++  if (vpt.chart_scale > 0) scale_mpp = vpt.chart_scale * 0.5;
++#endif
+ 
+   double scale_mpp_adj = scale_mpp;
+ 
+-- 
+2.54.0 (Apple Git-157)
+

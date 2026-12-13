@@ -18,6 +18,8 @@
 #error "startup_busy.mm gaat uit van handmatig geheugenbeheer (geen ARC)"
 #endif
 
+UIViewController* ocpnios_CreateOverlayViewController();  // color_scheme.mm (OCI-82)
+
 static UIWindow* s_busyWindow = nil;
 
 void ocpnios_ShowStartupBusy() {
@@ -32,7 +34,7 @@ void ocpnios_ShowStartupBusy() {
 
   UIWindow* w = [[UIWindow alloc] initWithWindowScene:scene];
   w.windowLevel = UIWindowLevelAlert + 1;
-  UIViewController* vc = [[[UIViewController alloc] init] autorelease];
+  UIViewController* vc = [ocpnios_CreateOverlayViewController() autorelease];
   UIView* root = vc.view;
   root.backgroundColor = [UIColor systemGroupedBackgroundColor];
 
@@ -47,6 +49,10 @@ void ocpnios_ShowStartupBusy() {
   label.text = [lang hasPrefix:@"nl"] ? @"OpenCPN wordt gestart…" : @"Starting OpenCPN…";
   label.textColor = [UIColor secondaryLabelColor];
   label.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+  // Bij de grootste tekst op een kleine iPhone paste de regel niet en viel hij links en
+  // rechts weg (B-50): binnen de marges blijven, zo nodig op twee regels.
+  label.numberOfLines = 0;
+  label.textAlignment = NSTextAlignmentCenter;
   label.translatesAutoresizingMaskIntoConstraints = NO;
   [root addSubview:label];
 
@@ -55,6 +61,8 @@ void ocpnios_ShowStartupBusy() {
     [spin.centerYAnchor constraintEqualToAnchor:root.centerYAnchor constant:-16],
     [label.centerXAnchor constraintEqualToAnchor:root.centerXAnchor],
     [label.topAnchor constraintEqualToAnchor:spin.bottomAnchor constant:16],
+    [label.leadingAnchor constraintGreaterThanOrEqualToAnchor:root.layoutMarginsGuide.leadingAnchor],
+    [label.trailingAnchor constraintLessThanOrEqualToAnchor:root.layoutMarginsGuide.trailingAnchor],
   ]];
 
   w.rootViewController = vc;
@@ -80,6 +88,10 @@ void ocpnios_HideStartupBusy() {
 static UIWindow* s_hudWindow = nil;
 static const double kHudDelay = 0.5;
 static const double kHudFade = 0.2;
+// Over a progress window: later. ENC Prepare shows and hides the spinner for each chart (about
+// 0.7 s), so it flickered under the window the whole time (OCI-139); now only a chart that
+// keeps the bar still for long brings it up.
+static const double kHudDelayProgress = 3;
 // Over a progress window the box is small, without text, under the window (see
 // ocpnios_ShowBusyHud); these change it.
 static UILabel* s_hudLabel = nil;
@@ -100,7 +112,7 @@ static UIWindow* MakeHudWindow() {
   w.windowLevel = UIWindowLevelAlert + 1;
   w.backgroundColor = [UIColor clearColor];
   w.userInteractionEnabled = NO;
-  UIViewController* vc = [[[UIViewController alloc] init] autorelease];
+  UIViewController* vc = [ocpnios_CreateOverlayViewController() autorelease];
   UIView* root = vc.view;
   root.backgroundColor = [UIColor clearColor];
 
@@ -175,7 +187,7 @@ void ocpnios_ShowBusyHud() {
   CABasicAnimation* fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
   fade.fromValue = @0.0;
   fade.toValue = @1.0;
-  fade.beginTime = CACurrentMediaTime() + kHudDelay;
+  fade.beginTime = CACurrentMediaTime() + (progress ? kHudDelayProgress : kHudDelay);
   fade.duration = kHudFade;
   fade.fillMode = kCAFillModeForwards;  // na het invagen zichtbaar blijven
   fade.removedOnCompletion = NO;

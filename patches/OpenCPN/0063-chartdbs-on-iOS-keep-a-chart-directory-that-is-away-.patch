@@ -1,0 +1,41 @@
+From dc0b5778b291813e6bc4b90b615f8e8ec7169feb Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 22:38:51 +0100
+Subject: [PATCH] chartdbs: on iOS, keep a chart directory that is away for now
+
+On iOS the chart database was rebuilt when one of its directories did
+not exist. That is meant for a reinstall, where the app's data container
+gets a new path. A folder elsewhere that was away at start (renamed,
+an unmounted drive, a cloud folder not yet there) then lost its charts
+until the user updated the charts again.
+
+The database is now only rebuilt for a missing directory inside another
+app data container. Other platforms are not affected.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/src/chartdbs.cpp | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/gui/src/chartdbs.cpp b/gui/src/chartdbs.cpp
+index 16d143ac7..79984567e 100644
+--- a/gui/src/chartdbs.cpp
++++ b/gui/src/chartdbs.cpp
+@@ -1486,8 +1486,12 @@ bool ChartDatabase::Read(const wxString &filePath) {
+ #ifdef __OCPN__IOS__
+     // iOS: the app's data container gets a new path on reinstall. A chart
+     // database with a directory that no longer exists refers to charts at the
+-    // old path; rebuild it from the (restored) config in that case.
+-    if (!wxDirExists(dir.BeforeFirst('^'))) {
++    // old path; rebuild it from the (restored) config in that case. Only for a
++    // directory in an app container other than this one: a folder elsewhere
++    // that is away for now (renamed, unmounted) keeps its charts.
++    const wxString dirPath = dir.BeforeFirst('^');
++    if (!wxDirExists(dirPath) && dirPath.Contains("/Data/Application/") &&
++        !dirPath.StartsWith(wxGetHomeDir())) {
+       wxLogMessage(
+           "Chartdb: chart directory no longer exists, rebuilding "
+           "database");
+-- 
+2.54.0 (Apple Git-157)
+

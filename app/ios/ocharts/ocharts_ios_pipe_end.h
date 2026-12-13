@@ -1,4 +1,4 @@
-// Heft de vervangingen van ocharts_ios_pipe.h op (einde van het Linux/macOS-deel).
+// Lifts the replacements of ocharts_ios_pipe.h (end of the Linux/macOS part).
 // SPDX-License-Identifier: GPL-2.0-or-later
 #undef open
 #undef mkfifo

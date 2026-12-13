@@ -1,11 +1,11 @@
-// o-charts_pi op iOS: geforceerd ingesloten in elk bronbestand van de plugin
-// (app/cmake/ios-ocharts.cmake), vóór alle andere headers.
+// o-charts_pi on iOS: force-included in every source file of the plugin
+// (app/cmake/ios-ocharts.cmake), before all other headers.
 //
-// Op iOS kan een app geen programma starten. De plugin roept oexserverd aan met
-// wxExecute; door deze naam vóór wx/utils.h te vervangen, declareert en gebruikt de plugin
-// OcIosWxExecute met precies dezelfde parameters. ocharts_ios_glue.cpp levert die functies
-// en stuurt aanroepen van OCIOS_SENCUTIL_SENTINEL door naar ocharts_ios_backend.h.
-// Andere aanroepen (bijv. "open -R" om een map te tonen) geven op iOS een nette fout.
+// On iOS an app cannot start a program. The plugin calls oexserverd with wxExecute; by
+// replacing that name before wx/utils.h, the plugin declares and uses OcIosWxExecute
+// with exactly the same parameters. ocharts_ios_glue.cpp provides those functions and
+// passes calls of OCIOS_SENCUTIL_SENTINEL on to ocharts_ios_backend.h.
+// Other calls (e.g. "open -R" to show a folder) give a clean error on iOS.
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #ifdef __cplusplus

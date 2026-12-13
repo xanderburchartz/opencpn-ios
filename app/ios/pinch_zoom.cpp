@@ -28,6 +28,7 @@
 #include <QLineF>
 #include <QMouseEvent>
 #include <QPointer>
+#include <QWindow>
 #include <QTimer>
 #include <QTouchEvent>
 #include <QWidget>
@@ -81,20 +82,71 @@ void PostMouse(QWidget* target, const QPointF& global, wxEventType type, bool no
   }
 }
 
-// The chart (ChartCanvas or a window inside it). A long press opens the chart's menu
-// only there: on a button, slider, list or text field it would end their touch.
-bool OnChart(QWidget* w) {
-  for (; w; w = w->parentWidget())
-    if (wxWindow* win = wxWindow::QtRetrieveWindowPointer(w))
-      for (wxWindow* x = win; x && !x->IsTopLevel(); x = x->GetParent())
-        if (std::string(typeid(*x).name()).find("ChartCanvas") != std::string::npos)
-          return true;
-  return false;
+// The right button down that opens a menu, from a posted Qt event and handled there.
+// Not through wx's queue: wxQt runs its pending events from a Qt timer, and a dialog
+// opened from the menu then could not open a second one (Qt's iOS event dispatcher
+// asserts on m_blockedRunLoopTimer when the inner loop ends, OCI-81).
+void PostRightDown(QWidget* target, const QPointF& global) {
+  const QPointer<QWidget> t(target);
+  QMetaObject::invokeMethod(
+      qApp, [t, global] { if (t) PostMouse(t, global, wxEVT_RIGHT_DOWN, true); },
+      Qt::QueuedConnection);
 }
 
+// The chart (ChartCanvas or a window inside it). A long press opens the chart's menu
+// only there: on a button, slider, list or text field it would end their touch.
+// A Dashboard or Tactics panel counts too: a floating one is not inside the chart, and
+// its long press opens its preferences (B-20, dashboard_prefs_ios.cpp).
+bool InWindowOf(QWidget* w, std::initializer_list<const char*> classes) {
+  for (; w; w = w->parentWidget())
+    if (wxWindow* win = wxWindow::QtRetrieveWindowPointer(w))
+      for (wxWindow* x = win; x && !x->IsTopLevel(); x = x->GetParent()) {
+        const std::string n = typeid(*x).name();
+        for (const char* c : classes)
+          if (n.find(c) != std::string::npos) return true;
+      }
+  return false;
+}
+wxWindow* TacticsAt(QWidget* w) {
+  for (; w; w = w->parentWidget())
+    if (wxWindow* win = wxWindow::QtRetrieveWindowPointer(w)) {
+      for (wxWindow* x = win; x && !x->IsTopLevel(); x = x->GetParent())
+        if (std::string(typeid(*x).name()).find("TacticsWindow") != std::string::npos) return x;
+      return nullptr;
+    }
+  return nullptr;
+}
+bool OnPanel(QWidget* w) { return InWindowOf(w, {"DashboardWindow", "TacticsWindow"}); }
+bool OnChart(QWidget* w) {
+  return InWindowOf(w, {"ChartCanvas", "DashboardWindow", "TacticsWindow"});
+}
 }  // namespace
 
 void ocpnios_HapticTap();  // ios_sound.mm
+
+// Where the last long press on a Tactics panel was, in global points. Tactics opens its
+// menu with PopupMenu() at the pointer, and after a touch the pointer was elsewhere (on
+// the toolbar, iPhone mini, 9 Dec 2026): the quick screen then did not find the panel.
+static QPoint s_tacticsPressAt;
+QPoint ocpnios_TacticsPressAt() { return s_tacticsPressAt; }
+
+// Where the finger (long press) or the pointer (secondary click) asked for the chart's menu,
+// in Qt's global points. The menu's own place is moved by Qt to fit on the screen: a menu
+// asked for low on an iPhone came up to 223 pt higher, and "Route from Here" started the
+// route there (OCI-101). Taken once by context_menu_ios.mm, and only within a second, so
+// that a later menu elsewhere (toolbar, plugin) does not get it.
+static QPoint s_menuPressAt;
+static QElapsedTimer s_menuPressTime;
+static void MenuPressAt(const QPointF& global) {
+  s_menuPressAt = global.toPoint();
+  s_menuPressTime.start();
+}
+bool ocpnios_TakeMenuPressAt(QPoint* at) {
+  const bool fresh = s_menuPressTime.isValid() && s_menuPressTime.elapsed() < 1000;
+  s_menuPressTime.invalidate();
+  if (fresh && at) *at = s_menuPressAt;
+  return fresh;
+}
 
 // Secondary click (right mouse button, two-finger click on a trackpad): the same right
 // down as a long press, at a point in global Qt coordinates (context_menu_ios.mm). Qt on
@@ -102,7 +154,8 @@ void ocpnios_HapticTap();  // ios_sound.mm
 void ocpnios_SecondaryClick(const QPointF& global) {
   QWidget* at = QApplication::widgetAt(global.toPoint());
   if (!at) return;
-  PostMouse(at, global, wxEVT_RIGHT_DOWN);
+  MenuPressAt(global);
+  PostRightDown(at, global);
 }
 
 namespace {
@@ -150,6 +203,14 @@ class PinchFilter : public QObject {
     switch (ev->type()) {
       case QEvent::TouchBegin:
       case QEvent::TouchUpdate:
+        // A floating Dashboard or Tactics panel takes no touch events itself: only its
+        // QWindow gets the touch, so its long press is followed from there.
+        if (!obj->isWidgetType() && obj->isWindowType()) {
+          auto* touch = static_cast<QTouchEvent*>(ev);
+          if (!touch->points().isEmpty())
+            if (QWidget* at = QApplication::widgetAt(touch->points()[0].globalPosition().toPoint()))
+              if (at->window()->windowHandle() == obj && OnPanel(at)) TapTouch(at, touch);
+        }
         if (obj->isWidgetType()) {
           auto* touch = static_cast<QTouchEvent*>(ev);
           TapTouch(static_cast<QWidget*>(obj), touch);
@@ -158,6 +219,7 @@ class PinchFilter : public QObject {
         break;
       case QEvent::TouchEnd:
       case QEvent::TouchCancel:
+        m_touchEnds++;
         // Het einde kan bij het QWindow aankomen in plaats van bij een widget; daarom
         // hier op elk object het knijpen afsluiten.
         if (m_active) EndPinch();
@@ -242,6 +304,7 @@ class PinchFilter : public QObject {
 
   void LongPressNow() {
     if (!m_tapDown || m_tapMoved || m_tapMulti || !m_tapTarget || m_active) return;
+    if (m_tapTarget->property("ocpnios_panel_grip").toBool()) return;  // panel_resize_ios.cpp
     m_lastTapValid = false;
     m_longPending = true;
     // The left button up ends the touch on the chart, so its rest is swallowed from here,
@@ -259,10 +322,23 @@ class PinchFilter : public QObject {
     const QPointer<QWidget> target(m_tapTarget);
     const QPointF at = m_tapStart;
     PostMouse(target, at, wxEVT_LEFT_UP, true);
-    if (target) PostMouse(target, at, wxEVT_RIGHT_DOWN);
+    if (wxWindow* tactics = TacticsAt(target)) {
+      s_tacticsPressAt = at.toPoint();
+      // Tactics' instruments turn a right button down into the panel's menu only on
+      // macOS (instrument.cpp, __WXOSX__); the Dashboard's do it everywhere.
+      auto* ctx = new wxContextMenuEvent(wxEVT_CONTEXT_MENU, tactics->GetId(),
+                                         wxPoint(at.x(), at.y()));
+      ctx->SetEventObject(tactics);
+      tactics->GetEventHandler()->QueueEvent(ctx);
+    } else if (target) {
+      MenuPressAt(at);
+      PostRightDown(target, at);
+    }
   }
 
  public:
+  int TouchEnds() const { return m_touchEnds; }
+
   // The iOS menu opens (context_menu_ios.mm). After a long press: the haptic tap; the
   // rest of the touch is swallowed already (LongPressNow), and UIKit now has it.
   void MenuOpened() {
@@ -368,6 +444,8 @@ class PinchFilter : public QObject {
     win->GetEventHandler()->ProcessEvent(evt);
   }
 
+  int m_touchEnds = 0;
+
   // Tikgebaren
   bool m_tapsEnabled = std::getenv("OCPNIOS_NO_TAPGESTURES") == nullptr;
   bool m_tapDown = false;
@@ -404,8 +482,19 @@ void InstallPinch() {
 
 }  // namespace
 
+// Counts the touches that ended or were cancelled. A cancelled touch gives no mouse release, so
+// a long press timed from the mouse press asks here whether the finger is still down (OCI-155).
+int ocpnios_TouchEnds() { return g_pinch ? g_pinch->TouchEnds() : 0; }
+
 void ocpnios_LongPressMenuOpened() {
   if (g_pinch) g_pinch->MenuOpened();
+}
+
+// Own tests only (test_screen_ios.cpp): what a long press on the chart at `global` sends.
+void ocpnios_TestLongPress(QWidget* target, const QPointF& global) {
+  PostMouse(target, global, wxEVT_LEFT_UP, true);
+  MenuPressAt(global);
+  PostRightDown(target, global);
 }
 
 Q_COREAPP_STARTUP_FUNCTION(InstallPinch)

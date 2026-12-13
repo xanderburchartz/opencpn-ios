@@ -1,0 +1,38 @@
+From b0457638f2fb51c652aeead79392d4ee1e960e99 Mon Sep 17 00:00:00 2001
+From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 11:24:01 +0100
+Subject: [PATCH 77/79] platform: on iOS, keep the display width override as a
+ double
+
+SetDisplaySizeMM() takes a double, but the override is stored as whole mm.
+After Options the display size then changed from, say, 72.9 to 72 mm and back.
+On iOS, store it as it was given. Other platforms are not changed (inside
+__OCPN__IOS__).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ model/include/model/base_platform.h | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/model/include/model/base_platform.h b/model/include/model/base_platform.h
+index b457bf07b..9b7821e62 100644
+--- a/model/include/model/base_platform.h
++++ b/model/include/model/base_platform.h
+@@ -185,7 +185,14 @@ protected:
+   wxLog* m_old_logger;
+   wxString large_log_message;
+ 
++#ifdef __OCPN__IOS__
++  // iOS: as double. SetDisplaySizeMM() takes a double, and the width cut to
++  // whole mm made each Done in Options change the display size and load all
++  // chart symbols again.
++  std::vector<double> m_displaySizeMMOverride;
++#else
+   std::vector<int> m_displaySizeMMOverride;
++#endif
+ 
+ #ifdef _MSC_VER
+   bool GetWindowsMonitorSize(int* width, int* height);
+-- 
+2.54.0 (Apple Git-157)
+

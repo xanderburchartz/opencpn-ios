@@ -1,0 +1,244 @@
+From fc2eaf55df301f61b0538361be935e5560f71c9b Mon Sep 17 00:00:00 2001
+From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 10:28:02 +0100
+Subject: [PATCH] dashboard_pi: on iOS, draw a dashboard at the scale of its
+ pane
+
+The app lets the user resize the floating pane on an iPad and gives the pane
+a scale. The instruments take their fonts and default width at that scale
+while they are measured and drawn, so text and dials grow together. Also
+fixed: the natural size of a pane kept the width of a wider frame. Other
+platforms are not changed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ plugins/dashboard_pi/src/dashboard_pi.cpp | 33 +++++++++++++-
+ plugins/dashboard_pi/src/instrument.cpp   | 52 +++++++++++++++++++++++
+ plugins/dashboard_pi/src/instrument.h     | 33 ++++++++++++++
+ 3 files changed, 116 insertions(+), 2 deletions(-)
+
+diff --git a/plugins/dashboard_pi/src/dashboard_pi.cpp b/plugins/dashboard_pi/src/dashboard_pi.cpp
+index ca7fae601..4ff13567b 100644
+--- a/plugins/dashboard_pi/src/dashboard_pi.cpp
++++ b/plugins/dashboard_pi/src/dashboard_pi.cpp
+@@ -42,6 +42,9 @@
+ #include "dashboard_pi.h"
+ #ifdef __OCPN__IOS__
+ #include <wx/aui/floatpane.h>
++
++#include <QVariant>
++#include <QWidget>
+ #endif
+ #include "icons.h"
+ #include "wx/jsonreader.h"
+@@ -5530,6 +5533,17 @@ DashboardWindow::DashboardWindow(wxWindow *pparent, wxWindowID id,
+       NULL, this);
+ #endif
+ 
++#ifdef __OCPN__IOS__
++  // For the app, which resizes the pane: the size this dashboard needs at its
++  // scale.
++  wxSize (*natural)(wxWindow *) = [](wxWindow *w) {
++    return static_cast<DashboardWindow *>(w)->IosNaturalMinSize();
++  };
++  GetHandle()->setProperty(
++      "ocpnios_panel_natural",
++      QVariant::fromValue(reinterpret_cast<quintptr>(natural)));
++#endif
++
+   Hide();
+ 
+   m_binResize = false;
+@@ -5801,6 +5815,9 @@ void DashboardWindow::OnSize(wxSizeEvent &event) {
+   event.Skip();
+   for (unsigned int i = 0; i < m_ArrayOfInstrument.size(); i++) {
+     DashboardInstrument *inst = m_ArrayOfInstrument.Item(i)->m_pInstrument;
++#ifdef __OCPN__IOS__
++    const IosPanelScale scale(this, inst->m_Properties);
++#endif
+     inst->SetMinSize(
+         inst->GetSize(itemBoxSizer->GetOrientation(), GetClientSize()));
+   }
+@@ -5982,21 +5999,27 @@ wxSize DashboardWindow::IosNaturalMinSize() {
+   // First the widest an instrument needs, then every instrument for that width,
+   // as OnSize does for the actual width; chained hints gave a taller pane than
+   // OnSize later laid out, and the rest of the frame stayed black.
++  const IosPanelScale scale(this);
+   wxSize hint(DefaultWidth, DefaultWidth);
+   for (unsigned int i = 0; i < m_ArrayOfInstrument.size(); i++) {
+     DashboardInstrument *inst = m_ArrayOfInstrument.Item(i)->m_pInstrument;
++    const IosPanelScale own(this, inst->m_Properties);
+     hint.x = wxMax(hint.x, inst->GetSize(itemBoxSizer->GetOrientation(), hint).x);
+   }
+   hint.y = hint.x;
+   for (unsigned int i = 0; i < m_ArrayOfInstrument.size(); i++) {
+     DashboardInstrument *inst = m_ArrayOfInstrument.Item(i)->m_pInstrument;
++    const IosPanelScale own(this, inst->m_Properties);
+     inst->SetMinSize(inst->GetSize(itemBoxSizer->GetOrientation(), hint));
+   }
++  // Before Fit(): in a wider frame OnSize gives the instruments the width of
++  // the frame again.
++  const wxSize need = itemBoxSizer->CalcMin();
+   SetMinSize(wxDefaultSize);
+   Fit();
+   Layout();
+-  SetMinSize(itemBoxSizer->GetMinSize());
+-  return GetMinSize();
++  SetMinSize(need);
++  return need;
+ }
+ #endif
+ 
+@@ -6410,10 +6433,16 @@ void DashboardWindow::SetInstrumentList(
+   //  that accurately calculates its minimum width. e.g.
+   //  DashboardInstrument_Position
+ 
++#ifdef __OCPN__IOS__
++  const IosPanelScale scale(this);
++#endif
+   wxSize Hint = wxSize(DefaultWidth, DefaultWidth);
+ 
+   for (unsigned int i = 0; i < m_ArrayOfInstrument.size(); i++) {
+     DashboardInstrument *inst = m_ArrayOfInstrument.Item(i)->m_pInstrument;
++#ifdef __OCPN__IOS__
++    const IosPanelScale own(this, inst->m_Properties);
++#endif
+     inst->SetMinSize(inst->GetSize(itemBoxSizer->GetOrientation(), Hint));
+     Hint = inst->GetMinSize();
+   }
+diff --git a/plugins/dashboard_pi/src/instrument.cpp b/plugins/dashboard_pi/src/instrument.cpp
+index 3ec931dc5..461abfa76 100644
+--- a/plugins/dashboard_pi/src/instrument.cpp
++++ b/plugins/dashboard_pi/src/instrument.cpp
+@@ -37,6 +37,11 @@
+ #include <initializer_list>
+ #endif
+ 
++#ifdef __OCPN__IOS__
++#include <QVariant>
++#include <QWidget>
++#endif
++
+ #include "instrument.h"
+ 
+ #ifdef __OCPN__ANDROID__
+@@ -276,6 +281,50 @@ static wxColour IosTitleColour(const wxColour& chosen) {
+ }
+ #endif
+ 
++#ifdef __OCPN__IOS__
++IosPanelScale::IosPanelScale(wxWindow *window, InstrumentProperties *properties)
++    : m_scale(1.0), m_before(g_iosPanelScale) {
++  if (QWidget *q = window ? window->GetHandle() : nullptr) {
++    const double s = q->property("ocpnios_panel_scale").toDouble();
++    if (s > 0) m_scale = s;
++  }
++  if (m_scale == 1.0) return;
++  // Not again for an object inside the life of another one.
++  if (g_iosPanelScale == 1.0)
++    for (wxFontData *font :
++         {g_pFontTitle, g_pFontData, g_pFontLabel, g_pFontSmall, g_pUSFontTitle,
++          g_pUSFontData, g_pUSFontLabel, g_pUSFontSmall})
++      Scale(font);
++  g_iosPanelScale = m_scale;
++  if (!properties) return;
++  for (wxFontData *font :
++       {&properties->m_TitleFont, &properties->m_DataFont,
++        &properties->m_LabelFont, &properties->m_SmallFont,
++        &properties->m_USTitleFont, &properties->m_USDataFont,
++        &properties->m_USLabelFont, &properties->m_USSmallFont})
++    Scale(font);
++}
++
++IosPanelScale::~IosPanelScale() {
++  for (auto it = m_saved.rbegin(); it != m_saved.rend(); ++it)
++    *it->first = it->second;
++  g_iosPanelScale = m_before;
++}
++
++void IosPanelScale::Scale(wxFontData *font) {
++  if (!font) return;
++  m_saved.emplace_back(font, *font);
++  wxFont f = font->GetChosenFont();
++  if (!f.IsOk()) return;
++  f.SetFractionalPointSize(f.GetFractionalPointSize() * m_scale);
++  font->SetChosenFont(f);
++  wxFont g = font->GetInitialFont();
++  if (!g.IsOk()) return;
++  g.SetFractionalPointSize(g.GetFractionalPointSize() * m_scale);
++  font->SetInitialFont(g);
++}
++#endif
++
+ //----------------------------------------------------------------
+ //
+ //    Generic DashboardInstrument Implementation
+@@ -459,6 +508,9 @@ void DashboardInstrument::SetDataFont(wxGCDC* dc) {
+ }
+ 
+ void DashboardInstrument::OnPaint(wxPaintEvent& WXUNUSED(event)) {
++#ifdef __OCPN__IOS__
++  const IosPanelScale scale(GetParent(), m_Properties);
++#endif
+   wxAutoBufferedPaintDC pdc(this);
+   if (!pdc.IsOk()) {
+     wxLogMessage(
+diff --git a/plugins/dashboard_pi/src/instrument.h b/plugins/dashboard_pi/src/instrument.h
+index 8ec48bafd..80a273f74 100644
+--- a/plugins/dashboard_pi/src/instrument.h
++++ b/plugins/dashboard_pi/src/instrument.h
+@@ -28,6 +28,9 @@
+ #ifndef _INSTRUMENT_H_
+ #define _INSTRUMENT_H_
+ 
++#include <utility>
++#include <vector>
++
+ #include "wx/wxprec.h"
+ 
+ #ifndef WX_PRECOMP
+@@ -49,7 +52,13 @@
+ const wxString DEGREE_SIGN = wxString::Format(
+     _T("%c"), 0x00B0);  // This is the degree sign in UTF8. It should be
+                         // correctly handled on both Win & Unix
++#ifdef __OCPN__IOS__
++/** The scale now applied to the fonts and to DefaultWidth (IosPanelScale). */
++inline double g_iosPanelScale = 1.0;
++#define DefaultWidth (static_cast<int>(150 * g_iosPanelScale + 0.5))
++#else
+ #define DefaultWidth 150
++#endif
+ 
+ extern wxFontData *g_pFontTitle;
+ extern wxFontData *g_pFontData;
+@@ -254,6 +263,30 @@ private:
+   bool m_popupWanted;
+ };
+ 
++#ifdef __OCPN__IOS__
++/**
++ * iOS: a dashboard has a scale, set by the app when the user resizes the pane.
++ * While an object of this class exists, the fonts and DefaultWidth have the
++ * scale of the dashboard `window`; also the fonts of `properties`. Used around
++ * the size calculation and the drawing of an instrument.
++ */
++class IosPanelScale {
++public:
++  explicit IosPanelScale(wxWindow *window,
++                         InstrumentProperties *properties = nullptr);
++  ~IosPanelScale();
++  IosPanelScale(const IosPanelScale &) = delete;
++  IosPanelScale &operator=(const IosPanelScale &) = delete;
++
++private:
++  void Scale(wxFontData *font);
++
++  double m_scale;
++  double m_before;
++  std::vector<std::pair<wxFontData *, wxFontData>> m_saved;
++};
++#endif
++
+ class DashboardInstrument_Single : public DashboardInstrument {
+ public:
+   DashboardInstrument_Single(wxWindow *pparent, wxWindowID id, wxString title,

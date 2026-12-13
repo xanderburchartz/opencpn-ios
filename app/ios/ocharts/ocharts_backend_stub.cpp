@@ -1,7 +1,7 @@
-// Stub voor de o-charts-ontsleuteling op iOS (zie ocharts_ios_backend.h).
-// Wordt gelinkt zolang o-charts geen eigen bibliotheek levert (CMake-optie
-// OCPNIOS_OCHARTS_BACKEND leeg). Doet niets, ontsleutelt niets en geeft bij elke vraag
-// OCIOS_ERR_NOT_AVAILABLE. De plugin meldt dat aan de gebruiker; niets crasht.
+// Stub for the o-charts decryption on iOS (see ocharts_ios_backend.h).
+// Linked as long as o-charts provides no library of its own (CMake option
+// OCPNIOS_OCHARTS_BACKEND empty). Does nothing, decrypts nothing and answers every call
+// with OCIOS_ERR_NOT_AVAILABLE. The plugin tells the user; nothing crashes.
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "ocharts_ios_backend.h"

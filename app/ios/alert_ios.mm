@@ -134,6 +134,24 @@ class DialogGone : public QObject {
 };
 }  // namespace
 
+namespace {
+// Presents the alert once nothing is on its way out: presented from an alert that is closing
+// it never shows, and its dialog stays open out of sight (OCI-157: a question right after the
+// answer to another one).
+void Present(UIAlertController* alert, QPointer<DialogGone> gone, int tries) {
+  if (!gone || gone->m_answered || !static_cast<QWidget*>(gone->parent())->isVisible()) return;
+  if (alert.presentingViewController && !alert.isBeingDismissed) return;  // shown
+  UIViewController* top = TopController();
+  const bool closing = top.isBeingDismissed || top.isBeingPresented;
+  if (top && !closing) [top presentViewController:alert animated:YES completion:nil];
+  if (tries <= 0) return;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (closing ? 100 : 700) * NSEC_PER_MSEC),
+                 dispatch_get_main_queue(), ^{
+                   Present(alert, gone, tries - 1);
+                 });
+}
+}  // namespace
+
 // window_fit.cpp: true when the dialog is now shown as an iOS alert.
 bool ocpnios_PresentNativeAlert(QWidget* dialog) {
   if (!dialog || dialog->property("ocpnios_nativealert").toBool()) return false;
@@ -252,8 +270,7 @@ bool ocpnios_PresentNativeAlert(QWidget* dialog) {
     for (Choice& c : choices)
       if (c.style == UIAlertActionStyleCancel && cancels-- > 1) c.style = UIAlertActionStyleDefault;
 
-  UIViewController* top = TopController();
-  if (!top) return false;
+  if (!TopController()) return false;
 
   UIAlertController* alert =
       [UIAlertController alertControllerWithTitle:(title.isEmpty() ? nil : NS(title))
@@ -305,6 +322,11 @@ bool ocpnios_PresentNativeAlert(QWidget* dialog) {
                            NSFontAttributeName : [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote]}];
       [alert setValue:m forKey:@"attributedMessage"];
     }
+    // The buttons do not always follow the view's tint (a single OK stayed white on
+    // iOS 26/27, OCI-73): each action gets the red itself; a destructive one stays as
+    // it is.
+    for (UIAlertAction* a in alert.actions)
+      if (a.style != UIAlertActionStyleDestructive) [a setValue:red forKey:@"titleTextColor"];
   }
 
   // The dialog out of sight, still open and modal.
@@ -312,6 +334,6 @@ bool ocpnios_PresentNativeAlert(QWidget* dialog) {
   dialog->setWindowOpacity(0.0);
   dialog->move(-20000, -20000);
 
-  [top presentViewController:alert animated:YES completion:nil];
+  Present(alert, gGuard, 20);
   return true;
 }

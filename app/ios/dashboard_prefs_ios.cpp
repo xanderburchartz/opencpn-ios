@@ -18,10 +18,13 @@
 
 #ifdef __OCPN__IOS__
 
+#include <map>
+
 #include <QAbstractItemModel>
 #include <QIcon>
 #include <QPixmap>
 #include <QImage>
+#include <QScreen>
 #include <QStyle>
 #include <QApplication>
 #include <QBoxLayout>
@@ -30,6 +33,7 @@
 #include <QFrame>
 #include <QHeaderView>
 #include <QLabel>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPointer>
@@ -37,9 +41,13 @@
 #include <QScroller>
 #include <QStyledItemDelegate>
 #include <QTabWidget>
+#include <QThread>
 #include <QTimer>
+#include <QItemSelectionModel>
 #include <QTreeView>
 
+#include <wx/aui/floatpane.h>
+#include <wx/aui/framemanager.h>
 #include <wx/bmpbuttn.h>
 #include <wx/button.h>
 #include <wx/checkbox.h>
@@ -71,6 +79,7 @@
 #include <vector>
 
 #include "color_scheme.h"  // ocpnios_UiLook, ocpnios_ButtonText, ocpnios_Destructive
+#include "field_sheet_ios.h"
 
 int ocpnios_TextPx(int px);  // ios_look.mm (Dynamic Type)
 QImage ocpnios_SymbolImage(const char* name, int pointSize);  // ios_look.mm
@@ -83,6 +92,18 @@ void ocpnios_UpdateSheetScroll(QWidget* w);  // window_fit.cpp
 void ocpnios_MarkFormValueQt(QWidget* q);    // fit_width.cpp
 
 wxString ocpnios_Tr(const char* en, const char* nl);  // ios_tr.cpp
+wxString ocpnios_TrC(const char* ctx, const char* en, const char* nl);  // ios_tr.cpp
+void ocpnios_SheetToHalfPanel(QWidget* w);  // window_fit.cpp
+void ocpnios_RoundWindow(QWidget* w, double radius);  // action_sheet.mm
+void ocpnios_SnapScreen(QWidget* except);    // action_sheet.mm
+void ocpnios_CoverScreen();                  // action_sheet.mm
+void ocpnios_UncoverScreen();                // action_sheet.mm
+void ocpnios_ManageWindow(QWidget* w);       // window_fit.cpp
+bool ocpnios_HoldsInstruments(wxWindow* w);  // window_fit.cpp
+void ocpnios_RelayoutOverlays();             // frame_ios.cpp
+void ocpnios_CancelPanelDrag();              // window_fit.cpp
+QPoint ocpnios_TacticsPressAt();             // pinch_zoom.cpp
+void ocpnios_FlushConfig();                  // frame_ios.cpp
 
 namespace {
 
@@ -107,6 +128,14 @@ void Send(wxButton* b) {
 // Select one row, as a tap on the desktop does: the plugin acts on the selected row.
 void Select(wxListCtrl* l, int row) {
   if (!l || row < 0 || row >= l->GetItemCount()) return;
+  // wxQt's SetItemState selects only in a list that is shown; behind the quick
+  // screen the plugin's list is hidden, its Up and Down found no selected row.
+  auto* v = qobject_cast<QTreeView*>(l->GetHandle());
+  if (v && v->model() && v->selectionModel() && !v->isVisible()) {
+    v->selectionModel()->select(v->model()->index(row, 0),
+                                QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    return;
+  }
   for (int i = 0; i < l->GetItemCount(); i++)
     if (i != row && (l->GetItemState(i, wxLIST_STATE_SELECTED) & wxLIST_STATE_SELECTED))
       l->SetItemState(i, 0, wxLIST_STATE_SELECTED);
@@ -156,9 +185,7 @@ class Rows;
 class RowDelegate : public QStyledItemDelegate {
  public:
   RowDelegate(QObject* parent, Rows* rows) : QStyledItemDelegate(parent), m_rows(rows) {}
-  QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const override {
-    return QSize(100, RowHeight());
-  }
+  QSize sizeHint(const QStyleOptionViewItem& o, const QModelIndex& i) const override;
   void paint(QPainter* p, const QStyleOptionViewItem& o, const QModelIndex& i) const override;
 
  private:
@@ -212,6 +239,7 @@ class Rows : public QObject {
     m_view->viewport()->update();
   }
   bool Edit() const { return m_edit; }
+  QTreeView* View() const { return m_view; }
   bool Chevron() const { return m_chevron && !m_edit; }
   bool Icons() const { return m_icons; }
   bool SeparatorLast() const { return m_sepLast; }
@@ -378,6 +406,61 @@ class Rows : public QObject {
   bool m_pressed = false, m_moved = false, m_swipeOpen = false;
 };
 
+// The row text, 17 pt as an iOS list row.
+QFont RowFont(const QFont& base) {
+  QFont f = base;
+  f.setPixelSize(ocpnios_TextPx(17));
+  f.setWeight(QFont::Normal);
+  return f;
+}
+
+// Room for the text in a row of the given width: what the minus circle, the icon and
+// the grip or chevron leave (as paint below).
+int RowTextRoom(const Rows* rows, int width) {
+  int left = 16;
+  if (rows->Edit()) left += 22 + 12;
+  if (rows->Icons()) left += 28 + 12;
+  int right = width - 1 - 16;
+  if (rows->Edit())
+    right = width - 1 - 16 - 18 - 12;
+  else if (rows->Chevron())
+    right = width - 1 - 16 - 12 - 8;
+  return std::max(10, right - left);
+}
+
+// A name too long for one line on more lines, as iOS does in a list (Xander 8 Dec 2026:
+// a long dashboard name readable in full). Broken at a space where possible; only what
+// does not fit on four lines (very large text) ends in "...".
+QStringList RowLines(const QString& text, const QFontMetrics& fm, int room) {
+  QStringList lines;
+  QString rest = text.trimmed();
+  while (fm.horizontalAdvance(rest) > room && lines.size() < 3) {
+    int cut = -1;
+    for (int k = rest.size(); k > 0; k--) {
+      if (rest[k - 1] != ' ' && k < rest.size() && rest[k] != ' ') continue;
+      if (fm.horizontalAdvance(rest.left(k).trimmed()) <= room) {
+        cut = k;
+        break;
+      }
+    }
+    if (cut <= 0) {  // one long word: break where it fills the line
+      cut = 1;
+      while (cut < rest.size() && fm.horizontalAdvance(rest.left(cut + 1)) <= room) cut++;
+    }
+    lines << rest.left(cut).trimmed();
+    rest = rest.mid(cut).trimmed();
+  }
+  lines << fm.elidedText(rest, Qt::ElideRight, room);
+  return lines;
+}
+
+QSize RowDelegate::sizeHint(const QStyleOptionViewItem& o, const QModelIndex& i) const {
+  const int w = m_rows->View()->viewport()->width();
+  const QFontMetrics fm(RowFont(o.font));
+  const int n = w > 0 ? RowLines(i.data().toString(), fm, RowTextRoom(m_rows, w)).size() : 1;
+  return QSize(100, RowHeight() + (n - 1) * fm.lineSpacing());
+}
+
 void RowDelegate::paint(QPainter* p, const QStyleOptionViewItem& o, const QModelIndex& i) const {
   p->save();
   p->setRenderHint(QPainter::Antialiasing, true);
@@ -430,9 +513,7 @@ void RowDelegate::paint(QPainter* p, const QStyleOptionViewItem& o, const QModel
     p->drawText(cr, Qt::AlignCenter, QString::fromUtf8("›"));
     right = cr.left() - 8;
   }
-  QFont f = o.font;
-  f.setPixelSize(ocpnios_TextPx(17));
-  f.setWeight(QFont::Normal);
+  const QFont f = RowFont(o.font);
   p->setFont(f);
   const QColor fg = ocpnios_UiNight() ? QColor(200, 200, 204)
                     : dark            ? QColor(Qt::white)
@@ -440,7 +521,7 @@ void RowDelegate::paint(QPainter* p, const QStyleOptionViewItem& o, const QModel
   p->setPen(fg);
   const QRect tr(x, r.top(), std::max(10, right - x), r.height());
   p->drawText(tr, Qt::AlignLeft | Qt::AlignVCenter,
-              QFontMetrics(f).elidedText(i.data().toString(), Qt::ElideRight, tr.width()));
+              RowLines(i.data().toString(), QFontMetrics(f), tr.width()).join('\n'));
   // Separator under the row, from the text to the edge (not under the last row).
   if (i.model() && (i.row() < i.model()->rowCount() - 1 || m_rows->SeparatorLast())) {
     p->setPen(QPen(dark ? QColor(0x38, 0x38, 0x3a) : QColor(0xc6, 0xc6, 0xc8), 0.5));
@@ -974,6 +1055,47 @@ void PressOk(wxDialog* d) {
   if (auto* ok = dynamic_cast<wxButton*>(d->FindWindow(wxID_OK))) Send(ok);
 }
 
+// The quick screen (B-20) adds an instrument through the plugin's own "Add instrument"
+// dialog, and reads the list of all instruments from it: that dialog then never shows.
+// g_autoAdd: the instrument to choose; g_probe: only read the list, then Cancel.
+int g_autoAdd = -1;
+std::vector<ocpnios_FieldItem>* g_probe = nullptr;
+bool AutoSub() { return g_autoAdd >= 0 || g_probe; }
+
+// Handles the "Add instrument" dialog without showing it. True when it did.
+bool AutoAdd(wxDialog* d) {
+  if (!AutoSub()) return false;
+  wxListCtrl* list = nullptr;
+  for (wxWindow* c : d->GetChildren())
+    if (auto* l = dynamic_cast<wxListCtrl*>(c); l && !list) list = l;
+  if (g_probe) {
+    if (list) {
+      // With each name its picture: a dial and a text instrument can share a name.
+      QTreeView* v = ViewOf(list);
+      for (int i = 0; i < list->GetItemCount(); i++) {
+        ocpnios_FieldItem f{(int)list->GetItemData(i), list->GetItemText(i)};
+        const QVariant pic =
+            v && v->model() ? v->model()->index(i, 0).data(Qt::DecorationRole) : QVariant();
+        if (pic.canConvert<QPixmap>()) f.icon = wxBitmap(qvariant_cast<QPixmap>(pic));
+        g_probe->push_back(f);
+      }
+    }
+    d->EndModal(wxID_CANCEL);
+    return true;
+  }
+  int row = -1;
+  if (list)
+    for (int i = 0; i < list->GetItemCount() && row < 0; i++)
+      if ((int)list->GetItemData(i) == g_autoAdd) row = i;
+  if (row < 0) {
+    d->EndModal(wxID_CANCEL);
+    return true;
+  }
+  Select(list, row);
+  PressOk(d);
+  return true;
+}
+
 // The dialogs opened from the preferences: "Add instrument" (a list; a tap adds the
 // instrument, as an iOS picker, instead of a blue selection bar and Done) and an
 // instrument's "Edit" (fonts and colours: one card of rows instead of a bare grid).
@@ -981,6 +1103,7 @@ void SubDialog(wxDialog* d) {
   QWidget* top = d->GetHandle();
   if (!top || top->property("ocpnios_dashsub").toBool()) return;
   top->setProperty("ocpnios_dashsub", true);
+  if (AutoAdd(d)) return;
   std::vector<wxListCtrl*> lists;
   for (wxWindow* c : d->GetChildren())
     if (auto* l = dynamic_cast<wxListCtrl*>(c)) lists.push_back(l);
@@ -1002,16 +1125,29 @@ void SubDialog(wxDialog* d) {
 
 // ---- The dialog -------------------------------------------------------------------------
 
+// From tactics_pi (ios-plugins.cmake): overlay 0-3 on or off, or -1 to read it.
+int (*g_tacticsOverlay)(int which, int on) = nullptr;
+
 class Prefs : public QObject {
  public:
-  enum Screen { kRoot, kDetail, kPage };
+  enum Screen { kRoot, kDetail, kPage, kQuick };
 
   Prefs(QWidget* top) : QObject(top), m_top(top) { setObjectName("ocpnios_dashprefs"); }
+  // Own tests only: in the quick screen, Layout to `style` (0 Column, 1 Row) and Done, as
+  // the taps do (OCI-117). False when the quick screen is not open.
+  bool TestLayout(int style) {
+    if (!Alive() || m_quickRow < 0 || screen != kQuick) return false;
+    ApplyQuick(CurrentInstruments(), style);
+    PressOk(dlg.get());
+    return true;
+  }
   // The plugin rebuilds the instrument panes when the dialog closes; a new instrument
   // stayed black until its next data (Position without a fix: until a restart). Every
   // visible window is painted once more after that.
   ~Prefs() override {
     if (!m_top) return;  // the probe in ocpnios_DashboardPrefsEarly
+    // Tactics saves its settings with OK but does not write them (Dashboard does).
+    ocpnios_FlushConfig();
     QTimer::singleShot(300, qApp, [] {
       for (QWidget* t : QApplication::topLevelWidgets()) {
         if (!t->isVisible()) continue;
@@ -1021,6 +1157,90 @@ class Prefs : public QObject {
       }
     });
   }
+
+  // The quick screen is a half panel over the chart. When it closes, the plugin rebuilds
+  // the instrument panels, and the chart showed half black for over a second (B-20; the
+  // full-screen settings hide that work). The screen as it is, without the panel, covers it
+  // until the work is done. Then the rebuilt panels are sorted, placed and rounded as
+  // when they are shown (they had no new show: square corners, over the toolbar), every
+  // window drawn, and the picture fades out.
+  bool eventFilter(QObject* obj, QEvent* ev) override {
+    if (obj == m_top && ev->type() == QEvent::Hide && m_quickOpen) {
+      m_quickOpen = false;
+      // Where each floating instrument panel stands now, by the pane it holds. The
+      // rebuilt panel was first taller than the screen allowed below that place and was
+      // moved up to the top; the pane kept that place, and the panel opened there, over
+      // the status chips, from then on (iPhone mini, 9 Dec 2026). By the instrument window:
+      // the plugin keeps it and gives it a new floating frame. The keys are only compared.
+      std::map<wxWindow*, QPoint> places;
+      for (QWidget* t : QApplication::topLevelWidgets())
+        if (t->isVisible())
+          if (auto* ff = dynamic_cast<wxAuiFloatingFrame*>(wxWindow::QtRetrieveWindowPointer(t)))
+            for (wxWindow* c : ff->GetChildren())
+              if (!c->IsTopLevel()) places[c] = t->pos();
+      ocpnios_SnapScreen(m_top);
+      ocpnios_CoverScreen();
+      // Back to that place, also when the panel was closed in the meantime, and in the
+      // pane too: AUI puts a floating frame back at the pane's place when it shows it.
+      // Again after the panels are fitted and before the picture fades: the rebuilt panel
+      // was sometimes not yet at its full height at the first time, and fitting moved it
+      // up to the top again.
+      auto restore = [places] {
+        for (QWidget* t : QApplication::topLevelWidgets())
+          if (auto* ff = dynamic_cast<wxAuiFloatingFrame*>(wxWindow::QtRetrieveWindowPointer(t)))
+            for (wxWindow* c : ff->GetChildren()) {
+              const auto it = places.find(c);
+              if (it == places.end() || c->IsTopLevel()) continue;
+              // Not where the panel no longer fits: a row is wider than the column was
+              // and stood half off the screen there (OCI-76); it keeps the place fitting
+              // gave it.
+              QPoint at = it->second;
+              if (t->screen() && !t->screen()->geometry().contains(QRect(at, t->size())))
+                at = t->pos();
+              if (t->pos() != at) t->move(at);
+              if (wxAuiManager* mgr = ff->GetOwnerManager()) {
+                wxAuiPaneInfo& pane = mgr->GetPane(c);
+                if (pane.IsOk()) pane.FloatingPosition(at.x(), at.y());
+              }
+            }
+      };
+      QTimer::singleShot(1800, qApp, [restore] {
+        restore();
+        for (QWidget* t : QApplication::topLevelWidgets()) {
+          if (!t->isVisible()) continue;
+          // An instrument added: Tactics sizes its instruments only in its size handler,
+          // and the panel kept its size, so the instruments shared the old height (60 pt
+          // for three, OCI-75). A size event for the width it has, then the panel's
+          // height for what they need now.
+          auto* ff = dynamic_cast<wxAuiFloatingFrame*>(wxWindow::QtRetrieveWindowPointer(t));
+          if (ff && ocpnios_HoldsInstruments(ff))
+            for (wxWindow* c : ff->GetChildren()) {
+              if (c->IsTopLevel() || !c->GetSizer()) continue;
+              c->SendSizeEvent();
+              const wxSize need = c->GetSizer()->GetMinSize();
+              if (need.y <= 0 || need.y == c->GetSize().y) continue;
+              c->SetMinSize(wxSize(c->GetSize().x, need.y));
+              if (wxAuiManager* mgr = ff->GetOwnerManager()) {
+                wxAuiPaneInfo& pane = mgr->GetPane(c);
+                const wxSize sz = c->GetMinSize();
+                if (pane.IsOk()) pane.MinSize(sz).BestSize(sz).FloatingSize(sz);
+              }
+              t->resize(t->width(), t->height() - c->GetSize().y + need.y);
+            }
+          ocpnios_ManageWindow(t);  // the plugin built it again without a new show
+          t->repaint();
+        }
+        ocpnios_RelayoutOverlays();
+        restore();
+        QTimer::singleShot(200, qApp, [restore] {
+          restore();
+          ocpnios_UncoverScreen();
+        });
+      });
+    }
+    return false;
+  }
+  bool m_quickOpen = false;
 
   wxWeakRef<wxDialog> dlg;
   wxWeakRef<wxNotebook> nb;
@@ -1131,7 +1351,222 @@ class Prefs : public QObject {
     }
     NamePanels();
     BuildHeader();
-    Go(kRoot, 0);
+    // B-20: the quick screen of the dashboard this dialog was opened from (a long press
+    // on its panel: the plugin disables "-" for that one), or of the only dashboard
+    // (Settings > Plugins > Preferences). With more than one from there, the list of
+    // dashboards to choose from, as before. A panel with a grabber, as the other plugin
+    // windows: higher and lower with its grabber (Xander 8 Dec 2026).
+    m_quickRow = panels->GetItemCount() == 1 ? 0 : -1;
+    for (int i = 0; i < panels->GetItemCount(); i++) {
+      Select(panels, i);
+      if (delPanel && !delPanel->IsEnabled()) {
+        m_quickRow = i;
+        break;
+      }
+    }
+    if (m_top) m_top->setProperty("ocpnios_title_wrap", true);
+    if (m_quickRow >= 0) {
+      Go(kQuick, 0);
+      ocpnios_SheetToHalfPanel(m_top);
+      if (m_top && !m_quickOpen) {
+        m_quickOpen = true;
+        ocpnios_CancelPanelDrag();  // the long press that opened it is no drag
+        m_top->installEventFilter(this);
+      }
+    } else {
+      Go(kRoot, 0);
+    }
+    // Hidden since ocpnios_DashboardPrefsEarly; after this round's layout.
+    QPointer<QWidget> top(m_top);
+    QTimer::singleShot(0, qApp, [top] {
+      if (top) top->setWindowOpacity(1.0);
+    });
+  }
+
+  // ---- The quick screen (B-20) -------------------------------------------------------
+  // Layout (Column | Row), the instruments shown and not shown, "All Settings…" (the
+  // dialog's own screens) and "Hide Panel". Every change goes through the dialog's own
+  // controls and buttons; the plugin applies them with Done, as its other settings.
+  wxChoice* Orientation() const {
+    if (!detail) return nullptr;
+    for (wxWindow* c : detail->GetChildren())
+      if (auto* ch = dynamic_cast<wxChoice*>(c)) return ch;
+    return nullptr;
+  }
+  wxCheckBox* Visible() const {
+    if (!detail) return nullptr;
+    for (wxWindow* c : detail->GetChildren())
+      if (auto* cb = dynamic_cast<wxCheckBox*>(c)) return cb;
+    return nullptr;
+  }
+  std::vector<int> CurrentInstruments() const {
+    std::vector<int> v;
+    if (inst)
+      for (int i = 0; i < inst->GetItemCount(); i++) v.push_back((int)inst->GetItemData(i));
+    return v;
+  }
+  int InstrumentRow(int id) const {
+    if (inst)
+      for (int i = 0; i < inst->GetItemCount(); i++)
+        if ((int)inst->GetItemData(i) == id) return i;
+    return -1;
+  }
+  // Every instrument the plugin offers, read once from its "Add instrument" dialog.
+  void ReadAllInstruments() {
+    if (!m_all.empty() || !bAdd || !Alive()) return;
+    std::vector<ocpnios_FieldItem> all;
+    g_probe = &all;
+    Send(bAdd.get());
+    g_probe = nullptr;
+    // "Not shown" in alphabetical order, as the list in "Add instrument".
+    std::stable_sort(all.begin(), all.end(), [](const ocpnios_FieldItem& a, const ocpnios_FieldItem& b) {
+      return QString::localeAwareCompare(Q(a.label), Q(b.label)) < 0;
+    });
+    m_all = all;
+  }
+
+  // What a switch that is on waits for before Tactics can draw it (OCI-153): nothing showed, and
+  // nothing said why. The bits are those of OcpniosTacticsMissing (ios-plugins.cmake).
+  static wxString WaitsFor(int which) {
+    if (!g_tacticsOverlay || !g_tacticsOverlay(which, -1)) return wxString();
+    const int missing = g_tacticsOverlay(which, -2);
+    const wxString names[] = {ocpnios_TrC("waits for", "position", "positie"), ocpnios_TrC("waits for", "COG", "COG"),
+                              ocpnios_TrC("waits for", "heading", "kompas"), ocpnios_TrC("waits for", "STW", "STW"),
+                              ocpnios_TrC("waits for", "wind", "wind"), ocpnios_TrC("waits for", "heel", "helling"),
+                              ocpnios_TrC("waits for", "active route or RMB", "actieve route of RMB"), ocpnios_TrC("waits for", "polar", "polair")};
+    wxString all;
+    for (int b = 0; b < 8; b++)
+      if (missing & (1 << b)) all += (all.empty() ? wxString() : wxString(", ")) + names[b];
+    return all.empty() ? all : ocpnios_Tr("Waiting for", "Wacht op") + " " + all;
+  }
+
+  void BuildQuick() {
+    if (!Alive() || m_quickRow < 0) return;
+    if (Selected(panels) != m_quickRow) Select(panels, m_quickRow);
+    // The list of all instruments comes from a modal dialog. Opened while Qt delivers
+    // posted events (Build runs from one) a nested modal loop asserts in Qt's iOS event
+    // dispatcher, so it is read from a timer and the screen is built again.
+    if (m_all.empty() && !m_probeQueued) {
+      m_probeQueued = true;
+      QPointer<Prefs> self(this);
+      QTimer::singleShot(20, this, [self] {
+        if (!self || !self->Alive()) return;
+        self->ReadAllInstruments();
+        if (self->screen == kQuick) self->Go(kQuick, 0);
+      });
+    }
+    ocpnios_FieldSheet spec;
+    spec.title = caption ? caption->GetValue() : wxString();
+    std::vector<int> cur = CurrentInstruments();
+    for (int id : cur)
+      if (std::find(spec.shown.begin(), spec.shown.end(), id) == spec.shown.end())
+        spec.shown.push_back(id);
+    spec.all = m_all;
+    // An instrument on the panel the list does not offer (any more): with its own name.
+    for (int id : spec.shown)
+      if (std::none_of(spec.all.begin(), spec.all.end(), [id](const ocpnios_FieldItem& f) { return f.id == id; }))
+        spec.all.push_back({id, inst->GetItemText(InstrumentRow(id))});
+    if (wxChoice* ch = Orientation(); ch && ch->GetCount() == 2) {
+      spec.styleHeader = ocpnios_TrC("dashquick", "Layout", "Indeling");
+      spec.styles = {ocpnios_TrC("dashquick", "Column", "Kolom"),
+                     ocpnios_TrC("dashquick", "Row", "Rij")};
+      spec.style = std::max(0, ch->GetSelection());
+    }
+    if (g_tacticsOverlay && ClassIs(dlg.get(), "TacticsPreferencesDialog")) {
+      // What Tactics draws on the chart (OCI-80): the switches of the plugin's own panel
+      // menu, which the quick screen replaced. They act at once, above the half sheet.
+      spec.switchHeader = ocpnios_TrC("dashquick", "On Chart", "Op de kaart");
+      const wxString names[] = {ocpnios_TrC("dashquick", "Laylines", "Laylines"),
+                                ocpnios_TrC("dashquick", "Current", "Stroming"),
+                                ocpnios_TrC("dashquick", "Wind Barb", "Windvaan"),
+                                ocpnios_TrC("dashquick", "Polar", "Polar")};
+      // Cancel puts them back as they were.
+      if (m_overlaysBefore.empty()) {
+        for (int i = 0; i < 4; i++) m_overlaysBefore.push_back(g_tacticsOverlay(i, -1));
+        dlg->Bind(wxEVT_BUTTON,
+                  [before = m_overlaysBefore](wxCommandEvent& e) {
+                    e.Skip();
+                    if (e.GetId() != wxID_CANCEL || !g_tacticsOverlay) return;
+                    for (int i = 0; i < 4; i++)
+                      if (g_tacticsOverlay(i, -1) != before[i]) g_tacticsOverlay(i, before[i]);
+                  });
+      }
+      for (int i = 0; i < 4; i++)
+        spec.switches.push_back({names[i], g_tacticsOverlay(i, -1) != 0, [i](bool on) {
+                                   if (g_tacticsOverlay) g_tacticsOverlay(i, on ? 1 : 0);
+                                 },
+                                 [i] { return WaitsFor(i); }});
+    }
+    QPointer<Prefs> self(this);
+    spec.actions.push_back({ocpnios_TrC("dashquick", "All Settings…", "Alle instellingen…"),
+                            false, true, [self] {
+                              if (self) self->Go(kRoot, 0);
+                            }});
+    spec.actions.push_back({ocpnios_TrC("dashquick", "Hide Panel", "Verberg paneel"), true, false,
+                            [self] {
+                              if (self) self->HidePanel();
+                            }});
+    spec.changed = [self](const std::vector<int>& shown, int style) {
+      if (self) self->ApplyQuick(shown, style);
+    };
+    spec.resized = [self](int) {
+      if (self) self->Relayout();
+    };
+    if (m_quick) m_quick->Destroy();
+    wxSizer* sz = nb->GetContainingSizer();
+    if (!sz) return;
+    m_quick = ocpnios_MakeFieldPanel(nb->GetParent(), spec);
+    size_t at = 0;
+    for (wxSizerItem* it : sz->GetChildren()) {
+      if (it->GetWindow() == nb.get()) break;
+      at++;
+    }
+    sz->Insert(at, m_quick.get(), 0, wxEXPAND);
+  }
+
+  void ApplyQuick(const std::vector<int>& shown, int style) {
+    if (!Alive()) return;
+    if (Selected(panels) != m_quickRow) Select(panels, m_quickRow);
+    if (wxChoice* ch = Orientation(); ch && ch->GetSelection() != style) {
+      ch->SetSelection(style);
+      wxCommandEvent ev(wxEVT_CHOICE, ch->GetId());
+      ev.SetEventObject(ch);
+      ev.SetInt(style);
+      ch->GetEventHandler()->ProcessEvent(ev);
+    }
+    // Removed, added at the end, then the order: the dialog's Delete, Add, Up and Down.
+    for (int id : CurrentInstruments())
+      if (std::find(shown.begin(), shown.end(), id) == shown.end() && bDel) {
+        const int row = InstrumentRow(id);
+        if (row < 0) continue;
+        Select(inst, row);
+        Send(bDel.get());
+      }
+    const std::vector<int> cur = CurrentInstruments();
+    for (int id : shown)
+      if (std::find(cur.begin(), cur.end(), id) == cur.end() && bAdd) {
+        g_autoAdd = id;
+        Send(bAdd.get());
+        g_autoAdd = -1;
+      }
+    for (int i = 0; i < (int)shown.size(); i++) {
+      const int from = InstrumentRow(shown[i]);
+      if (from >= 0 && from != i) MoveInstrument(from, i);
+    }
+  }
+
+  // "Hide Panel": its "Show" off, and the dialog closes with Done, as the plugin saves.
+  void HidePanel() {
+    if (!Alive()) return;
+    if (Selected(panels) != m_quickRow) Select(panels, m_quickRow);
+    if (wxCheckBox* cb = Visible()) {
+      cb->SetValue(false);
+      wxCommandEvent ev(wxEVT_CHECKBOX, cb->GetId());
+      ev.SetEventObject(cb);
+      ev.SetInt(0);
+      cb->GetEventHandler()->ProcessEvent(ev);
+    }
+    PressOk(dlg.get());
   }
 
   // The dashboards' list has only an icon: each row gets its name, read from the
@@ -1165,7 +1600,9 @@ class Prefs : public QObject {
       m_rootButtons.push_back(b);
     m_back = ocpnios_MakeHeaderButton(header, QString::fromUtf8("‹ ") + Q(_("Back")), false);
     row->insertWidget(0, m_back, 0);
-    QObject::connect(m_back, &QPushButton::clicked, this, [this] { Go(kRoot, 0); });
+    QObject::connect(m_back, &QPushButton::clicked, this, [this] {
+      Go(screen == kRoot && m_quickRow >= 0 ? kQuick : kRoot, 0);
+    });
     m_edit = ocpnios_MakeHeaderButton(header, EditText(), false);
     row->addWidget(m_edit, 0);
     QObject::connect(m_edit, &QPushButton::clicked, this, [this] { ToggleEdit(); });
@@ -1184,6 +1621,19 @@ class Prefs : public QObject {
     }
     screen = s;
     page = p;
+    const bool quick = s == kQuick;
+    if (quick) BuildQuick();
+    if (m_quick) m_quick->Show(quick);
+    nb->Show(!quick);
+    if (quick) {
+      for (auto& b : m_rootButtons)
+        if (b) b->setVisible(true);
+      if (m_back) m_back->hide();
+      if (m_edit) m_edit->hide();
+      if (m_top && caption) m_top->setWindowTitle(Q(caption->GetValue()));
+      Relayout();
+      return;
+    }
     if (nb->GetSelection() != (s == kPage ? p : 0)) nb->SetSelection(s == kPage ? p : 0);
     const bool root = s == kRoot, det = s == kDetail;
     if (panels) panels->Show(root);
@@ -1196,9 +1646,12 @@ class Prefs : public QObject {
       detail->Show(det);
       if (det) detail->Enable(true);
     }
+    // From the quick screen, its "All Settings…" screen leads back to it.
+    const bool back = !root || m_quickRow >= 0;
+    // With a back button, Cancel left no room for the title (iOS shows one of them).
     for (auto& b : m_rootButtons)
-      if (b) b->setVisible(root);
-    if (m_back) m_back->setVisible(!root);
+      if (b) b->setVisible(root && !(back && b->objectName() == "ocpnios_sheet_cancel"));
+    if (m_back) m_back->setVisible(back);
     if (m_edit) {
       m_edit->setVisible(det && inst && inst->GetItemCount() > 0);
       SetEditLabel(false);
@@ -1226,6 +1679,22 @@ class Prefs : public QObject {
   // Lists as high as their rows, then the sheet again.
   void Relayout() {
     if (!Alive()) return;
+    if (screen == kQuick) {
+      if (wxWindow* scroll = nb->GetParent()) {
+        if (m_quick) {
+          const int w = scroll->GetClientSize().x - 4;
+          if (w > 100) m_quick->SetMinSize(wxSize(w, m_quick->GetMinSize().y));
+        }
+        scroll->Layout();
+        if (auto* sw = dynamic_cast<wxScrolledWindow*>(scroll)) sw->FitInside();
+      }
+      dlg->Layout();
+      QPointer<QWidget> top(m_top);
+      QTimer::singleShot(0, qApp, [top] {
+        if (top) ocpnios_UpdateSheetScroll(top);
+      });
+      return;
+    }
     if (wxWindow* scroll = nb->GetParent()) WrapFormRows(scroll->GetClientSize().x - 4);
     FixChoiceRows();
     FixPickers();  // FitToWidth gives buttons on a card a grey fill
@@ -1233,8 +1702,15 @@ class Prefs : public QObject {
     for (wxListCtrl* l : {panels.get(), inst.get(), nav.get()}) {
       if (!l) continue;
       const int n = l->GetItemCount();  // none: no empty row above "+ Add"
-      l->SetMinSize(wxSize(80, n ? n * h + 2 : 0));
-      l->SetMaxSize(wxSize(-1, n ? n * h + 2 : 0));
+      // A long name takes more lines: the rows as high as they draw.
+      int sum = n * h;
+      if (QTreeView* v = ViewOf(l)) {
+        v->doItemsLayout();
+        sum = 0;
+        for (int k = 0; k < n; k++) sum += std::max(h, v->sizeHintForRow(k));
+      }
+      l->SetMinSize(wxSize(80, n ? sum + 2 : 0));
+      l->SetMaxSize(wxSize(-1, n ? sum + 2 : 0));
       if (QTreeView* v = ViewOf(l)) v->viewport()->update();
     }
     if (m_edit && screen == kDetail) m_edit->setVisible(inst && inst->GetItemCount() > 0);
@@ -1326,9 +1802,17 @@ class Prefs : public QObject {
   void MoveInstrument(int from, int to) {
     if (!Alive() || !bUp || !bDown) return;
     const int img = ImageIndexOf(inst.get(), from);
-    Select(inst, from);
-    for (int k = from; k > to; k--) Send(bUp.get());
-    for (int k = from; k < to; k++) Send(bDown.get());
+    if (from < 0 || to < 0 || from >= inst->GetItemCount() || to >= inst->GetItemCount()) return;
+    // Selected before each step: the plugin moves the selected row, and with none
+    // (after its own Add, Delete) it inserted at row -2 and the app stopped.
+    for (int k = from; k > to; k--) {
+      Select(inst, k);
+      Send(bUp.get());
+    }
+    for (int k = from; k < to; k++) {
+      Select(inst, k);
+      Send(bDown.get());
+    }
     if (img >= 0) inst->SetItemImage(to, img);
     if (QTreeView* v = ViewOf(inst)) v->viewport()->update();
   }
@@ -1340,6 +1824,11 @@ class Prefs : public QObject {
   wxSizer* m_panelCard = nullptr;
   wxSizer* m_navCard = nullptr;
   QPointer<QPushButton> m_back, m_edit;
+  wxWeakRef<wxPanel> m_quick;
+  std::vector<int> m_overlaysBefore;
+  int m_quickRow = -1;
+  bool m_probeQueued = false;
+  std::vector<ocpnios_FieldItem> m_all;
   std::vector<QPointer<QPushButton>> m_rootButtons;
 };
 
@@ -1412,6 +1901,87 @@ bool Find(wxDialog* d, Prefs* p) {
 
 }  // namespace
 
+// A long press (or right click) on a Dashboard or Tactics panel (B-20, Xander 8 Dec
+// 2026): the plugin's menu is not shown, its "Preferences..." opens at once, with the
+// quick screen of that panel. The menu was asked for at the finger (context_menu_ios.mm).
+//
+// The menu closes without a choice and the preferences open once the menu and the long
+// press are over, from the top event loop: the long press reaches the panel from wx's
+// pending events, which run inside a Qt timer, and a modal dialog opened there (the
+// preferences) could not open another one ("Add instrument"): Qt's iOS event dispatcher
+// asserts (m_blockedRunLoopTimer) when that inner loop ends.
+namespace {
+// ID_DASH_PREFS in both plugins (dashboard_pi.h, tactics_pi.h): their windows handle it
+// in OnContextMenuSelect, connected on the window itself.
+constexpr int kInstrumentPrefsId = 999;
+
+void OpenInstrumentPrefs(wxWeakRef<wxWindow> win, int menuLevel) {
+  QMetaObject::invokeMethod(
+      qApp,
+      [win, menuLevel] {
+        if (!win) return;
+        // Still inside the menu's loop (or deeper): once more, from the loop below.
+        if (QThread::currentThread()->loopLevel() >= menuLevel) {
+          OpenInstrumentPrefs(win, menuLevel);
+          return;
+        }
+        wxCommandEvent ev(wxEVT_MENU, kInstrumentPrefsId);
+        ev.SetEventObject(win.get());
+        win->GetEventHandler()->ProcessEvent(ev);
+      },
+      Qt::QueuedConnection);
+}
+}  // namespace
+
+// The Dashboard or Tactics panel at a place on the screen, or null.
+static wxWindow* InstrumentPanelAt(const QPoint& at) {
+  QWidget* under = QApplication::widgetAt(at);
+  wxWindow* win = nullptr;
+  for (QWidget* q = under; q && !win; q = q->parentWidget()) win = wxWindow::QtRetrieveWindowPointer(q);
+  for (wxWindow* w = win; w && !w->IsTopLevel(); w = w->GetParent()) {
+    const std::string n = typeid(*w).name();
+    if (n.find("DashboardWindow") != std::string::npos ||
+        n.find("TacticsWindow") != std::string::npos)
+      return w;
+  }
+  return nullptr;
+}
+
+bool ocpnios_InstrumentMenuShortcut(QMenu* menu) {
+  if (!menu) return false;
+  wxWindow* panel = InstrumentPanelAt(menu->property("ocpnios_menu_at").toPoint());
+  // Tactics opens its menu at the pointer, which after a long press can be elsewhere: then
+  // the place of that long press.
+  if (!panel) {
+    wxWindow* t = InstrumentPanelAt(ocpnios_TacticsPressAt());
+    if (t && std::string(typeid(*t).name()).find("TacticsWindow") != std::string::npos) panel = t;
+  }
+  if (!panel) return false;
+  QStringList names;
+  for (const char* domain : {"opencpn-dashboard_pi", "opencpn-tactics_pi", "opencpn"})
+    names << Q(wxGetTranslation("Preferences...", domain));
+  names << "Preferences...";
+  bool found = false;
+  for (QAction* a : menu->actions()) {
+    QString t = a->text();
+    t.remove('&');
+    if (a->isEnabled() && names.contains(t.trimmed())) found = true;
+  }
+  if (!found) return false;
+  // The menu's exec() is running: its loop and anything inside it are at this level.
+  const int menuLevel = QThread::currentThread()->loopLevel();
+  QPointer<QMenu> pm(menu);
+  QTimer::singleShot(0, qApp, [pm] {
+    if (pm) pm->close();
+  });
+  // Preferences already open (the quick screen covers only the lower half, and the panel
+  // above it can be pressed again): no second one over it, which stacked two sheets.
+  for (wxWindow* w : wxTopLevelWindows)
+    if (PrefsDialog(w) && w->IsShown()) return true;
+  OpenInstrumentPrefs(wxWeakRef<wxWindow>(panel), menuLevel);
+  return true;
+}
+
 // Called at the start of ocpnios_FitToWidth (fit_width.cpp), before its first pass:
 // grids of pickers become form rows and long buttons leave their grids, so that pass
 // lays out rows instead of stacking or turning them into list rows.
@@ -1424,9 +1994,22 @@ void ocpnios_DashboardPrefsEarly(wxWindow* root) {
   wxWindow* owner = d->GetParent() ? wxGetTopLevelParent(d->GetParent()) : nullptr;
   const bool sub = owner && owner != d && owner->GetHandle() &&
                    owner->GetHandle()->findChild<QObject*>("ocpnios_dashprefs", Qt::FindDirectChildrenOnly);
+  // The quick screen's own use of "Add instrument" (AutoAdd): out of sight.
+  if (sub && AutoSub()) {
+    top->setWindowOpacity(0.0);
+    return;
+  }
   if (prefs) {
     Prefs probe(nullptr);
     if (!Find(d, &probe)) return;
+    // Out of sight until Build has made its first screen: the plugin's own page
+    // (tabs, its list of dashboards) showed for a moment first. Shown again by
+    // Build, or after a while if Build does not come.
+    top->setWindowOpacity(0.0);
+    QPointer<QWidget> shown(top);
+    QTimer::singleShot(1500, qApp, [shown] {
+      if (shown) shown->setWindowOpacity(1.0);
+    });
     for (size_t p = 1; p < probe.nb->GetPageCount(); p++) {
       PickerRows(probe.nb->GetPage(p), true);
       ButtonsOutOfGrids(probe.nb->GetPage(p));
@@ -1516,3 +2099,16 @@ void ocpnios_DashboardPrefsForm(wxWindow* root) {
 }
 
 #endif  // __OCPN__IOS__
+
+void ocpnios_RegisterTacticsOverlay(int (*overlay)(int which, int on)) {
+  g_tacticsOverlay = overlay;
+}
+
+// Own tests only (test_actions_ios.cpp): Layout and Done in the open quick screen of a
+// Dashboard or Tactics panel (OCI-117).
+bool ocpnios_TestQuickLayout(int style) {
+  for (QWidget* w : QApplication::topLevelWidgets())
+    if (auto* p = static_cast<Prefs*>(w->findChild<QObject*>("ocpnios_dashprefs", Qt::FindDirectChildrenOnly)))
+      return p->TestLayout(style);
+  return false;
+}

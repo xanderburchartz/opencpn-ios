@@ -1,0 +1,104 @@
+From a18684b7c297e86d4d6f6dea0774dc161e0937b9 Mon Sep 17 00:00:00 2001
+From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 13:04:09 +0100
+Subject: [PATCH] cyclone cache: on iOS, read the controls once and compare
+ dates as numbers
+
+BuildCycloneCache() read the date pickers and checkboxes and made wxDateTime
+values for every point of every cyclone track: over 2 s in which the app did
+not respond, when the window opens, at the first route calculation and after
+each change of the cyclone settings. The result is the same.
+
+Other platforms: no change.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/ClimatologyOverlayFactory.cpp | 45 ++++++++++++++++++++++++++++++-
+ 1 file changed, 44 insertions(+), 1 deletion(-)
+
+diff --git a/src/ClimatologyOverlayFactory.cpp b/src/ClimatologyOverlayFactory.cpp
+index 9540be3..95df0ef 100644
+--- a/src/ClimatologyOverlayFactory.cpp
++++ b/src/ClimatologyOverlayFactory.cpp
+@@ -1398,6 +1398,19 @@ missing:
+     return false;
+ }
+ 
++#ifdef __OCPN__IOS__
++// A date and time as one number, in order of time.
++static long long DateNumber(int year, int month, int day, int hour, int min = 0, int sec = 0)
++{
++    return ((((year * 12LL + month) * 31 + day) * 24 + hour) * 60 + min) * 60 + sec;
++}
++static long long DateNumber(const wxDateTime &dt)
++{
++    return DateNumber(dt.GetYear(), dt.GetMonth(), dt.GetDay(), dt.GetHour(), dt.GetMinute(),
++                      dt.GetSecond());
++}
++#endif
++
+ void ClimatologyOverlayFactory::BuildCycloneCache()
+ {
+     std::list<Cyclone*> *cyclones[6] = {&m_epa, &m_wpa, &m_spa, &m_atl, &m_nio, &m_she};
+@@ -1419,6 +1432,17 @@ void ClimatologyOverlayFactory::BuildCycloneCache()
+     int minwindspeed = m_dlg.m_cfgdlg->m_sMinWindSpeed->GetValue();
+     int maxpressure = m_dlg.m_cfgdlg->m_sMaxPressure->GetValue();
+ 
++#ifdef __OCPN__IOS__
++    // iOS: read the controls once and compare dates as numbers. Per track point
++    // this took over 3 s, in which the app did not respond.
++    const bool notavailable = m_dlg.m_cfgdlg->m_cbNotAvailable->GetValue();
++    const bool elnino = m_dlg.m_cfgdlg->m_cbElNino->GetValue();
++    const bool lanina = m_dlg.m_cfgdlg->m_cbLaNina->GetValue();
++    const bool neutral = m_dlg.m_cfgdlg->m_cbNeutral->GetValue();
++    const long long datestart = DateNumber(m_dlg.m_cfgdlg->m_dPStart->GetValue());
++    const long long dateend = DateNumber(m_dlg.m_cfgdlg->m_dPEnd->GetValue());
++#endif
++
+     m_cyclone_cache.clear();
+     wxStopWatch sw;
+ 
+@@ -1434,13 +1458,31 @@ void ClimatologyOverlayFactory::BuildCycloneCache()
+                     continue;
+ 
+                 /* rebuild cache for these? */
+-#ifndef __OCPN__ANDROID__                
++#ifdef __OCPN__IOS__
++                const CycloneDateTime &cdt = (*it2)->datetime;
++                const long long date = DateNumber(cdt.year, cdt.month, cdt.day, cdt.hour);
++                if(date < datestart || date > dateend)
++                    continue;
++#elif !defined(__OCPN__ANDROID__)
+                 wxDateTime dt = (*it2)->datetime.DateTime();
+                 //wxLogMessage(climatology_pi + "   " + dt.Format() + ", " + m_dlg.m_cfgdlg->m_dPStart->GetValue().Format());
+                 if((dt < m_dlg.m_cfgdlg->m_dPStart->GetValue()) ||
+                    (dt > m_dlg.m_cfgdlg->m_dPEnd->GetValue()))
+                     continue;
+ #endif
++#ifdef __OCPN__IOS__
++                /* el nino test */
++                std::map<int, ElNinoYear>::const_iterator ipt = m_ElNinoYears.find(cdt.year);
++                if(ipt == m_ElNinoYears.end()) {
++                    if(!notavailable && m_ElNinoYears.size())
++                        continue;
++                } else {
++                    const double value = ipt->second.months[cdt.month];
++                    if(!(isnan(value) ? notavailable :
++                         value >= .5 ? elnino : value <= -.5 ? lanina : neutral))
++                        continue;
++                }
++#else
+                 /* el nino test */
+                 int year = (*it2)->datetime.year;
+                 std::map<int, ElNinoYear>::iterator ipt = m_ElNinoYears.find(year);
+@@ -1466,6 +1508,7 @@ void ClimatologyOverlayFactory::BuildCycloneCache()
+                             continue;
+                     }
+                 }
++#endif
+ 
+                 if(!((1<<(*it2)->state) & statemask))
+                     continue;
+-- 
+2.54.0 (Apple Git-157)
+

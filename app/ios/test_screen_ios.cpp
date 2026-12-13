@@ -13,6 +13,7 @@
 //   weergaveopties                      the sheet of the layers button (bottom right)
 //   aislijst                            the AIS target list
 //   contextmenu                         the chart's menu (long press) in the middle
+//                                       (OCPNIOS_TEST_MENU_AT="fx,fy": elsewhere)
 //   getij                               the tide window of the nearest tide station
 //   popover/escape                      the same popover, then VoiceOver's escape on its
 //                                       window: in the log whether it closed it
@@ -27,8 +28,12 @@
 //                                       log
 //   actie:<name>                        an action with a filled test config: its result
 //                                       (test_actions_ios.cpp)
+// While a test screen runs, Documents/ocpnios_test_quit ends the app as iOS does (B-31).
+// With OCPNIOS_TEST_SPEED=1 a series logs "ocpnios speed: open|close <name> ...": first paint
+// of its window and the longest time without reaction (OCI-93).
 // With OCPNIOS_TEST_DUMP=1 as well, the widgets of the open window go to the log
-// ("ocpnios dump: ..."), with their place and size.
+// ("ocpnios dump: ..."), with their place and size; again each time the script creates
+// Documents/ocpnios_test_dump.
 // The screen opens when the chart is there and no loading window is open, a few seconds
 // after start. In the log: "ocpnios test screen: <name> opened" or "... not found".
 // Several screens per start (tester, 29 Nov 2026: the start took two thirds of the time):
@@ -42,6 +47,7 @@
 #include "gl_headers.h"  // Must come before anything using GL stuff
 
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <functional>
 #include <memory>
@@ -57,17 +63,22 @@
 #include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QInputMethod>
+#include <QLineEdit>
 #include <QProgressBar>
 #include <QScreen>
 #include <QPointer>
+#include <QPointingDevice>
 #include <QFile>
 #include <QPushButton>
 #include <QFontMetrics>
 #include <QMainWindow>
 #include <QMouseEvent>
+#include <QOpenGLWidget>
 #include <QTimer>
 #include <QToolButton>
 #include <QWidget>
+#include <QWindow>
+#include <qtestsupport_gui.h>  // qt_handleTouchEventv2
 
 #include <wx/bookctrl.h>
 #include <wx/button.h>
@@ -92,12 +103,17 @@
 #include "model/routeman.h"  // pRouteList
 #include "model/track.h"     // g_TrackList
 #include "ocpn_frame.h"
+#include "ocpn_plugin.h"  // PlugInAISDrawGL
+#include "gl_chart_canvas.h"
 #include "options.h"
 #include "tcmgr.h"
 
+bool ocpnios_TestChooseSheet(const QString& text);       // action_sheet.mm
 bool ocpnios_TestToolbar(const wxString& what);         // toolbar_ios.cpp
+void ocpnios_TestLongPress(QWidget* target, const QPointF& global);  // pinch_zoom.cpp
 bool ocpnios_TestSettingsPath(const wxString& path);    // options_ios.cpp
 void ocpnios_TestChartOptions();                        // map_controls_ios.cpp
+void ocpnios_TestStatusSheet();                         // status_panel.cpp
 #include "ios_datetime.h"  // ocpnios_FormatEta, ocpnios_TimeIsUtc
 wxString ocpnios_Tr(const char* en, const char* nl);  // ios_tr.cpp
 bool ocpnios_DismissIosMenu();                          // context_menu_ios.mm
@@ -109,6 +125,21 @@ bool ocpnios_TestAction(const wxString& name, std::function<void(bool)> log,
 extern options* g_options;
 
 bool ocpnios_TestPopoverEscape();  // popover_ios.mm
+
+void ocpnios_NoteTap();  // window_fit.cpp
+void ocpnios_CopyText(const QString& text);  // app_version.mm
+void ocpnios_TestKeys(const char* keys);  // number_pad.mm
+void ocpnios_NextPickIs(const QString& path);  // file_picker.mm
+bool ocpnios_TestAnswer(const QString& text);  // action_sheet.mm
+void ocpnios_PositionStep(int by);        // position_field_ios.cpp
+void ocpnios_PositionPaste();
+void ocpnios_SecondaryClick(const QPointF& global);  // pinch_zoom.cpp
+bool ocpnios_TestChooseMenu(const QString& text);  // context_menu_ios.mm
+QWindow* ocpnios_TouchedWindow(const QPoint& at, bool log);  // app_window.mm
+// Qt Gui, as Qt Test uses it (qtestmouse.h).
+Q_GUI_EXPORT void qt_handleMouseEvent(QWindow* window, const QPointF& local, const QPointF& global,
+                                      Qt::MouseButtons state, Qt::MouseButton button,
+                                      QEvent::Type type, Qt::KeyboardModifiers mods, int timestamp);
 
 namespace {
 
@@ -218,6 +249,86 @@ void HideKeyboardSoon() {
 
 bool PluginWindowUp();  // below: a window of the screen, not a loading window
 
+void DumpWindows() {
+  std::function<void(wxWindow*)> walk = [&walk](wxWindow* w) {
+    for (wxWindow* c : w->GetChildren()) {
+      if (c->IsTopLevel() || !c->IsShownOnScreen()) continue;
+      QWidget* q = c->GetHandle();
+      wxString text = c->GetLabel();
+      if (text.empty()) text = c->GetName();
+      text.Replace("\n", " ");
+      if (q && c->GetChildren().empty()) {
+        const QPoint m = q->mapToGlobal(q->rect().center());
+        wxLogMessage("ocpnios window: %s|%s|%d,%d|%dx%d", wxString(typeid(*c).name()), text, m.x(),
+                     m.y(), q->width(), q->height());
+      }
+      walk(c);
+    }
+  };
+  for (wxWindow* t : wxTopLevelWindows) {
+    if (t == gFrame || !t->IsShown()) continue;
+    QWidget* q = t->GetHandle();
+    wxLogMessage("ocpnios window: == %s|%s|%d,%d %dx%d modal %d", wxString(typeid(*t).name()),
+                 t->GetLabel(), q->x(), q->y(), q->width(), q->height(),
+                 int(q->windowModality()));
+    walk(t);
+  }
+}
+
+void RealTap(const QPoint& at) {
+  QWindow* w = ocpnios_TouchedWindow(at, true);
+  if (!w) return;
+  const QPointF local = w->mapFromGlobal(QPointF(at));
+  static int stamp = 100000;
+  wxLogMessage("ocpnios test tap: (%d,%d) on '%s'", at.x(), at.y(),
+               wxString::FromUTF8(w->title().toUtf8().constData()));
+  qt_handleMouseEvent(w, local, at, Qt::LeftButton, Qt::LeftButton, QEvent::MouseButtonPress,
+                      Qt::NoModifier, stamp += 1000);
+  QPointer<QWindow> g(w);
+  QTimer::singleShot(60, qApp, [g, local, at]() {
+    if (g)
+      qt_handleMouseEvent(g, local, at, Qt::NoButton, Qt::LeftButton, QEvent::MouseButtonRelease,
+                          Qt::NoModifier, stamp += 60);
+  });
+}
+
+// A finger through the touch path, as Qt's iOS plugin reports one: Qt makes the mouse events of
+// it. Held `ms` before it lifts.
+void RealTouch(const QPoint& at, int ms, const QPoint& to) {
+  QWindow* w = ocpnios_TouchedWindow(at, false);
+  const QPointingDevice* dev = nullptr;
+  for (const QInputDevice* d : QInputDevice::devices())
+    if (d->type() == QInputDevice::DeviceType::TouchScreen)
+      dev = static_cast<const QPointingDevice*>(d);
+  if (!w || !dev) return;
+  static int id = 500;
+  const int me = ++id;
+  auto send = [me, dev](QWindow* win, QEventPoint::State st, const QPointF& g) {
+    QEventPoint p(me, st, win->mapFromGlobal(g), g);
+    qt_handleTouchEventv2(win, dev, {p}, Qt::NoModifier);
+  };
+  wxLogMessage("ocpnios test touch: (%d,%d) for %d ms on '%s'", at.x(), at.y(), ms,
+               wxString::FromUTF8(w->title().toUtf8().constData()));
+  // 0: press and lift in one go, as UIKit hands a tap on that closed its menu.
+  if (ms <= 0) {
+    send(w, QEventPoint::State::Pressed, at);
+    send(w, QEventPoint::State::Released, at);
+    return;
+  }
+  QPointer<QWindow> g(w);
+  constexpr int kSteps = 25;
+  if (to != at)
+    for (int i = 1; i <= kSteps; i++)
+      QTimer::singleShot(ms * i / (kSteps + 4), qApp, [g, send, at, to, i]() {
+        if (g) send(g, QEventPoint::State::Updated, QPointF(at) + QPointF(to - at) * i / kSteps);
+      });
+  QTimer::singleShot(ms, qApp, [g, send, to]() {
+    if (g) send(g, QEventPoint::State::Released, to);
+    wxLogMessage("ocpnios test touch: lifted");
+  });
+  send(w, QEventPoint::State::Pressed, at);
+}
+
 void OpenPlugin(const wxString& name, const wxString& tool) {
   if (!ocpnios_TestToolbar(tool)) return Log(name, false);
   // The loading window can come a few seconds after the button (Climatology's cache): one
@@ -268,6 +379,22 @@ wxHtmlWindow* VisibleHtml(wxWindow* w) {
 void Open(const wxString& name) {
   ChartCanvas* cc = gFrame ? gFrame->GetPrimaryCanvas() : nullptr;
   if (name == "instellingen") return OpenSettings(name, "");
+  if (name.StartsWith("werkbalk:")) {  // toolbar buttons pressed, 2 s apart: "track,dashboard_pi"
+    int at = 0;
+    for (const wxString& w : wxSplit(name.Mid(9), ',')) {
+      const wxString what = w == "track" ? wxString::Format("id:%d", ID_TRACK) : w;
+      QTimer::singleShot(at, qApp, [what]() {
+        wxLogMessage("ocpnios test: tool %s %d", what, ocpnios_TestToolbar(what) ? 1 : 0);
+      });
+      at += 2000;
+    }
+    QTimer::singleShot(at, qApp, [name]() { Log(name, true); });
+    return;
+  }
+  if (name == "statusvak") {
+    ocpnios_TestStatusSheet();
+    return Log(name, true);
+  }
   if (name.StartsWith("instellingen/")) return OpenSettings(name, name.Mid(13));
   if (name == "plugins") return OpenSettings(name, "plugins");
   if (name == "verbindingen/editor")
@@ -463,8 +590,35 @@ void Open(const wxString& name) {
   if (name == "contextmenu" && cc) {
     // As a long press does (iOS: a right click on the chart).
     const wxSize sz = cc->GetClientSize();
+    // OCPNIOS_TEST_MENU_AT="fx,fy": at that fraction of the chart instead of the middle.
+    double fx = 0.5, fy = 0.5;
+    if (const char* a = std::getenv("OCPNIOS_TEST_MENU_AT")) std::sscanf(a, "%lf,%lf", &fx, &fy);
+    const wxPoint p(int(sz.x * fx), int(sz.y * fy));
+    const QPoint g = cc->GetHandle()->mapToGlobal(QPoint(p.x, p.y));
+    wxLogMessage("ocpnios test screen: contextmenu at %d,%d, global %d,%d", p.x, p.y, g.x(), g.y());
+    if (std::getenv("OCPNIOS_TEST_MENU_AT")) {
+      // As a long press there (pinch_zoom.cpp).
+      QWidget* w = QApplication::widgetAt(g);
+      Log(name, w != nullptr);
+      if (w) ocpnios_TestLongPress(w, QPointF(g));
+      // With OCPNIOS_TEST_MENU_ROUTE=1 the menu's "Route from Here" is chosen
+      // (context_menu_ios.mm): where the route's first point is, against the press.
+      if (std::getenv("OCPNIOS_TEST_MENU_ROUTE")) {
+        wxWeakRef<ChartCanvas> wc(cc);
+        QTimer::singleShot(3000, qApp, [wc, p]() {
+          if (!wc) return;
+          Route* r = wc->m_pMouseRoute;
+          RoutePoint* first = r && r->GetnPoints() ? r->GetPoint(1) : nullptr;
+          wxPoint at(-1, -1);
+          if (first) wc->GetCanvasPointPix(first->m_lat, first->m_lon, &at);
+          wxLogMessage("ocpnios test screen: route from here, state %d, first point at %d,%d "
+                       "(pressed %d,%d)", wc->m_routeState, at.x, at.y, p.x, p.y);
+        });
+      }
+      return;
+    }
     wxMouseEvent down(wxEVT_RIGHT_DOWN);
-    down.SetPosition(wxPoint(sz.x / 2, sz.y / 2));
+    down.SetPosition(p);
     down.SetEventObject(cc);
     wxMouseEvent up(wxEVT_RIGHT_UP);
     up.SetPosition(down.GetPosition());
@@ -672,6 +826,59 @@ const QString kNext = QDir::homePath() + "/Documents/ocpnios_test_next";
 
 void RunSeries(std::shared_ptr<std::vector<wxString>> names, size_t i);
 
+// OCPNIOS_TEST_SPEED=1 (OCI-93): for each screen of a series the time until its window is
+// first painted, and the longest time the app did not react while opening and closing it.
+class SpeedMeter : public QObject {
+ public:
+  static SpeedMeter* Get() {
+    static const char* e = std::getenv("OCPNIOS_TEST_SPEED");
+    static SpeedMeter* m = e && std::string(e) == "1" ? new SpeedMeter : nullptr;
+    return m;
+  }
+  void Start(const wxString& what) {
+    what_ = what;
+    before_.clear();
+    for (QWidget* t : QApplication::topLevelWidgets())
+      if (t->isVisible()) before_.push_back(t);
+    paint_ = -1;
+    longest_ = 0;
+    clock_.start();
+    last_ = 0;
+    if (!beat_.isActive()) beat_.start(4);
+  }
+  void Stop() {
+    if (what_.empty()) return;
+    beat_.stop();
+    wxLogMessage("ocpnios speed: %s painted %lld ms, longest block %lld ms (at %lld ms)", what_,
+                 (long long)paint_, (long long)longest_, (long long)at_);
+    what_.clear();
+  }
+  bool eventFilter(QObject* o, QEvent* e) override {
+    if (paint_ < 0 && !what_.empty() && e->type() == QEvent::Paint && o->isWidgetType()) {
+      QWidget* w = static_cast<QWidget*>(o)->window();
+      if (w && std::find(before_.begin(), before_.end(), w) == before_.end())
+        paint_ = clock_.elapsed();
+    }
+    return false;
+  }
+
+ private:
+  SpeedMeter() : QObject(qApp) {
+    qApp->installEventFilter(this);
+    beat_.setTimerType(Qt::PreciseTimer);
+    connect(&beat_, &QTimer::timeout, this, [this]() {
+      const qint64 now = clock_.elapsed();
+      if (now - last_ > longest_) longest_ = now - last_, at_ = last_;
+      last_ = now;
+    });
+  }
+  wxString what_;
+  std::vector<QWidget*> before_;
+  QElapsedTimer clock_;
+  QTimer beat_;
+  qint64 paint_ = -1, longest_ = 0, at_ = 0, last_ = 0;
+};
+
 // After screen i opened: wait for the script's sign, close it, then the next one.
 void AwaitNext(std::shared_ptr<std::vector<wxString>> names, size_t i) {
   if (!QFile::exists(kNext)) {
@@ -680,6 +887,11 @@ void AwaitNext(std::shared_ptr<std::vector<wxString>> names, size_t i) {
   }
   QFile::remove(kNext);
   const wxString name = (*names)[i];
+  if (SpeedMeter* m = SpeedMeter::Get()) {
+    m->Stop();
+    m->Start("close " + name);
+  }
+  ocpnios_NoteTap();
   CloseScreen(name);
   auto clearFor = std::make_shared<int>(0);
   auto tries = std::make_shared<int>(0);
@@ -692,6 +904,7 @@ void AwaitNext(std::shared_ptr<std::vector<wxString>> names, size_t i) {
       QTimer::singleShot(500, qApp, [step]() { (*step)(); });
       return;
     }
+    if (SpeedMeter* m = SpeedMeter::Get()) m->Stop();
     wxLogMessage("ocpnios test screen: %s %s", name, *clearFor >= 2 ? "closed" : "not closed");
     RunSeries(names, i + 1);
   };
@@ -705,6 +918,8 @@ void RunSeries(std::shared_ptr<std::vector<wxString>> names, size_t i) {
     return;
   }
   g_afterOpen = [names, i](const wxString&) { AwaitNext(names, i); };  // once (Log)
+  if (SpeedMeter* m = SpeedMeter::Get()) m->Start("open " + (*names)[i]);
+  ocpnios_NoteTap();
   Open((*names)[i]);
 }
 
@@ -714,6 +929,7 @@ void RunSeries(std::shared_ptr<std::vector<wxString>> names, size_t i) {
 // function: that runs inside the QApplication constructor, before the event dispatcher exists,
 // and crashed the app on start.
 void ocpnios_TestRotate(bool landscape);  // app_window.mm
+void ocpnios_TestTerminate();            // app_window.mm
 extern int ocpnios_wr_ticks;               // wr_progress_ios.cpp
 extern qint64 ocpnios_wr_tick_ns;          // wr_progress_ios.cpp
 
@@ -728,6 +944,17 @@ void ocpnios_TestScreenStart() {
   for (const wxString& n : wxSplit(name, ';', '\0'))
     if (!n.Strip(wxString::both).empty()) names->push_back(n.Strip(wxString::both));
   QFile::remove(kNext);  // a sign left from an earlier run
+  // With OCPNIOS_TEST_DUMP=1: a dump whenever the script creates Documents/ocpnios_test_dump,
+  // for a window opened by taps after the test screen (11 Dec 2026).
+  if (const char* d = std::getenv("OCPNIOS_TEST_DUMP"); d && std::string(d) == "1") {
+    static const QString kDump = QDir::homePath() + "/Documents/ocpnios_test_dump";
+    QFile::remove(kDump);
+    auto* t = new QTimer(qApp);
+    QObject::connect(t, &QTimer::timeout, [] {
+      if (QFile::exists(kDump) && QFile::remove(kDump)) Dump();
+    });
+    t->start(1000);
+  }
   // A colour scheme while a screen is open (30 Nov 2026, HTML pages after a switch): the
   // script writes 1 (day), 2 (dusk) or 3 (night) into Documents/ocpnios_test_scheme; light
   // and dark in day follow the simulator's appearance.
@@ -749,7 +976,7 @@ void ocpnios_TestScreenStart() {
     poll->start();
   }
   // A drag with one finger, as a finger moves (panels, the grabber): the script writes
-  // "x1,y1,x2,y2" in points into Documents/ocpnios_test_drag. Press at the first point,
+  // "x1,y1,x2,y2[,ms held before letting go]" in points into Documents/ocpnios_test_drag. Press at the first point,
   // 30 moves one frame (16 ms) apart through the event loop, release at the second. Logs
   // the longest and mean time the app took per move and the Weather Routing ticks meanwhile.
   {
@@ -760,11 +987,110 @@ void ocpnios_TestScreenStart() {
     QObject::connect(poll, &QTimer::timeout, qApp, [dragFile]() {
       QFile f(dragFile);
       if (!f.exists() || !f.open(QIODevice::ReadOnly)) return;
-      const QStringList v = QString::fromUtf8(f.readAll()).trimmed().split(',');
+      const QString text = QString::fromUtf8(f.readAll()).trimmed();
+      const QStringList v = text.split(',');
       f.close();
       QFile::remove(dragFile);
-      if (v.size() != 4) return;
+      // "?": every visible wx window of the sheets, with its text and its middle.
+      if (text == "?") return DumpWindows();
+      // "aisgl": the AIS layer as a plugin asks for it (radar_pi, its own ocpnDC), ten times,
+      // with the time it takes (OCI-147).
+      if (text == "aisgl") {
+        ChartCanvas* cc = gFrame ? gFrame->GetPrimaryCanvas() : nullptr;
+        auto* glc = cc ? cc->GetglCanvas() : nullptr;
+        auto* gw = glc ? qobject_cast<QOpenGLWidget*>(glc->GetHandle()) : nullptr;
+        if (!gw) return;
+        gw->makeCurrent();
+        glBindFramebuffer(GL_FRAMEBUFFER, gw->defaultFramebufferObject());
+        glClearColor(0.5f, 0.5f, 0.5f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+        const ViewPort& v = cc->GetVP();
+        PlugIn_ViewPort pv;
+        pv.clat = v.clat, pv.clon = v.clon, pv.view_scale_ppm = v.view_scale_ppm, pv.skew = v.skew;
+        pv.rotation = v.rotation, pv.chart_scale = v.chart_scale, pv.pix_width = v.pix_width;
+        pv.pix_height = v.pix_height, pv.rv_rect = v.rv_rect, pv.b_quilt = v.b_quilt;
+        pv.m_projection_type = v.m_projection_type, pv.bValid = true;
+        QElapsedTimer t;
+        t.start();
+        for (int i = 0; i < 10; i++) PlugInAISDrawGL(glc, pv);
+        glFinish();
+        const QSize px = gw->size() * gw->devicePixelRatio();
+        QImage img(px, QImage::Format_RGBA8888);
+        glReadPixels(0, 0, px.width(), px.height(), GL_RGBA, GL_UNSIGNED_BYTE, img.bits());
+        img.mirrored().save(QDir::homePath() + "/Documents/ocpnios_test_aisgl.png");
+        gw->update();
+        wxLogMessage("ocpnios test aisgl: %.1f ms each", t.nsecsElapsed() / 1e7);
+        return;
+      }
+      // "close:<title>": Close() on that window, as a plugin may do it at any time.
+      if (text.startsWith("close:")) {
+        const wxString title = wxString::FromUTF8(text.mid(6).toUtf8().constData());
+        for (wxWindow* t : wxTopLevelWindows)
+          if (t->GetLabel() == title) {
+            wxLogMessage("ocpnios test close: '%s'", title);
+            t->Close();
+            return;
+          }
+        return;
+      }
+      // "tap:x,y": a tap through Qt's own input path, so a window Qt blocks for a modal one
+      // gets nothing, as with a finger (the drag below goes straight to the widget).
+      if (text.startsWith("tap:")) {
+        const QStringList p = text.mid(4).split(',');
+        if (p.size() == 2) RealTap(QPoint(p[0].toInt(), p[1].toInt()));
+        return;
+      }
+      // "text:<text>": that text in the field with the focus, in place of what it has.
+      if (text.startsWith("text:")) {
+        if (auto* le = qobject_cast<QLineEdit*>(QApplication::focusWidget())) le->setText(text.mid(5));
+        else wxLogMessage("ocpnios test text: no field has the focus");
+        return;
+      }
+      // "keys:<digits>": those keys of the number pad, "<" for delete; "stap:-1", "stap:1" and
+      // "plak": the bar above it.
+      if (text.startsWith("keys:")) return ocpnios_TestKeys(text.mid(5).toUtf8().constData());
+      if (text.startsWith("stap:")) return ocpnios_PositionStep(text.mid(5).toInt());
+      if (text == "plak") return ocpnios_PositionPaste();
+      // "answer:<text>": that text in the open question, and OK.
+      if (text.startsWith("answer:")) {
+        ocpnios_TestAnswer(text.mid(7));
+        return;
+      }
+      // "pick:<path in Documents>": the next file picker gives that file, without a picker.
+      if (text.startsWith("pick:")) return ocpnios_NextPickIs(QDir::homePath() + "/Documents/" + text.mid(5));
+      // "clip:<text>": that text on the clipboard, copied by the app itself.
+      if (text.startsWith("clip:")) return ocpnios_CopyText(text.mid(5));
+      // "choose:<text>": that line of the open iOS menu or action sheet, or that button of
+      // a message.
+      if (text.startsWith("choose:")) {
+        for (QWidget* m : QApplication::allWidgets())
+          if (m->isVisible() && m->property("ocpnios_nativealert").toBool())
+            for (QAbstractButton* b : m->findChildren<QAbstractButton*>())
+              if (QString(b->text()).remove('&').trimmed() == text.mid(7)) {
+                wxLogMessage("ocpnios test choose: button");
+                QTimer::singleShot(0, b, [b] { b->click(); });
+                return;
+              }
+        wxLogMessage("ocpnios test choose: %d",
+                     ocpnios_TestChooseMenu(text.mid(7)) || ocpnios_TestChooseSheet(text.mid(7)) ? 1 : 0);
+        return;
+      }
+      // "touch:x,y[,ms[,x2,y2]]": the same as a touch, held for that time (60 ms without one),
+      // moving to the second point meanwhile.
+      if (text.startsWith("touch:")) {
+        const QStringList p = text.mid(6).split(',');
+        if (p.size() >= 2)
+          RealTouch(QPoint(p[0].toInt(), p[1].toInt()), p.size() > 2 ? p[2].toInt() : 60,
+                    p.size() > 4 ? QPoint(p[3].toInt(), p[4].toInt())
+                                 : QPoint(p[0].toInt(), p[1].toInt()));
+        return;
+      }
+      if (v.size() != 4 && v.size() != 5) return;
+      const int hold = v.size() == 5 ? v[4].toInt() / 16 : 0;  // no swipe: still before letting go
       const QPoint a(v[0].toInt(), v[1].toInt()), b(v[2].toInt(), v[3].toInt());
+      // Held 9999: the right down a long press sends (pinch_zoom.cpp), with its place; a hold
+      // made of mouse events has none, and a panel then shows its own menu.
+      if (v.size() == 5 && v[4] == "9999") return ocpnios_SecondaryClick(a);
       QPointer<QWidget> hit = QApplication::widgetAt(a);
       if (!hit) return;
       auto send = [hit](QEvent::Type t, QPoint at, Qt::MouseButtons buttons) {
@@ -778,10 +1104,14 @@ void ocpnios_TestScreenStart() {
       d->ticks0 = ocpnios_wr_ticks;
       d->tickNs0 = ocpnios_wr_tick_ns;
       send(QEvent::MouseButtonPress, a, Qt::LeftButton);
+      // A tap on a text field gives it the focus, as a finger does.
+      if (a == b && hit && hit->testAttribute(Qt::WA_InputMethodEnabled))
+        hit->setFocus(Qt::MouseFocusReason);
       auto* t = new QTimer(qApp);
       t->setInterval(16);
-      QObject::connect(t, &QTimer::timeout, qApp, [t, d, a, b, hit, send]() {
-        constexpr int kSteps = 30;
+      // A tap is short: held for half a second it is a long press.
+      const int kSteps = a == b && !hold ? 5 : 30;
+      QObject::connect(t, &QTimer::timeout, qApp, [t, d, a, b, hit, send, hold, kSteps]() {
         if (++d->step <= kSteps) {
           QElapsedTimer el;
           el.start();
@@ -792,6 +1122,7 @@ void ocpnios_TestScreenStart() {
           d->sumNs += ns;
           return;
         }
+        if (d->step <= kSteps + hold) return;
         t->stop();
         t->deleteLater();
         send(QEvent::MouseButtonRelease, b, Qt::NoButton);
@@ -809,6 +1140,23 @@ void ocpnios_TestScreenStart() {
   // A turn of the device (panels on a phone and an iPad): "l" landscape, "p" portrait in
   // Documents/ocpnios_test_rotate. On an iPad only with a test copy of the app with
   // UIRequiresFullScreen (in its windowing modes iPadOS refuses the turn).
+  // The app ended as iOS ends it (B-31, B-04): the script creates Documents/ocpnios_test_quit
+  // and the app runs OpenCPN's real exit (app_window.mm). The log is flushed first, as the
+  // exit may not get that far.
+  {
+    const QString quitFile = QDir::homePath() + "/Documents/ocpnios_test_quit";
+    QFile::remove(quitFile);
+    auto* poll = new QTimer(qApp);
+    poll->setInterval(500);
+    QObject::connect(poll, &QTimer::timeout, qApp, [quitFile]() {
+      if (!QFile::exists(quitFile)) return;
+      QFile::remove(quitFile);
+      wxLogMessage("ocpnios test quit");
+      if (wxLog* l = wxLog::GetActiveTarget()) l->Flush();
+      ocpnios_TestTerminate();
+    });
+    poll->start();
+  }
   {
     const QString rotateFile = QDir::homePath() + "/Documents/ocpnios_test_rotate";
     QFile::remove(rotateFile);
@@ -838,8 +1186,9 @@ void ocpnios_TestScreenStart() {
     timer->deleteLater();
     if (*readyFor < 3) return Log(name, false);
     TakeBaseline();
-    if (names->size() > 1) RunSeries(names, 0);
-    else Open(name);
+    if (names->size() > 1) return RunSeries(names, 0);
+    ocpnios_NoteTap();
+    Open(name);
   });
   timer->start();
 }

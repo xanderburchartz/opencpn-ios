@@ -1,0 +1,33 @@
+From 0c8640f8162e198f92207cb5c0a6ae0debfb176a Mon Sep 17 00:00:00 2001
+From: xanderburchartz <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 08:10:10 +0100
+Subject: [PATCH] climatology_pi: keep the toolbar button in step with the
+ window
+
+The toolbar button is a check tool, but the plugin never set its state.
+After closing the window the button stayed pressed. Follow the window's
+show and hide. All platforms (upstream candidate).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/climatology_pi.cpp | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/src/climatology_pi.cpp b/src/climatology_pi.cpp
+index deeadd6..39e935d 100644
+--- a/src/climatology_pi.cpp
++++ b/src/climatology_pi.cpp
+@@ -283,6 +283,13 @@ void climatology_pi::CreateOverlayFactory()
+     icon.CopyFromBitmap(*_img_climatology);
+     m_pClimatologyDialog->SetIcon(icon);
+ 
++    // The toolbar button is a check tool. Keep it in step with the window,
++    // also when the window is hidden without the button.
++    m_pClimatologyDialog->Bind(wxEVT_SHOW, [this](wxShowEvent &event) {
++        event.Skip();
++        SetToolbarItemState(m_leftclick_tool_id, event.IsShown());
++    });
++
+     // Create the drawing factory
+     g_pOverlayFactory = new ClimatologyOverlayFactory( *m_pClimatologyDialog );
+ 

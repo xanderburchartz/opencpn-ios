@@ -5,6 +5,413 @@ OpenCPN 5.14.2. The format follows [Keep a Changelog](https://keepachangelog.com
 
 ## [Unreleased]
 
+## [Build 14.0.1225] - 2026-12-13
+
+Includes the changes of build 14.0.1209 (2026-12-09).
+
+### Added
+- Polar says under the name which boats sail with the polar that is open. For one that no boat uses, Use for Boat puts
+  it in the place of a polar of your boat or beside it.
+- A position is entered in boxes for degrees and minutes with the number pad, the same in Center view,
+  the properties of a waypoint, Weather Routing (Choose Position > Enter Position) and Watchdog's anchor
+  alarm. The first digit replaces a value, full degrees go on to the minutes, and the bar above the pad
+  goes to the next box or pastes a position. A value out of range says why. The boxes follow the format
+  set in Settings > Units. Center view starts with the middle of the chart.
+- iPad: pull the lower right corner of a Dashboard or Tactics panel to make it larger, up to three
+  times. Text and dials grow together. The size stays after Done, a turn of the iPad and a restart.
+- About OpenCPN names the source of the background map and coastline: OpenStreetMap contributors, ODbL.
+- Weather Routing: a boat's polar has the form of the Polar plugin: Diagram or Table, a row of wind
+  speeds with one bright in the diagram, and a speed changed by a tap on its cell. Also best
+  angles, angles and wind speeds to add or delete, a polar from your own measurements, the
+  crossover chart, a new polar or one from a file, and a boat saved under another name.
+- One place for polars, shared by the Polar plugin and Weather Routing: a change in either shows in the other. File in
+  Polar has Choose Polar, Save, Save As, Export and Clear Table; the title is the name of the polar that is open. A
+  polar from Files is copied into the app, with a question when the app has another one with that name. Polar changes
+  only the speeds you enter or record, and Save As and Export keep the angles and wind speeds of the polar. A polar that
+  came with the app is kept: saving makes your own copy, which your boats then use. A routing computed before says that
+  it has the old polar, with Compute Again. Polar asks to save a new polar that is in no file yet.
+- Autopilot Route says why it does not follow a route (you are past its end, or there is no
+  position), with a button to reverse the route, and tells you when a route is completed. Switched
+  on while a route is active, it takes that route over; switched off, it deactivates the route.
+- Weather Routing keeps clear of a finer coastline, the one of the background map: a routing ends much
+  closer to a harbour (IJmuiden: 1.6 instead of 7.7 NM), one to a place close under the coast no longer
+  fails, and islands and dams are in the way. Between the IJsselmeer and the sea there is no way
+  through the locks.
+- Weather Routing: the graph of a routing is a page too, with three lines of your choice. At night
+  the lines and areas stay apart.
+- New plugin Course Predictor, on from the start (Settings > Plugins switches it off): a curved course line
+  shows where your ship and AIS targets go when they keep turning as they do now. For your own
+  ship it uses the rate of turn from NMEA 0183, NMEA 2000 or Signal K; without one it works it out
+  from the compass, or else from the GPS course above 2 knots.
+- A plugin's page in Settings says when it has no button on the toolbar, and what Course Predictor waits for.
+  The switches under On Chart of Tactics say which data are missing while nothing is drawn.
+- Weather Routing is an iOS sheet with Routings, Settings and Result. A new routing is one
+  form: from, to, departure, boat, Compute. Places are found by name (OpenStreetMap), tapped
+  on the chart, or taken from your marks and the boat's position. The chart shows both ends
+  and the isochrones while it computes; the result shows arrival, duration, wind and a table
+  of the trip, and Create Route makes an OpenCPN route of it.
+- Weather Routing: download a GRIB for the area of a routing, compute the same routing for
+  several departures, and choose a boat from the list of polars.
+- Weather Routing: a harbour that lies on land in the coastline is moved to the nearest open
+  water, shown as "..., at sea". The result says whether the wind came from a GRIB or from
+  climatology.
+- Weather Routing: the departure wheel follows the iOS 12 or 24-hour clock, all routings can be
+  shared as a file and opened again, a boat can have more than one polar, and the graph is
+  readable at night.
+- Weather Routing has all that the plugin offers: cursor and route position (tap the chart),
+  report, statistics, weather table, filter and order, batches with other boats, places and wind
+  strengths, line widths and colours, and every field of a routing.
+- Weather Routing: Compute stands at the top right of a new routing and of its Advanced page. The
+  sheet can be swiped away halfway: the form is there when it opens again.
+- A long press on a Tactics panel has four switches under On Chart: laylines, current, wind
+  barb and polar. They act at once and stay set after a restart.
+- The status box can show the time to the destination (hold the box to choose its fields).
+- Settings > Chart Display has its own slider for the size of depth soundings, apart
+  from the chart text size.
+- Download Charts has Download All under the charts of a catalogue: every new or
+  out-of-date chart in one go. A tap while it runs stops it.
+- Files shared with OpenCPN from Files, Mail or AirDrop open in the app, also when it is not
+  running: a GPX file is imported and shown, a GRIB file opens in the GRIB panel, a polar
+  (.pol, .csv) is saved for Weather Routing, and charts (.kap, .mbtiles, or ENC or CM93
+  charts in a .zip) are added to the chart folders and shown.
+- A long press on a chart bar key shows the chart's information: name, type, scale and
+  edition, with more details when extended chart bar information is on.
+- The chart bar keys show the kind of chart (ENC, RNC, CM93, MBT). Settings > Display >
+  Chart Bar > Text in Chart Bar chooses None, Type or Type and Scale ("ENC" over "1:22k").
+- The toolbar shows Dashboard, GRIB and Weather Routing directly; other plugins are behind
+  •••. A long press on the toolbar, or Settings > Plugins > Toolbar, sets their order and
+  how many are on the bar.
+- Polar opens with the polar file you last loaded or saved.
+- A long press on the status box (also as a bar) chooses floating box or bar and which
+  fields it shows, in your own order. A long press on the route box does the same for
+  XTE, BRG, VMG, RNG and TTG.
+- A long press on the Dashboard or Tactics panel opens a short screen: layout (column or
+  row), which instruments it shows in your own order, All Settings… and Hide Panel. The
+  same screen opens from Settings > Plugins > Preferences.
+- Autopilot Route has a button on the toolbar when the plugin is on. It opens the plugin's
+  preferences; it does not start anything.
+- Charts: with CM93, a part that has no data at the scale shown (such as the Oosterschelde or
+  False Bay) is filled from the less detailed chart, when that one has depths there. Diagonal
+  lines mark it as less detailed.
+
+### Changed
+- The bar above a number pad has the keyboard symbol instead of a second button Done: only the window itself has Done, and
+  it closes at once, also with the keyboard up. On an iPad a number field opens the keyboard at the bottom, not a
+  small pad over the fields beside it.
+- Weather Routing, Boat: only boats, yours first, each with its polars. A tap takes the boat, the i opens it, and New
+  Boat makes one from a polar or opens a boat file. The example boats that came with the app are in a group that
+  opens with a tap.
+- The list to choose a polar from, in Polar and Weather Routing: Open from Files on top, then the polars of your
+  boats and your other ones; the more than 700 that came with the app are in a group that opens with a tap, and
+  the search field finds them too.
+- Polar and Weather Routing ask the speed of a cell in one small window with its angle and wind speed as the title,
+  one OK, and Clear Value; before, three buttons Done were in sight at once.
+- While Autopilot Route follows a route, the chart draws it in the colour of an active route.
+  The route box shows the distance and time to the next waypoint, and the status box the
+  distance to the destination and the ETA for that route as well.
+- Settings has the grabber of the other sheets on iPhone: drag it lower to see the chart,
+  swipe it down to close. It goes to full height while you type.
+- Settings, About and the other sheets come up right after the tap, and Settings goes down
+  right after Done.
+- A toolbar button that is on (Track, Dashboard and other plugins) is a filled light square with
+  rounded corners and a dark icon, dimmed at dusk and at night.
+- The tabs of the bars you put away stand level: one place at the top and one at the
+  bottom, the same on the left and the right, in portrait and landscape. They keep still
+  while the chart moves, also when the chart bar comes and goes. The zoom bar also goes
+  away with a swipe on the chart scale next to it.
+- Polar Diagram > View: the scale setting is called "Boat speed up to", as it sets the boat speed axis.
+- A panel at the bottom follows the finger smoothly when you drag its grabber and stays
+  at the height where you let go; drag it all the way down to close it.
+- On an iPad, a panel such as the AIS target list is a card at the left with rounded
+  corners, above the SOG/COG box; the chart beside it stays in use.
+- With the iPhone's or iPad's own GPS, the GPS status shows its accuracy, for example
+  "±5 m", in green, instead of "0 sat"; an external GPS still shows its satellites.
+- Polar diagram: a Diagram | Table switch at the top, a row of wind speeds (All, the speeds
+  with data, Max) and one Start/Stop recording button with the time recorded, in place of
+  the plugin's controls and the table under the diagram.
+- Polar diagram: a View button opens a sheet with the data source (NMEA, VDR file,
+  manual), boat speed (STW or SOG), the circles and angle step of the diagram and Filter;
+  a File button loads or saves a polar and clears the data after asking. The title stays
+  whole between them, in the middle where it fits. With large text each choice stays one
+  row in a slightly smaller letter.
+- Polar diagram: Filter in the View sheet opens a page that sets how a new speed goes into
+  a cell of the table: the highest, the average, or the average within a range below the
+  highest.
+- Polar diagram: a tap on a cell of the table opens a small sheet with its angle and wind
+  speed, to enter the boat speed or clear the cell. On an iPhone the keyboard opens at once
+  and the sheet stands above it; the Polar window stays in place.
+- Polar diagram on an iPad: in landscape the window is wider (about four fifths of the
+  screen, the chart showing on both sides), with the diagram and the table side by side;
+  View, Filter and a cell open as popovers.
+- Polar diagram: the table is dark in the dusk and night looks, also when the look changes
+  with the table open.
+- Polar diagram on an iPhone in landscape: the switch, the wind speeds and the record button
+  share one row, so the diagram is larger. With large text the record button keeps its
+  whole text.
+- Polar diagram: the legend lists only the wind speeds that have data in the table.
+- Polar diagram: the angle labels stand outside the end of their line, so 170° and 180° no
+  longer run into each other; where the diagram is small (an iPhone in landscape) only every
+  30° and every other speed on the axis is labelled, and the diagram is a little larger.
+- Polar diagram: a switch in the View sheet shows the wind speed in m/s in the chips, the
+  table and the legend.
+- Polar diagram at dusk and night: each wind speed has its own line pattern, shown in the
+  legend; a chosen wind speed is bright and thick above the others.
+
+### Fixed
+- iPad: pulling the corner of a Dashboard or Tactics panel follows the finger smoothly, also to the side or down only.
+- A polar from Files that the app already has, also under another name, opens the one in the app. Before, an export
+  opened again became a second polar, and the changes in that did not reach your boat.
+- Polar's own messages and buttons are translated in all languages of the app.
+- The list of polars in Polar and Weather Routing opens at once; on an iPad it took two seconds.
+- Watchdog saves an alarm at once when you add, change, switch or delete it; before only when the app went to the
+  background, so it was lost when the app stopped while in front. The unit of a value stands beside its field, and the
+  form of an alarm keeps its layout at the largest text size.
+- Polar and Weather Routing: the first digit replaces the boat speed of a cell, before you had to delete the old one
+  first. Polar shows Save in place of Done while a change is not saved. At a large text size the speeds in Polar's
+  table are no longer cut off.
+- The toolbar and its menu show a check mark for Radar while a radar window or the radar on the chart is open; pypilot
+  loses its check mark when its window is closed with Done.
+- Tactics: Set Tactics Mark a second time moves the mark; it did nothing while there was one.
+- Polar opened an old loose copy of your polar from Files while Weather Routing used another one with the same name; now
+  it opens the one in the app. The polar page of Weather Routing has Done.
+- The table of a polar, in Polar and in Weather Routing: a slow swipe, a long press or a tap on a heading no longer
+  selects cells in black; a swipe scrolls.
+- The Dashboard stays in the list of plugins when it is switched off, in every language. In all languages but
+  English it went away and could not be switched on again.
+- Closing the properties of a waypoint no longer rounds its position when you did not change it.
+- Settings > Routes and Marks: the icons of new waypoints and marks can be seen in dark mode, at dusk
+  and at night.
+- Autopilot Route: the button that reverses the route fits at large text sizes.
+- My Charts: a chart file (.kap and others) in the list of chart folders showed "No access" and no
+  chart. The app now uses the folder it is in. A folder that shows no charts says why: not found,
+  no access (choose it again), or no charts OpenCPN can read.
+- A long press on the chart no longer asks to allow pasting. The menu has one line Paste when
+  there is text on the clipboard, for a waypoint, a route or a track; only that line reads it. Without
+  one of those on the clipboard it says so. Pasting no longer warns about the scale for nothing.
+- After a question of iOS or a look at another app the open chart menu stayed on the screen and
+  a choice in it (AIS Target Query, for example) did nothing. The menu now closes.
+- A message shown right after the answer to another one could stay invisible, with the app waiting for it.
+- Settings: rows no longer move a little when day, dusk and night change while a page is open, and the
+  waypoint icons and a grey line under Connections change colour too.
+- The true heading no longer runs away when a compass sending HDG takes over from one sending HDT.
+- Tactics: Polar on the chart also draws with a route that is active in OpenCPN. A waypoint bearing
+  from the boat (RMB) goes first.
+- Settings opened right after the start was sometimes there but could not be seen.
+- A change between day, dusk and night with Settings open: the form of a connection, the list in
+  Chart Groups and the chart behind Plugins and About and Repair follow, instead of staying in the
+  old colours.
+- Navico Autopilot, settings in English: the text of the Change buttons fits in the button.
+- Radar (radar_pi) on an iPhone: its window was drawn too wide, with Menu and the zoom buttons cut
+  off, and the night colours covered only its left half.
+- GRIB on a narrow iPhone with the 12-hour clock: the Next button is beside the time again.
+- The Navico autopilot's settings: labels are no longer broken in the middle of a word.
+- The grabber of a sheet is easier to catch: it also takes a finger just above the edge, and a
+  sheet with a title on two lines, such as that of Tactics, can be dragged by its title.
+- The tabs of the bars and boxes put away no longer lie on top of each other or behind a bar that
+  is shown: the route box could not be brought back when the zoom bar was on the same side.
+- A route that Autopilot Route follows shows Deactivate in its menu and in Routes, not Activate.
+- Activating a route brings back a route box that was put away.
+- A short tap on a toolbar button while a menu was open showed "Customise Toolbar" instead of
+  doing what the button does. On an iPad the keyboard no longer comes up when such a menu closes.
+- The app could end when a plugin, such as the radar, drew AIS targets in its own window.
+- A window opened from one that stays on top came up out of sight under it, such as Snapshots
+  and the values in the Navico autopilot's settings. A tap on Close then ended the app. The new
+  window is on top now, and the one under it waits until it is closed.
+- Navico autopilot's settings on a narrower iPhone: the buttons at the bottom were not there.
+- The keyboard no longer comes up together with a menu.
+- On a Mac the tooltip of a button could not be read in dark mode, dusk and night (white on
+  light yellow); it now follows the colour scheme.
+- Chart groups keep their charts after an update of the app, and the first start after an
+  update no longer rebuilds the chart database.
+- The app no longer stops responding for seconds when Climatology opens, at the first
+  weather route calculation, and when several weather routes are nearly done.
+- Tactics keeps its polar file after an update of the app.
+- The wind barb and polar Tactics draws at the boat were mostly hidden under the boat symbol;
+  they now have their desktop size.
+- Charts in the app's own folders are no longer prepared again after each update of the app,
+  and the files earlier versions left behind (prepared charts, icons) are removed once.
+- Send to GPS over a network connection: nobody listening is reported at once instead of after
+  10 seconds, the window responds and can be cancelled while it connects, and a route is no
+  longer reported as transmitted when there was no connection. A waypoint can be sent too.
+- After adding or removing an instrument in the Dashboard most of the chart stayed black until
+  the device was turned.
+- While ENC charts are prepared, the spinner under the progress window no longer flashes for
+  each chart; it shows only when one chart takes longer than 3 seconds.
+- Navico Autopilot's toolbar button no longer has a white square behind its icon.
+- Settings opens about three times faster from the second time on.
+- Done in Settings closes about twice as fast again when nothing that needs a redraw
+  was changed.
+- Done in Settings closes about four times faster: the app no longer restyles every
+  window when the colour scheme stays the same.
+- The search field in Download Charts fills the width again after turning the device.
+- Route from Here in the chart menu starts the route where you pressed, also low on the
+  screen. It could start a good way higher up.
+- Switching on o-charts in Settings > Plugins no longer closes the app.
+- At dusk and at night the white status bar no longer flashes back when a sheet closes, and the
+  controls no longer move with it.
+- Route box: Deactivate also removes the temporary route of Navigate To Here, also when the
+  Autopilot Route plugin followed it.
+- Autopilot Route: the plugin's red line to the target is drawn on the chart again, and the route
+  box shows "Autopilot" while the plugin follows the route.
+- Charts: with CM93, open ocean far zoomed out shows as deep water again, not green as a drying
+  area.
+- The zoom bar and the status box stay at the same height when the chart bar goes (a single chart
+  in view) and comes back while the chart is moved.
+- Route box: with the Autopilot Route plugin on, an active route shows in the route box, in the
+  app's own style, with Deactivate in its settings; the plugin's black Active Route panel is gone.
+- Ending the app while a message or a sheet is open no longer gives a crash, also on a Mac.
+- Opening an MBTiles chart from Files no longer crashes when another MBTiles chart on the
+  screen is still loading.
+- Charts: with CM93, large grey areas no longer stay in view far zoomed out when the chart
+  reaches below 80° south (seen around Australia and the Pacific).
+- Charts: with CM93, zooming in no longer leaves trails of earlier coastlines and text on iPhone and iPad
+  (seen around Robert Island). Parts without chart data at that scale are grey, as on the desktop.
+- Charts: with CM93, zooming in where a red chart outline shows now shows that chart. In some
+  areas (for example around Cape Town) only the outlines and the plain world map were drawn.
+- Tactics and Dashboard laid out as a row: the panel stays on the screen beside the
+  toolbar; instruments that do not fit scroll sideways with a swipe.
+- Tactics and Dashboard: after adding or removing an instrument in the quick settings, a
+  floating panel takes the height its instruments need instead of squeezing them.
+- The zoom bar and the status box sit just above the chart bar again, in line with the
+  tabs of hidden bars, instead of a finger's width higher.
+- GRIB: the time slider next to the play button shows at full width; only its knob
+  showed, as a half white circle.
+- Connection editor: a tap on a field low in the editor no longer pushes Cancel and Done
+  under the status bar; the form scrolls and the bar stays at the top.
+- In another language than English, the Dashboard button on the toolbar shows its own
+  icon instead of the puzzle piece.
+- Weather Routing list: with larger text the routing line continues on a second line instead
+  of being cut off.
+- AIS targets are drawn at the same size relative to the own ship as on desktop. They were a
+  third of that size on iPhone and half on iPad.
+- Settings > Units on a small iPhone: typing the magnetic variation no longer pushes the page with Done under the status bar; the page scrolls instead.
+- Weather Routing configuration: with large text on a small iPhone the date no longer runs under the GRIB Time button; the button moves under the date when the row does not fit.
+- In lists with a grey second line (such as WatchDog's New Alarm), a description that does not fit continues on a second line instead of being cut off, also with large text.
+- Saving a polar no longer leaves an empty file without .pol next to the saved polar.
+- At dusk and at night the buttons of an alert are red like its title and text; a single OK button stayed white.
+- Climatology: the toolbar button no longer stays pressed after the window is closed.
+- Opening a large file, or one that iCloud still has to download, no longer freezes the
+  app while it is copied or unpacked.
+- An MBTiles base chart stays visible under vector chart cells that are still loading,
+  instead of an empty area until they are ready.
+- A window opened from the long-press menu can open a second one (a message, a
+  question) without the app stopping.
+- A choice in the long-press menu that comes after the menu has closed is ignored,
+  instead of crashing the app.
+- MBTiles overlays, such as sea marks, show on top of vector charts again.
+- On an iPad, Load in the file menu of Polar opens the file picker again.
+- A quick tap on the number pad while it closes no longer puts a digit in another field.
+- The GRIB panel keeps its layout when you switch between day, dusk and night or turn the
+  device: on an iPad its buttons stay in one row and the panel keeps its rounded corners,
+  also when opened again; on an iPhone "Data at cursor position" no longer breaks into
+  ever narrower lines.
+- On an iPad, the GRIB message ("No valid GRIB file") is no longer half hidden under the
+  SOG/COG box: it sits above the boxes and the GRIB panel, and is red at dusk and night.
+- Closing the short Dashboard or Tactics screen no longer keeps a copy of the screen in
+  memory each time.
+- Adding or removing an instrument on the short Dashboard or Tactics screen can no longer
+  close the app when the panel is rebuilt meanwhile.
+- Polar again opens with the file you loaded last, also when you load a file you used
+  before after saving under another name.
+- After Done in the short screen of a Dashboard or Tactics panel, the panel stays in its
+  own place, also after switching day and night colours; it no longer moves to the top
+  of the screen over the north-up and GPS buttons, or to the bottom right corner.
+- A second long press on a Dashboard or Tactics panel while its short screen is open no
+  longer opens a second screen over it.
+- A long press on a Tactics panel opens its short screen again, not the Tactics menu.
+- With several dashboards, Plugins > Dashboard > Preferences opens the panel you chose, not
+  the first one.
+- A long dashboard name is shown in full in the list and at the top of its short screen, on
+  two or three lines when needed, also with the largest text.
+- With the largest text on a small iPhone, a long instrument name in the short screen of a
+  Dashboard or Tactics panel takes two lines instead of being cut off.
+- The short screen of a Dashboard or Tactics panel shows the same pictures as "Add
+  instrument", so a dial and a text instrument with the same name can be told apart.
+- Done in the short screen of a Dashboard or Tactics panel no longer turns half the chart
+  black for a moment, and the rebuilt panel keeps its rounded corners and its place below
+  the toolbar.
+- Instruments added to a Tactics panel in its short screen are kept when the app is
+  closed right after Done.
+- Polar diagram with large text: the speeds on the axis no longer run into each other
+  or into the circles, and the legend keeps clear of the axis.
+- High contrast chart colours no longer turn the menus and panels red: they keep the day or
+  night look.
+- CM93 charts show the same detail as on the desktop at the same scale: zoomed out, light
+  flares and platforms no longer cover the chart.
+- Quitting the app on the Mac while ENC charts are being prepared no longer crashes it; the
+  remaining charts are prepared later.
+- "Remove Folder" strikes the folder through at once, and Done right after it removes the
+  folder.
+- A chart folder that was away when the app started shows its charts again once it is back,
+  without "Update Charts".
+- After "Update Charts", a folder that now holds o-charts charts shows
+  "o-charts"; .oesenc and .oeevc charts count as o-charts too.
+- Settings look for o-charts in at most 5000 files and folders of a chart folder.
+- Routes, Tracks and Marks no longer show a grey "No routes" over a list that has
+  routes; an empty list shows it at once.
+- On an iPhone in landscape, a Tactics or Dashboard panel with more instruments than fit
+  scrolls with a swipe up or down, so the last instrument can be read.
+- A Tactics or Dashboard panel stays floating after Preferences or after turning it
+  vertical or horizontal: a double tap on its title no longer fixes it above the toolbar.
+- Tactics: a panel with a history instrument (Average Wind, Polar Performance, Wind or Baro
+  History) shows all its instruments; the history instrument took the whole panel height and
+  pushed the instruments below it out of view.
+- Tactics: Polar Performance in a narrow panel shows its title (now "Polar"), the percentage,
+  STW (fewer decimals), then max, avg. and avg. TWA with short labels, each on its own line; they
+  overlapped on a single line. The export button no longer covers the top of the graph.
+- On an iPad, a tap on Done of a window while a popover over it is open no longer closes
+  the window and leaves the popover behind.
+- On an iPad at dusk and night, the arrow of a popover has its thin edge, so it shows over
+  a dark window.
+- A row of choices that only just fits (large text) no longer cuts off the last letter of
+  its last choice.
+- Lights on CM93 charts have a clear ring round them again on the iPhone,
+  as on the desktop; buoys and soundings are unchanged.
+- Closing the app after the radar window was open no longer ends in a crash.
+- Chart Downloader: the page no longer gains empty space at the bottom each time it is
+  laid out again, for example after turning the device.
+- Chart Downloader: a long chart name takes two lines instead of being cut off at the
+  end; a name that is still too long is shortened in the middle.
+- Chart Downloader: a catalogue older than a day is updated when you open it. A chart that
+  fails to download is tried once more after updating the catalogue.
+- Chart Downloader: after a download no other charts are selected, and after a failed
+  download the rows keep their look.
+- Chart Downloader: the list keeps its place after a download and after Update catalogue.
+- WatchDog: the alarm list and New alarm are in Dutch with full names, and each alarm
+  has a switch at the right that turns it on or off; the setting stays after a restart.
+- WatchDog: the list no longer shows an English row for a moment when it opens, and
+  a new alarm or Delete all shows in the list at once.
+- Climatology: the loading window keeps its height with the largest text; a long file
+  name no longer gets cut off.
+- GRIB: the panel slides up from the bottom in one movement once it is ready, without
+  the Working indicator or a yellow strip on the chart first.
+- Full-screen sheets such as Weather Routing, Polar, Climatology, the Dashboard preferences
+  and the boat editor come up from the bottom with a grabber; drag to any height, swipe down
+  to close.
+- WatchDog: an alarm that went off stays readable in the dusk and night looks (bright and
+  bold); "Reset All" is "Alle terugstellen" in Dutch.
+- The chart bar stays on after a restart; it went away when the app had been closed while
+  only one chart was in view. A chart bar you switched off yourself stays off.
+- My charts no longer lists the same chart folder twice after the app was reinstalled.
+- Switching to the night look with large text: the SOG and COG box turns red together with
+  the chart, without a white flash.
+- Chart outlines are on, so the charts of a newly added folder show as outlines when zoomed
+  out; they used to appear only when zoomed in close. The setting stays yours after this.
+- On an iPad, a long press on another chart bar key right after tapping beside the chart
+  information opens the new information; it used to be lost while the first one closed.
+- Started in the night look, one tap on the moon gives dusk, in the chart and in the panels,
+  also after turning the iPad; a second tap gives day. The first tap used to turn the chart to
+  day while the panels stayed dark.
+- MBTiles charts now show where there is no vector chart, under the vector charts, instead of
+  only their outlines.
+- Number fields show the iOS number pad; at dusk and night a red number pad, red on black.
+  A Done bar above the pad closes it. On an iPad by day the keyboard stays as it was.
+- In Spanish, French, German, Swedish and Italian, My Charts ("No access", "Remove Folder",
+  "Choose Folder Again"), the AIS list, chart information, the polar diagram and the
+  weather routing progress no longer show English words.
+- "Starting OpenCPN…" stays whole with the largest text on a small iPhone: it takes two
+  lines instead of being cut off at both sides.
+
 ## [Build 13.2.3] - 2026-12-06
 
 ### Fixed

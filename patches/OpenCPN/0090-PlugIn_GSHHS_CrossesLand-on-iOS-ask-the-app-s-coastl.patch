@@ -1,0 +1,42 @@
+From 8e0301f1cbc456ba170e57c42733d0f2c7d7c7e3 Mon Sep 17 00:00:00 2001
+From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 02:03:51 +0100
+Subject: [PATCH] PlugIn_GSHHS_CrossesLand: on iOS, ask the app's coastline
+
+The app tests with the shapefile basemap and an index, so a harbour is not
+miles inland as in the crude GSHHS data. Other platforms are not changed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/src/ocpn_plugin_gui.cpp | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/gui/src/ocpn_plugin_gui.cpp b/gui/src/ocpn_plugin_gui.cpp
+index 28362ee5f..c09573c53 100644
+--- a/gui/src/ocpn_plugin_gui.cpp
++++ b/gui/src/ocpn_plugin_gui.cpp
+@@ -744,6 +744,11 @@ wxString getUsrHeightUnit_Plugin(int unit) { return getUsrHeightUnit(unit); }
+ 
+ double fromDMM_PlugIn(wxString sdms) { return fromDMM(sdms); }
+ 
++#ifdef __OCPN__IOS__
++// The coast of the basemap, with an index (app/ios/coast_ios.cpp).
++bool ocpnios_CrossesLand(double lat1, double lon1, double lat2, double lon2);
++#endif
++
+ bool PlugIn_GSHHS_CrossesLand(double lat1, double lon1, double lat2,
+                               double lon2) {
+   // TODO: Enable call to gShapeBasemap.CrossesLand after fixing performance
+@@ -756,6 +761,9 @@ bool PlugIn_GSHHS_CrossesLand(double lat1, double lon1, double lat2,
+     gshhsCrossesLandInit();
+     loaded = true;
+   }
++#ifdef __OCPN__IOS__
++  return ocpnios_CrossesLand(lat1, lon1, lat2, lon2);
++#endif
+   return gshhsCrossesLand(lat1, lon1, lat2, lon2);
+   //}
+ }
+-- 
+2.54.0 (Apple Git-157)
+

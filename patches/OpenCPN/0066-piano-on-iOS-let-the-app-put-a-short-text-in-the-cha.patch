@@ -1,0 +1,99 @@
+From 7086b03960ecb916a848be76419861fa6d190f4b Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 21:17:43 +0100
+Subject: [PATCH] piano: on iOS, let the app put a short text in the chart bar
+ keys
+
+The chart bar keys are coloured bars without text: the colour tells the
+kind of chart (green ENC, blue raster, yellow CM93, purple MBTiles). On a
+phone that colour code is hard to learn, so the iOS app can show the
+chart type ("ENC", "CM93") and optionally the scale in each key.
+
+Two hooks, both only under __OCPN__IOS__:
+- Piano::DrawGLSL calls ocpnios_ChartBarKeyText() once per key after the
+  keys are drawn, with the state that sets the key's colour (active,
+  eclipsed); the app chooses the text and its colour and draws it.
+- Piano::GetHeight() asks ocpnios_ChartBarKeyHeight() for the height of
+  the keys, so the bar can make room for a second line (the scale).
+
+Other platforms are not affected: the code is not built there.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/src/piano.cpp               | 17 +++++++++++++++++
+ model/include/model/ios_hooks.h |  6 ++++++
+ 2 files changed, 23 insertions(+)
+
+diff --git a/gui/src/piano.cpp b/gui/src/piano.cpp
+index d2d877f27..ef442057f 100644
+--- a/gui/src/piano.cpp
++++ b/gui/src/piano.cpp
+@@ -481,6 +481,20 @@ void Piano::DrawGLSL(int off) {
+ 
+   glDisable(GL_BLEND);
+ 
++#ifdef __OCPN__IOS__
++  // iOS: a short text in each key (the chart type, optionally its scale),
++  // chosen and drawn by the app.
++  for (int i = 0; i < nKeys; i++)
++    ocpnios_ChartBarKeyText(m_parentCanvas->GetglCanvas()->m_gldc, KeyRect[i],
++                            off, m_composite_array[i].chart_family,
++                            m_composite_array[i].chart_type,
++                            m_composite_array[i].chart_scale,
++                            IsAnyActiveChartInPianoKeyElement(
++                                m_composite_array[i]),
++                            IsAllEclipsedChartInPianoKeyElement(
++                                m_composite_array[i]));
++#endif
++
+   // draw the bitmaps, if any
+   if (GetPianoMode() == PIANO_MODE_LEGACY) {
+     vc = tc = 0;
+@@ -991,6 +1005,9 @@ int Piano::GetHeight() {
+     height = wxMax(height, 10);
+   }
+   height *= g_Platform->GetDisplayDensityFactor();
++#ifdef __OCPN__IOS__
++  height = ocpnios_ChartBarKeyHeight(height);  // room for a second text line
++#endif
+   height += BarInsetBottom(m_parentCanvas);
+ 
+ #ifdef __ANDROID__
+diff --git a/model/include/model/ios_hooks.h b/model/include/model/ios_hooks.h
+index 4958910b9..4371681fe 100644
+--- a/model/include/model/ios_hooks.h
++++ b/model/include/model/ios_hooks.h
+@@ -37,6 +37,7 @@ class LLRegion;
+ struct DateTimeFormatOptions;
+ class MyConfig;
+ class ViewPort;
++class ocpnDC;
+ class wxAuiManager;
+ class wxCheckBox;
+ class wxColour;
+@@ -46,6 +47,7 @@ class wxDialog;
+ class wxFrame;
+ class wxGridCellRenderer;
+ class wxPanel;
++class wxRect;
+ class wxScrolledWindow;
+ class wxSizer;
+ class wxSizerFlags;
+@@ -62,6 +64,9 @@ void ocpnios_AddSourceButtons(wxWindow* panel, wxSizer* vbox,
+ void ocpnios_ApplySchemeColors(wxFrame* frame);
+ void ocpnios_ChartBarInfo(ChartCanvas* cc, int key,
+                           const std::vector<int>& db_indexes, int scale);
++void ocpnios_ChartBarKeyText(ocpnDC& dc, const wxRect& key, int y, int family,
++                             int type, int scale, bool active,
++                             bool eclipsed);
+ void ocpnios_ConfigLocaleResetOnce(MyConfig* cfg);
+ void ocpnios_ConfigTextScaleDefault(MyConfig* cfg);
+ wxString ocpnios_DisplayPath(const wxString& path);
+@@ -91,6 +96,7 @@ void ocpnios_OnStartupDone();
+ /** Height of the home indicator strip under the chart bar, in canvas pixels
+  * (the chart itself runs under it to the screen edge). */
+ int ocpnios_ChartBarInsetBottom(wxWindow* canvas);
++int ocpnios_ChartBarKeyHeight(int height);
+ int ocpnios_OverlayInsetLeft(wxWindow* canvas, int top, int bottom);
+ int ocpnios_OverlayInsetRight(wxWindow* canvas, int top, int bottom);
+ wxColour ocpnios_PluginCardBg();

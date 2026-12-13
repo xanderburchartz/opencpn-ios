@@ -1,14 +1,14 @@
-// o-charts_pi op iOS: de FIFO-aanroepen van de plugin binnen de app afhandelen.
+// o-charts_pi on iOS: handle the plugin's FIFO calls inside the app.
 //
-// Alleen ingesloten in het Linux/macOS-deel van Osenc.cpp en oernc_inStream.cpp (zie
-// patches/o-charts_pi/0001-ios.patch), en aan het eind van dat deel weer opgeheven met
-// ocharts_ios_pipe_end.h. Daartussen gaan open/mkfifo/write/read/close/unlink naar
+// Only included in the Linux/macOS part of Osenc.cpp and oernc_inStream.cpp (see
+// patches/o-charts_pi/0001-ios.patch), and lifted again at the end of that part with
+// ocharts_ios_pipe_end.h. In between, open/mkfifo/write/read/close/unlink go to
 // ocharts_ios_pipe.cpp:
-//   - open(PUBLIC) lukt alleen als de ontsleuteling draait (anders ENXIO, zoals wanneer
-//     oexserverd niet loopt);
-//   - write() op de publieke "FIFO" geeft het verzoek ongewijzigd aan ocios_request();
-//   - open/read/close op de private "FIFO" lezen de antwoordstroom (ocios_stream_read).
-// Echte bestandsdescriptors en paden gaan ongewijzigd naar het systeem.
+//   - open(PUBLIC) only succeeds when the decryption runs (else ENXIO, as when
+//     oexserverd does not run);
+//   - write() on the public "FIFO" hands the request unchanged to ocios_request();
+//   - open/read/close on the private "FIFO" read the answer stream (ocios_stream_read).
+// Real file descriptors and paths go to the system unchanged.
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
@@ -23,7 +23,7 @@ ssize_t OcIosPipeWrite(int fd, const void* buf, size_t n);
 ssize_t OcIosPipeRead(int fd, void* buf, size_t n);
 int OcIosPipeClose(int fd);
 int OcIosPipeUnlink(const char* path);
-// oernc_inStream.cpp roept unlink() aan met een wxString.
+// oernc_inStream.cpp calls unlink() with a wxString.
 template <class S, class = decltype(static_cast<const char*>(
                                   ((const S*)nullptr)->mb_str()))>
 int OcIosPipeUnlink(const S& path) {

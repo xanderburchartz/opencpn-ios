@@ -13,7 +13,7 @@ msgstr ""
 msgid "%1 charts"
 msgstr "%1 sjökort"
 
-#: options_ios.cpp
+#: chart_info_ios.cpp, options_ios.cpp
 msgid "%d charts"
 msgstr "%d sjökort"
 
@@ -25,6 +25,18 @@ msgstr "%d av %d"
 msgid "1 chart"
 msgstr "1 sjökort"
 
+#: wr_sheet_ios.cpp
+msgid "A line for each wind angle, against the wind speed at the top. Pink and light blue: the best angles."
+msgstr "En linje per vindvinkel, mot vindhastigheten högst upp. Rosa och ljusblått: de bästa vinklarna."
+
+#: wr_sheet_ios.cpp
+msgid "A line for each wind speed, from blue (light) to red (strong). Pink and light blue: the best angles."
+msgstr "En linje per vindhastighet, från blått (svag) till rött (stark). Rosa och ljusblått: de bästa vinklarna."
+
+#: wr_sheet_ios.cpp
+msgid "A smaller step computes longer and follows the coast closer."
+msgstr "Ett kortare steg räknar längre och följer kusten bättre."
+
 #: options_ios.cpp
 msgid "AIS Display"
 msgstr "AIS-visning"
@@ -33,9 +45,41 @@ msgstr "AIS-visning"
 msgid "About and Repair"
 msgstr "Om och reparera"
 
+#: wr_sheet_ios.cpp
+msgid "Add Angle"
+msgstr "Lägg till vinkel"
+
 #: options_ios.cpp
 msgid "Add Folder"
 msgstr "Lägg till mapp"
+
+#: wr_sheet_ios.cpp
+msgid "Add Polar"
+msgstr "Lägg till polar"
+
+#: wr_sheet_ios.cpp
+msgid "Add Position"
+msgstr "Lägg till position"
+
+#: wr_sheet_ios.cpp
+msgid "Add Wind Speed"
+msgstr "Lägg till vindhastighet"
+
+#: wr_sheet_ios.cpp
+msgid "Add and Compute"
+msgstr "Lägg till och beräkna"
+
+#: wr_sheet_ios.cpp
+msgid "Add without Computing"
+msgstr "Lägg till utan att beräkna"
+
+#: wr_sheet_ios.cpp
+msgid "Air Pressure"
+msgstr "Lufttryck"
+
+#: wr_sheet_ios.cpp
+msgid "Air Temperature"
+msgstr "Lufttemperatur"
 
 #: plugin_rows_ios.cpp
 msgid "Alarms for anchor, course and more"
@@ -45,9 +89,69 @@ msgstr "Larm för ankring, kurs med mera"
 msgid "Alerts and Sounds"
 msgstr "Varningar och ljud"
 
+#: wr_sheet_ios.cpp
+msgid "All Alternatives"
+msgstr "Alla alternativ"
+
+#: wr_sheet_ios.cpp
+msgid "All departures"
+msgstr "Alla avgångar"
+
+#: wr_sheet_ios.cpp
+msgid "All positions"
+msgstr "Alla positioner"
+
+#: wr_sheet_ios.cpp
+msgid "All routings"
+msgstr "Alla beräkningar"
+
+#: wr_sheet_ios.cpp
+msgid "All routings and positions are replaced"
+msgstr "Alla rutter och positioner ersätts"
+
 #: source_scan.cpp
 msgid "All sources found are already configured."
 msgstr "Alla hittade källor är redan inställda."
+
+#: wr_sheet_ios.cpp
+msgid "Also in the List"
+msgstr "Även i listan"
+
+#: wr_sheet_ios.cpp
+msgid "Alternatives"
+msgstr "Alternativ"
+
+#: wr_sheet_ios.cpp
+msgid "Anchoring"
+msgstr "Tillåt ankring"
+
+#: wr_sheet_ios.cpp
+msgid "Angle to the wind, and wind speed from 0 to 40 kn. Filled: this polar is the fastest. Dotted: where it can be used."
+msgstr "Vinkel mot vinden och vindhastighet från 0 till 40 kn. Fylld: denna polar är snabbast. Prickad: där den kan användas."
+
+#: polar_ios.cpp
+msgid "Another Name"
+msgstr "Annat namn"
+
+#: wr_sheet_ios.cpp
+msgid "Apparent Wind"
+msgstr "Skenbar vind"
+
+#: wr_sheet_ios.cpp
+msgid "Arrival"
+msgstr "Ankomst"
+
+#: wr_sheet_ios.cpp
+msgid "As added"
+msgstr "Som tillagda"
+
+#: wr_sheet_ios.cpp
+msgid "At most apart (0: any)"
+msgstr "Högst isär (0: alla)"
+
+#: wr_sheet_ios.cpp
+msgid "At the Finger"
+msgstr "Vid fingret"
 
 #: toolbar_ios.cpp
 msgid "Automatically"
@@ -57,17 +161,53 @@ msgstr "Automatiskt"
 msgid "Autopilot Route"
 msgstr "Autopilot Route"
 
+#: status_panel.cpp
+msgid "Autopilot Route does not follow this route: no position."
+msgstr "Autopilot Route följer inte rutten: ingen position."
+
+#: status_panel.cpp
+msgid "Autopilot Route does not follow this route: you are past its end."
+msgstr "Autopilot Route följer inte rutten: du har passerat dess slutpunkt."
+
 #: plugin_rows_ios.cpp
 msgid "Available"
 msgstr "Tillgängliga"
+
+#: wr_sheet_ios.cpp
+msgid "Average SOG"
+msgstr "Medel-SOG"
+
+#: wr_sheet_ios.cpp
+msgid "Average STW"
+msgstr "Medel-STW"
+
+#: wr_sheet_ios.cpp
+msgid "Average Speed"
+msgstr "Medelfart"
+
+#: wr_sheet_ios.cpp
+msgid "Avoid Boundaries"
+msgstr "Undvik gränsområden"
+
+#: wr_sheet_ios.cpp
+msgid "Avoid Cyclone Tracks"
+msgstr "Undvik cyklonbanor"
+
+#: wr_sheet_ios.cpp
+msgid "Avoid Land"
+msgstr "Undvik land"
 
 #: plugin_rows_ios.cpp
 msgid "B&G and Simrad over NMEA 2000"
 msgstr "B&G och Simrad via NMEA 2000"
 
-#: connections_ios.cpp, dashboard_prefs_ios.cpp, options_ios.cpp
+#: connections_ios.cpp, dashboard_prefs_ios.cpp, options_ios.cpp, wr_sheet_ios.cpp
 msgid "Back"
 msgstr "Tillbaka"
+
+#: dialogs_ios.cpp
+msgid "Background map and coastline"
+msgstr "Bakgrundskarta och kustlinje"
 
 #: status_panel.cpp
 msgid "Bar"
@@ -81,17 +221,69 @@ msgstr "Fält"
 msgid "Beep"
 msgstr "Pip"
 
+#: toolbar_edit_ios.cpp
+msgid "Behind More"
+msgstr "Bakom Mer"
+
+#: wr_sheet_ios.cpp
+msgid "Best Angles upwind and downwind"
+msgstr "Bästa vinklar på kryss och läns"
+
+#: wr_sheet_ios.cpp
+msgid "Best Comfort"
+msgstr "Bästa komfort"
+
+#: wr_sheet_ios.cpp
+msgid "Boat"
+msgstr "Båt"
+
+#: wr_sheet_ios.cpp
+msgid "Boat Position"
+msgstr "Båtens position"
+
+#: wr_sheet_ios.cpp
+msgid "Boat Speed"
+msgstr "Båtfart"
+
+#: wr_sheet_ios.cpp
+msgid "Boat speed in kn. Tap a speed to change it, an angle or a wind speed to delete it. Grey: filled in from the values around it."
+msgstr "Båtfart i kn. Tryck på en fart för att ändra den, på en vinkel eller vindhastighet för att radera den. Grått: ifyllt från värdena runt om."
+
+#: wr_sheet_ios.cpp
+msgid "Boat's Place as Position"
+msgstr "Båtens plats som position"
+
+#: wr_sheet_ios.cpp
+msgid "Boats"
+msgstr "Båtar"
+
 #: options_ios.cpp
 msgid "Both"
 msgstr "Båda"
+
+#: wr_sheet_ios.cpp
+msgid "Both Tacks"
+msgstr "Båda bogarna"
 
 #: options_ios.cpp
 msgid "Built in"
 msgstr "Inbyggd"
 
+#: wr_sheet_ios.cpp
+msgid "Bumpy"
+msgstr "Guppigt"
+
 #: options_ios.cpp
 msgid "COG predictor (min)"
 msgstr "COG-vektor (min)"
+
+#: ais_list_ios.cpp
+msgid "Centre and close"
+msgstr "Centrera och stäng"
+
+#: chart_info_ios.cpp
+msgid "Chart"
+msgstr "Sjökort"
 
 #: options_ios.cpp
 msgid "Chart Buttons"
@@ -121,6 +313,10 @@ msgstr "Sjökortets riktning"
 msgid "Chart text size"
 msgstr "Textstorlek"
 
+#: open_in_ios.cpp
+msgid "Charts added"
+msgstr "Sjökort tillagda"
+
 #: options_ios.cpp
 msgid "Charts and Tides"
 msgstr "Sjökort och tidvatten"
@@ -129,17 +325,141 @@ msgstr "Sjökort och tidvatten"
 msgid "Charts from o-charts.org"
 msgstr "Sjökort från o-charts.org"
 
+#: wr_sheet_ios.cpp
+msgid "Choose"
+msgstr "Välj"
+
+#: options_ios.cpp
+msgid "Choose Folder Again"
+msgstr "Välj mapp igen"
+
+#: wr_sheet_ios.cpp
+msgid "Choose From and To"
+msgstr "Välj Från och Till"
+
+#: wr_sheet_ios.cpp
+msgid "Choose Polar..."
+msgstr "Välj polar..."
+
+#: wr_sheet_ios.cpp
+msgid "Choose Position"
+msgstr "Välj position"
+
+#: wr_sheet_ios.cpp
+msgid "Choose Time"
+msgstr "Välj tid"
+
+#: wr_sheet_ios.cpp
+msgid "Choose a routing under Routings"
+msgstr "Välj en beräkning under Beräkningar"
+
+#: status_panel.cpp
+msgid "Choose another route."
+msgstr "Välj en annan rutt."
+
 #: file_picker.mm
 msgid "Choose from Files"
 msgstr "Välj från Filer"
 
-#: plugin_rows_ios.cpp
+#: wr_sheet_ios.cpp
+msgid "Choose on Chart"
+msgstr "Välj på kortet"
+
+#: wr_sheet_ios.cpp
+msgid "Clear Filter"
+msgstr "Rensa filter"
+
+#: wr_sheet_ios.cpp
+msgid "Clear Results"
+msgstr "Rensa resultat"
+
+#: plugin_rows_ios.cpp, wr_sheet_ios.cpp
 msgid "Climatology"
 msgstr "Klimatologi"
+
+#: wr_sheet_ios.cpp
+msgid "Climatology from"
+msgstr "Klimatologi från"
+
+#: wr_sheet_ios.cpp
+msgid "Climatology: the usual wind of the month, where the GRIB ends."
+msgstr "Klimatologi: månadens vanliga vind där GRIB slutar."
+
+#: wr_sheet_ios.cpp
+msgid "Clouds"
+msgstr "Moln"
+
+#: wr_sheet_ios.cpp
+msgid "Colour to the Cursor"
+msgstr "Färg till markören"
+
+#: wr_sheet_ios.cpp
+msgid "Colour to the Destination"
+msgstr "Färg till målet"
+
+#: wr_sheet_ios.cpp
+msgid "Comfort"
+msgstr "Komfort"
+
+#: wr_sheet_ios.cpp
+msgid "Comfort Colours"
+msgstr "Komfortfärger"
+
+#: connections_ios.cpp
+msgid "Compass of this device"
+msgstr "Denna enhets kompass"
+
+#: wr_sheet_ios.cpp
+msgid "Computation"
+msgstr "Beräkning"
+
+#: wr_sheet_ios.cpp
+msgid "Compute Again"
+msgstr "Beräkna igen"
+
+#: wr_sheet_ios.cpp
+msgid "Compute All"
+msgstr "Beräkna alla"
+
+#: wr_sheet_ios.cpp
+msgid "Compute Polar from These"
+msgstr "Beräkna polar från dessa"
+
+#: wr_sheet_ios.cpp
+msgid "Computed at the same Time"
+msgstr "Beräknas samtidigt"
+
+#: wr_sheet_ios.cpp
+msgid "Computed with the old polar"
+msgstr "Beräknad med den gamla polaren"
+
+#: wr_progress_ios.cpp, wr_sheet_ios.cpp
+msgid "Computing"
+msgstr "Beräknar"
+
+#: wr_sheet_ios.cpp
+msgid "Computing Time"
+msgstr "Beräkningstid"
+
+#: wr_sheet_ios.cpp
+msgid "Contains"
+msgstr "Innehåller"
+
+#: wr_sheet_ios.cpp
+msgid "Continue without Data"
+msgstr "Fortsätt utan data"
 
 #: options_ios.cpp
 msgid "Copied"
 msgstr "Kopierat"
+
+#: plugin_rows_ios.cpp
+msgid "Course Predictor"
+msgstr "Kursprognos"
+
+#: wr_sheet_ios.cpp
+msgid "Course Step"
+msgstr "Kurssteg"
 
 #: options_ios.cpp
 msgid "Course averaged over this time"
@@ -157,6 +477,70 @@ msgstr "Dämpning kurs upp"
 msgid "Crash report"
 msgstr "Kraschrapport"
 
+#: wr_sheet_ios.cpp
+msgid "Create Simplified Route"
+msgstr "Skapa förenklad rutt"
+
+#: wr_sheet_ios.cpp
+msgid "Crossover Chart"
+msgstr "Crossover-diagram"
+
+#: wr_sheet_ios.cpp
+msgid "Cumulative"
+msgstr "Kumulativ"
+
+#: wr_sheet_ios.cpp
+msgid "Cumulative, no Calms"
+msgstr "Kumulativ, utan stiltje"
+
+#: wr_sheet_ios.cpp
+msgid "Current Arrows"
+msgstr "Strömpilar"
+
+#: wr_sheet_ios.cpp
+msgid "Current, average"
+msgstr "Ström, medel"
+
+#: wr_sheet_ios.cpp
+msgid "Current, highest"
+msgstr "Ström, högst"
+
+#: wr_sheet_ios.cpp
+msgid "Current, to the Course"
+msgstr "Ström mot kursen"
+
+#: wr_sheet_ios.cpp
+msgid "Currents"
+msgstr "Strömmar"
+
+#: wr_sheet_ios.cpp
+msgid "Currents Only"
+msgstr "Endast ström"
+
+#: wr_sheet_ios.cpp
+msgid "Cursor Position"
+msgstr "Markörposition"
+
+#: plugin_rows_ios.cpp
+msgid "Curved course line"
+msgstr "Böjd kurslinje"
+
+#: toolbar_ios.cpp
+msgid "Customise Toolbar…"
+msgstr "Anpassa verktygsfältet…"
+
+#: wr_sheet_ios.cpp
+msgid "Cyclones"
+msgstr "Cykloner"
+
+#: wr_sheet_ios.cpp
+msgid "Cyclones: Days around"
+msgstr "Cykloner: dagar omkring"
+
+#: wr_sheet_ios.cpp
+msgid "Cyclones: Months around"
+msgstr "Cykloner: månader omkring"
+
 #: options_ios.cpp
 msgid "Daily tracks"
 msgstr "Dagliga spår"
@@ -169,21 +553,109 @@ msgstr "Mörk"
 msgid "Dashboard"
 msgstr "Instrumentpanel"
 
+#: chart_info_ios.cpp
+msgid "Datum"
+msgstr "Datum"
+
+#: wr_sheet_ios.cpp
+msgid "Day"
+msgstr "Dag"
+
+#: wr_sheet_ios.cpp
+msgid "Daylight"
+msgstr "Dagsljus"
+
+#: wr_sheet_ios.cpp
+msgid "Days between"
+msgstr "Dagar emellan"
+
+#: wr_sheet_ios.cpp
+msgid "Delete All Positions"
+msgstr "Radera alla positioner"
+
+#: wr_sheet_ios.cpp
+msgid "Delete Angle"
+msgstr "Radera vinkel"
+
+#: wr_sheet_ios.cpp
+msgid "Delete Wind Speed"
+msgstr "Radera vindhastighet"
+
+#: wr_sheet_ios.cpp
+msgid "Departure outside the GRIB"
+msgstr "Avgång utanför GRIB"
+
 #: options_ios.cpp
+msgid "Depth soundings"
+msgstr "Djupsiffror"
+
+#: chart_info_ios.cpp, options_ios.cpp
 msgid "Depths"
 msgstr "Djup"
+
+#: wr_sheet_ios.cpp
+msgid "Destination not reached"
+msgstr "Målet nåddes inte"
+
+#: polar_ios.cpp, wr_sheet_ios.cpp
+msgid "Diagram"
+msgstr "Diagram"
+
+#: wr_sheet_ios.cpp
+msgid "Difficult"
+msgstr "Svårt"
+
+#: toolbar_edit_ios.cpp
+msgid "Direct Visible"
+msgstr "Direkt synliga"
+
+#: polar_ios.cpp
+msgid "Discard"
+msgstr "Kasta"
+
+#: polar_ios.cpp, wr_sheet_ios.cpp
+msgid "Discard Changes"
+msgstr "Släng ändringar"
+
+#: wr_sheet_ios.cpp
+msgid "Distance from Land"
+msgstr "Avstånd till land"
 
 #: status_panel.cpp
 msgid "Distance to destination"
 msgstr "Avstånd till mål"
 
+#: chartdldr_ios.cpp
+msgid "Download All"
+msgstr "Ladda ned alla"
+
 #: chartdldr_ios.cpp, options_ios.cpp
 msgid "Download Charts"
 msgstr "Ladda ner sjökort"
 
+#: wr_sheet_ios.cpp
+msgid "Download GRIB for This Area"
+msgstr "Hämta GRIB för området"
+
 #: plugin_rows_ios.cpp
 msgid "Download charts"
 msgstr "Ladda ner sjökort"
+
+#: wr_sheet_ios.cpp
+msgid "Downwind, Port Tack"
+msgstr "Undanvind, babords halsar"
+
+#: wr_sheet_ios.cpp
+msgid "Downwind, Starboard Tack"
+msgstr "Undanvind, styrbords halsar"
+
+#: wr_sheet_ios.cpp
+msgid "Duplicate"
+msgstr "Duplicera"
+
+#: wr_sheet_ios.cpp
+msgid "Duration"
+msgstr "Varaktighet"
 
 #: options_ios.cpp
 msgid "E"
@@ -193,9 +665,57 @@ msgstr "Ö"
 msgid "ETA at destination"
 msgstr "ETA vid mål"
 
+#: wr_sheet_ios.cpp
+msgid "Edit Routing"
+msgstr "Redigera beräkning"
+
+#: chart_info_ios.cpp
+msgid "Edition"
+msgstr "Utgåva"
+
+#: wr_sheet_ios.cpp
+msgid "Engine"
+msgstr "Motor"
+
+#: wr_sheet_ios.cpp
+msgid "Engine below"
+msgstr "Motor under"
+
+#: wr_sheet_ios.cpp
+msgid "Enter Position"
+msgstr "Ange position"
+
 #: options_ios.cpp
 msgid "Extended information"
 msgstr "Utökad information"
+
+#: wr_sheet_ios.cpp
+msgid "Extra Departures"
+msgstr "Extra avgångar"
+
+#: wr_progress_ios.cpp
+msgid "Failed"
+msgstr "Misslyckades"
+
+#: wr_sheet_ios.cpp
+msgid "Faster or slower by the Current"
+msgstr "Snabbare eller långsammare av ström"
+
+#: wr_sheet_ios.cpp
+msgid "Fastest"
+msgstr "Snabbast"
+
+#: chart_info_ios.cpp
+msgid "File"
+msgstr "Fil"
+
+#: chart_info_ios.cpp
+msgid "Files"
+msgstr "Filer"
+
+#: wr_sheet_ios.cpp
+msgid "Filter and Order"
+msgstr "Filter och ordning"
 
 #: connections_ios.cpp
 msgid "Filter sentences"
@@ -209,9 +729,21 @@ msgstr "Sök källor"
 msgid "Find sources..."
 msgstr "Sök källor..."
 
+#: connections_ios.cpp
+msgid "Fix the iPad in a mount, with the top of the screen straight ahead on the boat. Loose or at an angle, the heading is wrong."
+msgstr "Sätt fast iPad i ett fäste, med skärmens överkant rakt förut på båten. Löst eller snett blir kursen fel."
+
+#: connections_ios.cpp
+msgid "Fix the phone in a mount, with the top of the screen straight ahead on the boat. Loose or at an angle, the heading is wrong."
+msgstr "Sätt fast telefonen i ett fäste, med skärmens överkant rakt förut på båten. Löst eller snett blir kursen fel."
+
 #: status_panel.cpp
 msgid "Floating box"
 msgstr "Flytande ruta"
+
+#: options_ios.cpp
+msgid "Folder not found"
+msgstr "Mappen hittades inte"
 
 #: plugin_rows_ios.cpp
 msgid "Follow a route with the autopilot"
@@ -225,21 +757,69 @@ msgstr "Följ båten"
 msgid "For all connections"
 msgstr "För alla anslutningar"
 
+#: wr_sheet_ios.cpp
+msgid "For new routings. An existing routing has its own under Edit > Advanced."
+msgstr "För nya beräkningar. En befintlig har egna under Redigera > Avancerat."
+
+#: wr_sheet_ios.cpp
+msgid "From 0 to 180°"
+msgstr "Från 0 till 180°"
+
+#: wr_sheet_ios.cpp
+msgid "From Measurements"
+msgstr "Från mätningar"
+
 #: map_controls_ios.cpp
 msgid "GPS status"
 msgstr "GPS-status"
+
+#: open_in_ios.cpp
+msgid "GPX imported"
+msgstr "GPX importerad"
 
 #: plugin_rows_ios.cpp
 msgid "GRIB"
 msgstr "GRIB"
 
+#: wr_sheet_ios.cpp
+msgid "GRIB Wind"
+msgstr "GRIB-vind"
+
+#: wr_sheet_ios.cpp
+msgid "GRIB extended"
+msgstr "GRIB förlängd"
+
+#: open_in_ios.cpp
+msgid "GRIB off"
+msgstr "GRIB av"
+
 #: crash_report.mm
 msgid "GitHub issues are public."
 msgstr "GitHub-ärenden är offentliga."
 
+#: wr_sheet_ios.cpp
+msgid "Good"
+msgstr "Bra"
+
+#: wr_sheet_ios.cpp
+msgid "Graph"
+msgstr "Diagram"
+
 #: options_ios.cpp
 msgid "Group"
 msgstr "Grupp"
+
+#: wr_sheet_ios.cpp
+msgid "Gusts"
+msgstr "Byar"
+
+#: wr_sheet_ios.cpp
+msgid "Gusts, highest"
+msgstr "Byar, högst"
+
+#: wr_sheet_ios.cpp
+msgid "Gybes"
+msgstr "Gippar"
 
 #: map_controls_ios.cpp
 msgid "Head"
@@ -253,9 +833,45 @@ msgstr "Kurs (HDG)"
 msgid "Heading predictor (NM)"
 msgstr "Kursprediktor (NM)"
 
+#: wr_sheet_ios.cpp
+msgid "Hidden"
+msgstr "Dold"
+
+#: wr_sheet_ios.cpp
+msgid "Hide Route"
+msgstr "Dölj rutt"
+
 #: options_ios.cpp
 msgid "Hide after (seconds)"
 msgstr "Dölj efter (sekunder)"
+
+#: wr_sheet_ios.cpp
+msgid "Highest SOG"
+msgstr "Högsta SOG"
+
+#: wr_sheet_ios.cpp
+msgid "Highest STW"
+msgstr "Högsta STW"
+
+#: wr_sheet_ios.cpp
+msgid "Hours between"
+msgstr "Timmar emellan"
+
+#: wr_sheet_ios.cpp
+msgid "Humidity"
+msgstr "Luftfuktighet"
+
+#: wr_sheet_ios.cpp
+msgid "Included Example Boats"
+msgstr "Medföljande exempelbåtar"
+
+#: polar_ios.cpp
+msgid "Included Polars"
+msgstr "Medföljande polarer"
+
+#: wr_sheet_ios.cpp
+msgid "Information"
+msgstr "Information"
 
 #: options_ios.cpp
 msgid "Inland ECDIS manual"
@@ -264,6 +880,42 @@ msgstr "Inland ECDIS-manual"
 #: plugin_rows_ios.cpp
 msgid "Instruments on the chart"
 msgstr "Instrument på sjökortet"
+
+#: wr_sheet_ios.cpp
+msgid "Inverted Regions"
+msgstr "Inverterade områden"
+
+#: wr_sheet_ios.cpp
+msgid "Inverted Routes"
+msgstr "Inverterade rutter"
+
+#: wr_sheet_ios.cpp
+msgid "Isochrones"
+msgstr "Isokroner"
+
+#: wr_sheet_ios.cpp
+msgid "Its average STW"
+msgstr "Dess medel-STW"
+
+#: wr_sheet_ios.cpp
+msgid "Land in the way"
+msgstr "Land i vägen"
+
+#: wr_sheet_ios.cpp
+msgid "Limits"
+msgstr "Gränser"
+
+#: wr_sheet_ios.cpp
+msgid "Line in the Graph"
+msgstr "Linje i diagrammet"
+
+#: wr_sheet_ios.cpp
+msgid "Lines"
+msgstr "Linjer"
+
+#: wr_sheet_ios.cpp
+msgid "Longer than the Great Circle"
+msgstr "Längre än storcirkeln"
 
 #: source_scan.cpp
 msgid "Looking for Signal K servers..."
@@ -293,21 +945,69 @@ msgstr "Magnetisk"
 msgid "Magnetic variation"
 msgstr "Missvisning"
 
-#: plugin_rows_ios.cpp
+#: plugin_rows_ios.cpp, wr_sheet_ios.cpp
 msgid "Manual"
 msgstr "Manual"
+
+#: wr_sheet_ios.cpp
+msgid "Max. Apparent Wind"
+msgstr "Max. skenbar vind"
+
+#: wr_sheet_ios.cpp
+msgid "Max. Course Angle"
+msgstr "Max. kursvinkel"
+
+#: wr_sheet_ios.cpp
+msgid "Max. Detour"
+msgstr "Max. omväg"
+
+#: wr_sheet_ios.cpp
+msgid "Max. Latitude"
+msgstr "Max. latitud"
+
+#: wr_sheet_ios.cpp
+msgid "Max. True Wind"
+msgstr "Max. sann vind"
+
+#: wr_sheet_ios.cpp
+msgid "Max. Waves"
+msgstr "Max. vågor"
 
 #: plugin_rows_ios.cpp
 msgid "Mayara"
 msgstr "Mayara"
 
+#: wr_sheet_ios.cpp
+msgid "Measurements"
+msgstr "Mätningar"
+
 #: plugin_rows_ios.cpp
 msgid "Monthly climate data"
 msgstr "Klimatdata per månad"
 
-#: route_manager_ios.cpp, toolbar_ios.cpp
+#: route_manager_ios.cpp, toolbar_ios.cpp, wr_sheet_ios.cpp
 msgid "More"
 msgstr "Mer"
+
+#: wr_sheet_ios.cpp
+msgid "More Routings"
+msgstr "Fler beräkningar"
+
+#: wr_sheet_ios.cpp
+msgid "Most Likely"
+msgstr "Mest sannolikt"
+
+#: wr_sheet_ios.cpp
+msgid "Mostly downwind"
+msgstr "Mest läns"
+
+#: wr_sheet_ios.cpp
+msgid "Move down"
+msgstr "Flytta ner"
+
+#: wr_sheet_ios.cpp
+msgid "Move up"
+msgstr "Flytta upp"
 
 #: options_ios.cpp
 msgid "My Charts"
@@ -317,9 +1017,37 @@ msgstr "Mina sjökort"
 msgid "Navico Autopilot"
 msgstr "Navico-autopilot"
 
+#: options_ios.cpp
+msgid "New"
+msgstr "Ny"
+
+#: wr_sheet_ios.cpp
+msgid "New Boat"
+msgstr "Ny båt"
+
+#: wr_sheet_ios.cpp
+msgid "New Boat..."
+msgstr "Ny båt..."
+
+#: wr_sheet_ios.cpp
+msgid "New Measurement"
+msgstr "Ny mätning"
+
+#: wr_sheet_ios.cpp
+msgid "New Polar"
+msgstr "Ny polar"
+
+#: wr_sheet_ios.cpp
+msgid "New Routing"
+msgstr "Ny beräkning"
+
 #: status_panel.cpp
 msgid "Next waypoint: distance and bearing"
 msgstr "Nästa waypoint: avstånd och bäring"
+
+#: wr_sheet_ios.cpp
+msgid "Night"
+msgstr "Natt"
 
 #: route_manager_ios.cpp
 msgid "No %s"
@@ -329,9 +1057,17 @@ msgstr "Inga %s"
 msgid "No AIS targets"
 msgstr "Inga AIS-mål"
 
+#: wr_sheet_ios.cpp
+msgid "No GRIB open"
+msgstr "Ingen GRIB öppen"
+
 #: options_ios.cpp
 msgid "No MMSI properties"
 msgstr "Inga MMSI-egenskaper"
+
+#: options_ios.cpp
+msgid "No access: choose again"
+msgstr "Ingen åtkomst: välj igen"
 
 #: window_fit.cpp
 msgid "No alarms"
@@ -342,8 +1078,16 @@ msgid "No catalogues"
 msgstr "Inga kataloger"
 
 #: options_ios.cpp
-msgid "No charts"
-msgstr "Inga sjökort"
+msgid "No charts OpenCPN can read"
+msgstr "Inga sjökort som OpenCPN kan läsa"
+
+#: wr_sheet_ios.cpp
+msgid "No climatology"
+msgstr "Ingen klimatologi"
+
+#: wr_sheet_ios.cpp
+msgid "No connection. Search again"
+msgstr "Ingen anslutning. Sök igen"
 
 #: connections_ios.cpp
 msgid "No data"
@@ -353,37 +1097,133 @@ msgstr "Ingen data"
 msgid "No fix"
 msgstr "Ingen position"
 
+#: wr_sheet_ios.cpp
+msgid "No forecast: the usual wind of the month."
+msgstr "Ingen prognos: månadens vanliga vind."
+
 #: source_scan.cpp
 msgid "No navigation data sources found."
 msgstr "Inga navigationskällor hittades."
+
+#: wr_sheet_ios.cpp
+msgid "No route near this place"
+msgstr "Ingen rutt nära platsen"
+
+#: wr_sheet_ios.cpp
+msgid "No routing"
+msgstr "Ingen beräkning"
+
+#: wr_sheet_ios.cpp
+msgid "No routings yet"
+msgstr "Inga beräkningar än"
+
+#: paste_ios.cpp
+msgid "No waypoint, route or track on the clipboard."
+msgstr "Ingen waypoint, rutt eller spår på urklipp."
 
 #: map_controls_ios.cpp
 msgid "North"
 msgstr "Norr"
 
+#: polar_ios.cpp
+msgid "Not Now"
+msgstr "Inte nu"
+
+#: wr_sheet_ios.cpp
+msgid "Not a boat file"
+msgstr "Ingen båtfil"
+
+#: wr_sheet_ios.cpp
+msgid "Not a file of Weather Routing"
+msgstr "Inte en fil från Väderruttning"
+
+#: options_ios.cpp
+msgid "Not a folder"
+msgstr "Inte en mapp"
+
+#: polar_ios.cpp, wr_sheet_ios.cpp
+msgid "Not a polar"
+msgstr "Ingen polar"
+
+#: open_in_ios.cpp
+msgid "Not added"
+msgstr "Inte tillagd"
+
+#: wr_sheet_ios.cpp
+msgid "Not computed"
+msgstr "Ej beräknad"
+
 #: crash_report.mm
 msgid "Not now"
 msgstr "Inte nu"
+
+#: open_in_ios.cpp
+msgid "Not opened"
+msgstr "Inte öppnad"
+
+#: open_in_ios.cpp
+msgid "Not saved"
+msgstr "Inte sparad"
+
+#: wr_sheet_ios.cpp
+msgid "Not simplified"
+msgstr "Ej förenklad"
+
+#: polar_ios.cpp
+msgid "Not used by a boat"
+msgstr "Används inte av någon båt"
+
+#: wr_sheet_ios.cpp
+msgid "Nothing found"
+msgstr "Inget hittades"
 
 #: map_controls_ios.cpp
 msgid "Notifications"
 msgstr "Notiser"
 
-#: wr_ios.cpp
+#: wr_ios.cpp, wr_sheet_ios.cpp
 msgid "Now"
 msgstr "Nu"
+
+#: wr_sheet_ios.cpp
+msgid "Off"
+msgstr "Av"
 
 #: options_ios.cpp
 msgid "Offset"
 msgstr "Förskjutning"
 
-#: plugin_rows_ios.cpp
+#: wr_sheet_ios.cpp
+msgid "Old Polar"
+msgstr "Gammal polar"
+
+#: plugin_rows_ios.cpp, wr_sheet_ios.cpp
 msgid "On"
 msgstr "På"
+
+#: wr_sheet_ios.cpp
+msgid "On the Chart"
+msgstr "På kortet"
+
+#: wr_sheet_ios.cpp
+msgid "On the Way"
+msgstr "Längs vägen"
 
 #: connections_ios.cpp
 msgid "Only for a connection with output."
 msgstr "Endast för en anslutning med utdata."
+
+#: wr_sheet_ios.cpp
+msgid "Open Boat"
+msgstr "Öppna båt"
+
+#: wr_sheet_ios.cpp
+msgid "Open Boat from Files..."
+msgstr "Öppna båt från Filer..."
+
+#: wr_sheet_ios.cpp
+msgid "Open File"
+msgstr "Öppna fil"
 
 #: crash_report.mm
 msgid "Open as GitHub issue"
@@ -393,9 +1233,21 @@ msgstr "Öppna som GitHub-ärende"
 msgid "Open source autopilot"
 msgstr "Autopilot med öppen källkod"
 
+#: test_screen_ios.cpp
+msgid "OpenCPN Route Delete"
+msgstr "Radera OpenCPN-rutt"
+
 #: crash_report.mm
 msgid "OpenCPN stopped unexpectedly last time. Send a report?"
 msgstr "OpenCPN avslutades oväntat förra gången. Skicka en rapport?"
+
+#: wr_sheet_ios.cpp
+msgid "Optimize Tacking"
+msgstr "Optimera kryss"
+
+#: toolbar_edit_ios.cpp, wr_sheet_ios.cpp
+msgid "Order"
+msgstr "Ordning"
 
 #: options_ios.cpp
 msgid "Other"
@@ -405,6 +1257,10 @@ msgstr "Övrigt"
 msgid "Output to GPS or autopilot"
 msgstr "Utdata till GPS eller autopilot"
 
+#: wr_sheet_ios.cpp
+msgid "Outside the computed area"
+msgstr "Utanför beräknat område"
+
 #: options_ios.cpp
 msgid "Own Ship and AIS"
 msgstr "Egen båt och AIS"
@@ -413,17 +1269,65 @@ msgstr "Egen båt och AIS"
 msgid "Own file"
 msgstr "Egen fil"
 
+#: wr_sheet_ios.cpp
+msgid "Part of the Trip"
+msgstr "Del av resan"
+
 #: file_picker.mm
 msgid "Phone"
 msgstr "Telefon"
 
-#: plugin_rows_ios.cpp
+#: wr_sheet_ios.cpp
+msgid "Place, Harbour or Mark"
+msgstr "Plats, hamn eller märke"
+
+#: chart_info_ios.cpp
+msgid "Plugin chart"
+msgstr "Pluginsjökort"
+
+#: toolbar_edit_ios.cpp
+msgid "Plugins on the Toolbar"
+msgstr "Plugins i verktygsfältet"
+
+#: plugin_rows_ios.cpp, wr_sheet_ios.cpp
 msgid "Polar"
 msgstr "Polar"
 
 #: plugin_rows_ios.cpp
 msgid "Polar diagrams"
 msgstr "Polardiagram"
+
+#: wr_sheet_ios.cpp
+msgid "Polar of the New Boat"
+msgstr "Nya båtens polar"
+
+#: open_in_ios.cpp
+msgid "Polar saved"
+msgstr "Polär sparad"
+
+#: wr_sheet_ios.cpp
+msgid "Polars"
+msgstr "Polarer"
+
+#: wr_sheet_ios.cpp
+msgid "Polars of This Boat"
+msgstr "Denna båts polarer"
+
+#: polar_ios.cpp
+msgid "Polars of Your Boats"
+msgstr "Dina båtars polarer"
+
+#: wr_sheet_ios.cpp
+msgid "Port / Starboard"
+msgstr "Babord / styrbord"
+
+#: wr_sheet_ios.cpp
+msgid "Positions"
+msgstr "Positioner"
+
+#: chart_info_ios.cpp
+msgid "Projection"
+msgstr "Projektion"
 
 #: plugin_rows_ios.cpp
 msgid "Radar"
@@ -437,8 +1341,16 @@ msgstr "Radar från en mayara-server"
 msgid "Radar on the chart"
 msgstr "Radar på sjökortet"
 
+#: wr_sheet_ios.cpp
+msgid "Rain"
+msgstr "Regn"
+
 #: options_ios.cpp
 msgid "Raster Charts"
+msgstr "Rastersjökort"
+
+#: chart_info_ios.cpp
+msgid "Raster chart"
 msgstr "Rastersjökort"
 
 #: plugin_rows_ios.cpp
@@ -453,6 +1365,18 @@ msgstr "Tar emot"
 msgid "Record and play back voyage data"
 msgstr "Spela in och spela upp resdata"
 
+#: wr_sheet_ios.cpp
+msgid "Reflectivity"
+msgstr "Reflektivitet"
+
+#: wr_sheet_ios.cpp
+msgid "Remove All"
+msgstr "Ta bort alla"
+
+#: options_ios.cpp
+msgid "Remove Folder"
+msgstr "Ta bort mapp"
+
 #: connections_ios.cpp
 msgid "Reorder"
 msgstr "Ordna om"
@@ -461,41 +1385,177 @@ msgstr "Ordna om"
 msgid "Repair"
 msgstr "Reparera"
 
+#: polar_ios.cpp, wr_sheet_ios.cpp
+msgid "Replace"
+msgstr "Ersätt"
+
+#: polar_ios.cpp
+msgid "Replace %1"
+msgstr "Ersätt %1"
+
+#: wr_sheet_ios.cpp
+msgid "Replaces the speeds of this polar with an estimate from the measurements. Nothing is saved yet."
+msgstr "Ersätter farterna i denna polar med en uppskattning från mätningarna. Inget är sparat än."
+
+#: wr_sheet_ios.cpp
+msgid "Report"
+msgstr "Rapport"
+
+#: status_panel.cpp
+msgid "Reverse"
+msgstr "Vänd"
+
+#: status_panel.cpp
+msgid "Reverse the route or choose another one."
+msgstr "Vänd rutten eller välj en annan."
+
 #: options_ios.cpp
 msgid "Revert Changes"
 msgstr "Ångra ändringar"
+
+#: wr_sheet_ios.cpp
+msgid "Route Created"
+msgstr "Rutt skapad"
+
+#: wr_sheet_ios.cpp
+msgid "Route Position"
+msgstr "Ruttposition"
 
 #: plugin_rows_ios.cpp
 msgid "Route by the weather"
 msgstr "Rutt efter vädret"
 
+#: status_panel.cpp
+msgid "Route completed"
+msgstr "Rutten avslutad"
+
+#: wr_sheet_ios.cpp
+msgid "Route created"
+msgstr "Rutt skapad"
+
 #: context_menu_items.cpp
 msgid "Route from Here"
 msgstr "Rutt härifrån"
+
+#: wr_sheet_ios.cpp
+msgid "Route to Cursor"
+msgstr "Rutt till markören"
+
+#: wr_sheet_ios.cpp
+msgid "Route to the Cursor"
+msgstr "Rutt till markören"
 
 #: options_ios.cpp
 msgid "Routes and Marks"
 msgstr "Rutter och märken"
 
+#: wr_sheet_ios.cpp
+msgid "Routing to Here"
+msgstr "Beräkna hit"
+
+#: wr_sheet_ios.cpp
+msgid "Runge Kutta (slower)"
+msgstr "Runge Kutta (långsammare)"
+
+#: wr_sheet_ios.cpp
+msgid "Safe from Cyclones"
+msgstr "Säkert från cykloner"
+
+#: wr_sheet_ios.cpp
+msgid "Sail Change only when faster by"
+msgstr "Segelbyte först vid snabbare med"
+
+#: wr_sheet_ios.cpp
+msgid "Sail Changes"
+msgstr "Segelbyten"
+
+#: wr_sheet_ios.cpp
+msgid "Sail Plan Changes"
+msgstr "Byten av segelplan"
+
+#: wr_sheet_ios.cpp
+msgid "Sailing"
+msgstr "Segling"
+
 #: plugin_rows_ios.cpp
 msgid "Sailing performance and laylines"
 msgstr "Segelprestanda och laylines"
+
+#: wr_sheet_ios.cpp
+msgid "Save All as Tracks"
+msgstr "Spara alla som spår"
+
+#: wr_sheet_ios.cpp
+msgid "Save Boat as"
+msgstr "Spara båt som"
+
+#: wr_sheet_ios.cpp
+msgid "Save as Track"
+msgstr "Spara som spår"
+
+#: wr_sheet_ios.cpp
+msgid "Save without Computing"
+msgstr "Spara utan att beräkna"
 
 #: options_ios.cpp
 msgid "Screen"
 msgstr "Skärm"
 
+#: wr_sheet_ios.cpp
+msgid "Sea Temperature"
+msgstr "Vattentemperatur"
+
 #: chartdldr_ios.cpp, options_ios.cpp, route_manager_ios.cpp
 msgid "Search"
 msgstr "Sök"
+
+#: wr_sheet_ios.cpp
+msgid "Search Angle"
+msgstr "Sökvinkel"
+
+#: wr_sheet_ios.cpp
+msgid "Search Boats"
+msgstr "Sök båtar"
+
+#: polar_ios.cpp, wr_sheet_ios.cpp
+msgid "Search Polars"
+msgstr "Sök polarer"
+
+#: wr_sheet_ios.cpp
+msgid "Search for"
+msgstr "Sök"
+
+#: wr_sheet_ios.cpp
+msgid "Searching"
+msgstr "Söker"
 
 #: source_scan.cpp
 msgid "Select the sources to add (receive only):"
 msgstr "Lägg till, endast mottagning:"
 
+#: wr_sheet_ios.cpp
+msgid "Settings"
+msgstr "Inställningar"
+
 #: crash_report.mm, route_manager_ios.cpp
 msgid "Share"
 msgstr "Dela"
+
+#: wr_sheet_ios.cpp
+msgid "Share Boat"
+msgstr "Dela båt"
+
+#: wr_sheet_ios.cpp
+msgid "Share File"
+msgstr "Dela fil"
+
+#: wr_sheet_ios.cpp
+msgid "Share GPX"
+msgstr "Dela GPX"
+
+#: wr_sheet_ios.cpp
+msgid "Share Polar"
+msgstr "Dela polar"
 
 #: options_ios.cpp
 msgid "Ship's Bells"
@@ -513,6 +1573,18 @@ msgstr "Klocka, två slag"
 msgid "Short beep"
 msgstr "Kort pip"
 
+#: wr_sheet_ios.cpp
+msgid "Show Route"
+msgstr "Visa rutt"
+
+#: wr_sheet_ios.cpp
+msgid "Show on Chart"
+msgstr "Visa på kortet"
+
+#: wr_sheet_ios.cpp
+msgid "Show only"
+msgstr "Visa bara"
+
 #: toolbar_ios.cpp
 msgid "Show toolbar"
 msgstr "Visa verktygsfält"
@@ -520,6 +1592,10 @@ msgstr "Visa verktygsfält"
 #: options_ios.cpp
 msgid "Size on the Chart"
 msgstr "Storlek på sjökortet"
+
+#: wr_sheet_ios.cpp
+msgid "Skipped Positions"
+msgstr "Överhoppade positioner"
 
 #: plugin_rows_ios.cpp
 msgid "Smartpilot and EVO"
@@ -529,43 +1605,155 @@ msgstr "Smartpilot och EVO"
 msgid "Sound"
 msgstr "Ljud"
 
+#: wr_sheet_ios.cpp
+msgid "Speed Downwind"
+msgstr "Fart på läns"
+
+#: wr_sheet_ios.cpp
+msgid "Speed Upwind"
+msgstr "Fart på kryss"
+
+#: wr_sheet_ios.cpp
+msgid "Speed at Night"
+msgstr "Fart på natten"
+
+#: wr_sheet_ios.cpp
+msgid "Speed on Engine"
+msgstr "Fart med motor"
+
 #: status_panel.cpp
 msgid "Speed over ground (SOG)"
 msgstr "Fart över grund (SOG)"
+
+#: polar_ios.cpp
+msgid "Start recording"
+msgstr "Starta inspelning"
 
 #: options_ios.cpp
 msgid "Starts at"
 msgstr "Från"
 
+#: wr_sheet_ios.cpp
+msgid "State"
+msgstr "Status"
+
 #: status_panel.cpp
 msgid "Status bar fields"
 msgstr "Fält i statusfältet"
+
+#: wr_sheet_ios.cpp
+msgid "Steps of"
+msgstr "Steg om"
+
+#: chartdldr_ios.cpp
+msgid "Stop Download"
+msgstr "Stoppa nedladdning"
+
+#: polar_ios.cpp
+msgid "Stop recording"
+msgstr "Stoppa inspelning"
+
+#: wr_progress_ios.cpp, wr_sheet_ios.cpp
+msgid "Stopped"
+msgstr "Stoppad"
 
 #: source_scan.cpp
 msgid "TCP port %d..."
 msgstr "TCP-port %d..."
 
-#: polar_ios.cpp
+#: wr_sheet_ios.cpp
+msgid "TWA below 90°"
+msgstr "TWA under 90°"
+
+#: polar_ios.cpp, wr_sheet_ios.cpp
 msgid "Table"
 msgstr "Tabell"
+
+#: wr_sheet_ios.cpp
+msgid "Tacks"
+msgstr "Slag"
+
+#: wr_sheet_ios.cpp
+msgid "Tacks / Gybes"
+msgstr "Slag / gippar"
 
 #: plugin_rows_ios.cpp
 msgid "Tactics"
 msgstr "Tactics"
 
+#: wr_sheet_ios.cpp
+msgid "Tap the chart"
+msgstr "Tryck på kortet"
+
+#: wr_sheet_ios.cpp
+msgid "Tap the chart to choose a place."
+msgstr "Tryck på sjökortet för att välja en plats."
+
 #: options_ios.cpp
 msgid "Text"
 msgstr "Text"
+
+#: options_ios.cpp
+msgid "Text in Chart Bar"
+msgstr "Text i sjökortsfältet"
+
+#: polar_ios.cpp
+msgid "The app has another polar with this name"
+msgstr "Appen har redan en annan polar med det namnet"
+
+#: polar_ios.cpp, wr_sheet_ios.cpp
+msgid "The polar could not be saved"
+msgstr "Polaren kunde inte sparas"
+
+#: polar_ios.cpp, wr_sheet_ios.cpp
+msgid "The polar has changed"
+msgstr "Polaren har ändrats"
+
+#: polar_ios.cpp
+msgid "The saved polar stays."
+msgstr "Den sparade polaren finns kvar."
+
+#: plugin_rows_ios.cpp
+msgid "This plugin has no button on the toolbar."
+msgstr "Detta insticksprogram har ingen knapp i verktygsfältet."
+
+#: polar_ios.cpp
+msgid "This polar is not saved yet"
+msgstr "Polaren är inte sparad än"
 
 #: file_picker.mm
 msgid "Three beeps"
 msgstr "Tre pip"
 
+#: wr_sheet_ios.cpp
+msgid "Time Step"
+msgstr "Tidssteg"
+
+#: wr_sheet_ios.cpp
+msgid "Time of the GRIB Panel"
+msgstr "GRIB-panelens tid"
+
+#: wr_sheet_ios.cpp
+msgid "Time per Gybe"
+msgstr "Tid per gipp"
+
+#: wr_sheet_ios.cpp
+msgid "Time per Sail Change"
+msgstr "Tid per segelbyte"
+
+#: wr_sheet_ios.cpp
+msgid "Time per Tack"
+msgstr "Tid per slag"
+
+#: status_panel.cpp
+msgid "Time to destination"
+msgstr "Tid till mål"
+
 #: status_panel.cpp
 msgid "To destination"
 msgstr "Till mål"
 
-#: toolbar_ios.cpp
+#: plugin_rows_ios.cpp, toolbar_edit_ios.cpp, toolbar_ios.cpp
 msgid "Toolbar"
 msgstr "Verktygsfält"
 
@@ -577,9 +1765,49 @@ msgstr "Knapp i verktygsfältet"
 msgid "Toolbar buttons"
 msgstr "Knappar i verktygsfältet"
 
+#: wr_sheet_ios.cpp
+msgid "Touch the graph for the values at that height."
+msgstr "Rör vid diagrammet för värdena på den höjden."
+
+#: wr_sheet_ios.cpp
+msgid "Touch the plot"
+msgstr "Rör vid diagrammet"
+
+#: wr_sheet_ios.cpp
+msgid "Track saved"
+msgstr "Spår sparat"
+
 #: options_ios.cpp
 msgid "True"
 msgstr "Sann"
+
+#: wr_sheet_ios.cpp
+msgid "True Wind"
+msgstr "Sann vind"
+
+#: wr_sheet_ios.cpp
+msgid "True Wind Angle"
+msgstr "Sann vindvinkel"
+
+#: wr_sheet_ios.cpp
+msgid "True Wind Speed"
+msgstr "Sann vindhastighet"
+
+#: connections_ios.cpp
+msgid "Turn On"
+msgstr "Slå på"
+
+#: options_ios.cpp
+msgid "Type and Scale"
+msgstr "Typ och skala"
+
+#: wr_sheet_ios.cpp
+msgid "Under Way"
+msgstr "Under väg"
+
+#: open_in_ios.cpp
+msgid "Unknown file"
+msgstr "Okänd fil"
 
 #: connections_ios.cpp
 msgid "Unreachable"
@@ -593,9 +1821,29 @@ msgstr "Uppdatera katalog"
 msgid "Update Charts"
 msgstr "Uppdatera sjökort"
 
-#: connections_ios.cpp
-msgid "Uses the GPS of this device."
-msgstr "Använder enhetens GPS."
+#: wr_sheet_ios.cpp
+msgid "Upwind, Port Tack"
+msgstr "Kryss, babords halsar"
+
+#: wr_sheet_ios.cpp
+msgid "Upwind, Starboard Tack"
+msgstr "Kryss, styrbords halsar"
+
+#: wr_sheet_ios.cpp
+msgid "Use Engine"
+msgstr "Använd motor"
+
+#: polar_ios.cpp
+msgid "Use for Boat"
+msgstr "Använd för båt"
+
+#: polar_ios.cpp
+msgid "Use for Boat..."
+msgstr "Använd för båt..."
+
+#: polar_ios.cpp
+msgid "Used by: %1"
+msgstr "Används av: %1"
 
 #: plugin_rows_ios.cpp
 msgid "VDR"
@@ -613,37 +1861,566 @@ msgstr "V"
 msgid "WMM"
 msgstr "WMM"
 
+#: wr_progress_ios.cpp, wr_sheet_ios.cpp
+msgid "Waiting"
+msgstr "Väntar"
+
+#: dashboard_prefs_ios.cpp
+msgid "Waiting for"
+msgstr "Väntar på"
+
+#: plugin_rows_ios.cpp
+msgid "Waiting for position and course."
+msgstr "Väntar på position och kurs."
+
+#: plugin_rows_ios.cpp
+msgid "Waiting for rate of turn (ROT), compass or GPS course."
+msgstr "Väntar på girhastighet (ROT), kompass eller GPS-kurs."
+
 #: plugin_rows_ios.cpp
 msgid "Watchdog"
 msgstr "Watchdog"
 
-#: plugin_rows_ios.cpp
+#: wr_sheet_ios.cpp
+msgid "Wave Period"
+msgstr "Vågperiod"
+
+#: wr_sheet_ios.cpp
+msgid "Waves"
+msgstr "Vågor"
+
+#: wr_sheet_ios.cpp
+msgid "Waves from"
+msgstr "Vågor från"
+
+#: wr_sheet_ios.cpp
+msgid "Waves, average"
+msgstr "Vågor, medel"
+
+#: wr_sheet_ios.cpp
+msgid "Waves, highest"
+msgstr "Vågor, högst"
+
+#: wr_sheet_ios.cpp
+msgid "Waves, to the Boat"
+msgstr "Vågor mot båten"
+
+#: wr_sheet_ios.cpp
+msgid "Weather"
+msgstr "Väder"
+
+#: wr_sheet_ios.cpp
+msgid "Weather Data"
+msgstr "Väderdata"
+
+#: plugin_rows_ios.cpp, wr_sheet_ios.cpp
 msgid "Weather Routing"
 msgstr "Väderrutt"
+
+#: wr_sheet_ios.cpp
+msgid "Weather Table"
+msgstr "Vädertabell"
 
 #: plugin_rows_ios.cpp
 msgid "Weather and GRIB files"
 msgstr "Väder och GRIB-filer"
 
+#: wr_sheet_ios.cpp
+msgid "Width 0: not drawn."
+msgstr "Bredd 0: ritas inte."
+
+#: wr_sheet_ios.cpp
+msgid "Wind Angle"
+msgstr "Vindvinkel"
+
+#: wr_sheet_ios.cpp
+msgid "Wind Angle from"
+msgstr "Vindvinkel från"
+
+#: wr_sheet_ios.cpp
+msgid "Wind Angle to"
+msgstr "Vindvinkel till"
+
+#: wr_sheet_ios.cpp
+msgid "Wind Barbs"
+msgstr "Vindpilar"
+
+#: wr_sheet_ios.cpp
+msgid "Wind Speed"
+msgstr "Vindhastighet"
+
+#: wr_sheet_ios.cpp
+msgid "Wind Strength"
+msgstr "Vindstyrka"
+
+#: wr_sheet_ios.cpp
+msgid "Wind against Current"
+msgstr "Vind mot ström"
+
+#: wr_sheet_ios.cpp
+msgid "Wind and Sea"
+msgstr "Vind och sjö"
+
+#: wr_sheet_ios.cpp
+msgid "Wind in the Plot"
+msgstr "Vind i diagrammet"
+
+#: wr_sheet_ios.cpp
+msgid "Wind on the Route"
+msgstr "Vind längs rutten"
+
+#: wr_sheet_ios.cpp
+msgid "Wind, average"
+msgstr "Vind, medel"
+
+#: wr_sheet_ios.cpp
+msgid "Wind, highest"
+msgstr "Vind, högst"
+
+#: wr_sheet_ios.cpp
+msgid "With more polars, such as one for each sail: the fastest for the wind at that time."
+msgstr "Med flera polarer, till exempel en per segel: den snabbaste för vinden just då."
+
+#: polar_ios.cpp
+msgid "You work in a copy in the app. The file itself does not change."
+msgstr "Du arbetar i en kopia i appen. Själva filen ändras inte."
+
+#: wr_sheet_ios.cpp
+msgid "Your Boats"
+msgstr "Dina båtar"
+
+#: polar_ios.cpp
+msgid "Your Other Polars"
+msgstr "Dina andra polarer"
+
 #: map_controls_ios.cpp
 msgid "Zoom in"
 msgstr "Zooma in"
+
+#: chart_info_ios.cpp
+msgid "Zoom in for more"
+msgstr "Zooma in för mer"
 
 #: map_controls_ios.cpp
 msgid "Zoom out"
 msgstr "Zooma ut"
 
+#: wr_sheet_ios.cpp
+msgid "at sea"
+msgstr "till sjöss"
+
+#: wr_sheet_ios.cpp
+msgid "climatology"
+msgstr "klimatologi"
+
+#: wr_sheet_ios.cpp
+msgctxt "colour"
+msgid "Black"
+msgstr "Svart"
+
+#: wr_sheet_ios.cpp
+msgctxt "colour"
+msgid "Blue"
+msgstr "Blå"
+
+#: wr_sheet_ios.cpp
+msgctxt "colour"
+msgid "Green"
+msgstr "Grön"
+
+#: wr_sheet_ios.cpp
+msgctxt "colour"
+msgid "Light Blue"
+msgstr "Ljusblå"
+
+#: wr_sheet_ios.cpp
+msgctxt "colour"
+msgid "Magenta"
+msgstr "Magenta"
+
+#: wr_sheet_ios.cpp
+msgctxt "colour"
+msgid "Orange"
+msgstr "Orange"
+
+#: wr_sheet_ios.cpp
+msgctxt "colour"
+msgid "Purple"
+msgstr "Lila"
+
+#: wr_sheet_ios.cpp
+msgctxt "colour"
+msgid "Red"
+msgstr "Röd"
+
+#: wr_sheet_ios.cpp
+msgctxt "colour"
+msgid "White"
+msgstr "Vit"
+
+#: wr_sheet_ios.cpp
+msgctxt "colour"
+msgid "Yellow"
+msgstr "Gul"
+
+#: wr_sheet_ios.cpp
+msgid "current"
+msgstr "ström"
+
+#: dashboard_prefs_ios.cpp
+msgctxt "dashquick"
+msgid "All Settings…"
+msgstr "Alla inställningar…"
+
+#: dashboard_prefs_ios.cpp
+msgctxt "dashquick"
+msgid "Column"
+msgstr "Kolumn"
+
+#: dashboard_prefs_ios.cpp
+msgctxt "dashquick"
+msgid "Current"
+msgstr "Ström"
+
+#: dashboard_prefs_ios.cpp
+msgctxt "dashquick"
+msgid "Hide Panel"
+msgstr "Dölj panel"
+
+#: dashboard_prefs_ios.cpp
+msgctxt "dashquick"
+msgid "Laylines"
+msgstr "Laylines"
+
+#: dashboard_prefs_ios.cpp
+msgctxt "dashquick"
+msgid "Layout"
+msgstr "Layout"
+
+#: dashboard_prefs_ios.cpp
+msgctxt "dashquick"
+msgid "On Chart"
+msgstr "På sjökortet"
+
+#: dashboard_prefs_ios.cpp
+msgctxt "dashquick"
+msgid "Polar"
+msgstr "Polar"
+
+#: dashboard_prefs_ios.cpp
+msgctxt "dashquick"
+msgid "Row"
+msgstr "Rad"
+
+#: dashboard_prefs_ios.cpp
+msgctxt "dashquick"
+msgid "Wind Barb"
+msgstr "Vindpil"
+
+#: plugin_rows_ios.cpp
+msgid "direct"
+msgstr "direkt"
+
+#: wr_progress_ios.cpp
+msgid "failed"
+msgstr "misslyckades"
+
+#: status_panel.cpp
+msgctxt "fieldsheet"
+msgid "Autopilot"
+msgstr "Autopilot"
+
+#: status_panel.cpp
+msgctxt "fieldsheet"
+msgid "Bar at Bottom"
+msgstr "List nederst"
+
+#: status_panel.cpp
+msgctxt "fieldsheet"
+msgid "Deactivate"
+msgstr "Avaktivera"
+
+#: status_panel.cpp
+msgctxt "fieldsheet"
+msgid "Floating Box"
+msgstr "Flytande ruta"
+
+#: status_panel.cpp
+msgctxt "fieldsheet"
+msgid "Next Waypoint"
+msgstr "Nästa waypoint"
+
+#: field_sheet_ios.cpp
+msgctxt "fieldsheet"
+msgid "Not Shown"
+msgstr "Dolda"
+
+#: status_panel.cpp
+msgctxt "fieldsheet"
+msgid "Position"
+msgstr "Position"
+
+#: status_panel.cpp
+msgctxt "fieldsheet"
+msgid "Route Box"
+msgstr "Ruttruta"
+
+#: field_sheet_ios.cpp
+msgctxt "fieldsheet"
+msgid "Shown"
+msgstr "Visas"
+
+#: status_panel.cpp
+msgctxt "fieldsheet"
+msgid "Status Box"
+msgstr "Statusruta"
+
+#: field_sheet_ios.cpp
+msgctxt "fieldsheet"
+msgid "Style"
+msgstr "Visning"
+
+#: status_panel.cpp
+msgctxt "fieldsheet"
+msgid "Time to Destination"
+msgstr "Tid till mål"
+
+#: status_panel.cpp
+msgctxt "fieldsheet"
+msgid "To Destination"
+msgstr "Till mål"
+
 #: app_version.mm
 msgid "iOS port"
 msgstr "iOS-port"
+
+#: wr_sheet_ios.cpp
+msgid "in a straight line"
+msgstr "fågelvägen"
+
+#: number_pad.mm
+msgctxt "keyboard"
+msgid "Hide Keyboard"
+msgstr "Dölj tangentbord"
 
 #: plugin_rows_ios.cpp
 msgid "o-charts"
 msgstr "o-charts"
 
+#: wr_sheet_ios.cpp
+msgid "own"
+msgstr "egen"
+
+#: polar_ios.cpp
+msgctxt "polar"
+msgid "Angle Step"
+msgstr "Vinkelsteg"
+
+#: polar_ios.cpp
+msgctxt "polar"
+msgid "Boat Speed"
+msgstr "Båtfart"
+
+#: polar_ios.cpp
+msgctxt "polar"
+msgid "Boat speed up to"
+msgstr "Båtfart upp till"
+
+#: polar_ios.cpp
+msgctxt "polar"
+msgid "Choose Polar"
+msgstr "Välj polar"
+
+#: polar_ios.cpp
+msgctxt "polar"
+msgid "Choose Polar..."
+msgstr "Välj polar..."
+
+#: polar_ios.cpp
+msgctxt "polar"
+msgid "Clear Table"
+msgstr "Töm tabellen"
+
+#: polar_ios.cpp
+msgctxt "polar"
+msgid "Data From"
+msgstr "Data från"
+
+#: polar_ios.cpp
+msgctxt "polar"
+msgid "Diagram"
+msgstr "Diagram"
+
+#: polar_ios.cpp
+msgctxt "polar"
+msgid "Export..."
+msgstr "Exportera..."
+
+#: polar_ios.cpp, wr_sheet_ios.cpp
+msgctxt "polar"
+msgid "File"
+msgstr "Fil"
+
+#: polar_ios.cpp
+msgctxt "polar"
+msgid "Filter"
+msgstr "Filter"
+
+#: polar_ios.cpp
+msgctxt "polar"
+msgid "Manual"
+msgstr "Manual"
+
+#: polar_ios.cpp
+msgctxt "polar"
+msgid "Open from Files..."
+msgstr "Öppna från Filer..."
+
+#: polar_ios.cpp
+msgctxt "polar"
+msgid "Save As"
+msgstr "Spara som"
+
+#: polar_ios.cpp
+msgctxt "polar"
+msgid "Save As..."
+msgstr "Spara som..."
+
+#: polar_ios.cpp
+msgctxt "polar"
+msgid "Speed in a Cell"
+msgstr "Fart per cell"
+
+#: polar_ios.cpp
+msgctxt "polar"
+msgid "VDR File"
+msgstr "VDR-fil"
+
+#: polar_ios.cpp, wr_sheet_ios.cpp
+msgctxt "polar"
+msgid "View"
+msgstr "Visa"
+
+#: polar_ios.cpp
+msgctxt "polar"
+msgid "Wind"
+msgstr "Vind"
+
+#: polar_ios.cpp
+msgctxt "polar"
+msgid "Wind Speed in m/s"
+msgstr "Vindhastighet i m/s"
+
+#: polar_ios.cpp
+msgctxt "polar cell"
+msgid "%1 at %2"
+msgstr "%1 vid %2"
+
+#: polar_ios.cpp
+msgctxt "polar cell"
+msgid "Clear Value"
+msgstr "Rensa värde"
+
+#: polar_ios.cpp
+msgctxt "polar filter"
+msgid "Average"
+msgstr "Medel"
+
+#: polar_ios.cpp
+msgctxt "polar filter"
+msgid "Highest"
+msgstr "Högsta"
+
+#: polar_ios.cpp
+msgctxt "polar filter"
+msgid "Range"
+msgstr "Intervall"
+
+#: polar_ios.cpp
+msgctxt "polar filter"
+msgid "Range below highest"
+msgstr "Intervall under högsta"
+
+#: polar_ios.cpp, wr_sheet_ios.cpp
+msgctxt "polar wind chip"
+msgid "All"
+msgstr "Alla"
+
+#: polar_ios.cpp, wr_sheet_ios.cpp
+msgctxt "polar wind chip"
+msgid "Max"
+msgstr "Max"
+
+#: position_field_ios.cpp
+msgctxt "position"
+msgid "E"
+msgstr "Ö"
+
+#: position_field_ios.cpp
+msgctxt "position"
+msgid "Latitude up to %d°"
+msgstr "Latitud upp till %d°"
+
+#: position_field_ios.cpp
+msgctxt "position"
+msgid "Longitude up to %d°"
+msgstr "Longitud upp till %d°"
+
+#: position_field_ios.cpp
+msgctxt "position"
+msgid "Minutes below 60"
+msgstr "Minuter under 60"
+
+#: position_field_ios.cpp
+msgctxt "position"
+msgid "N"
+msgstr "N"
+
+#: number_pad.mm
+msgctxt "position"
+msgid "Next Box"
+msgstr "Nästa ruta"
+
+#: position_field_ios.cpp
+msgctxt "position"
+msgid "No position on the clipboard"
+msgstr "Ingen position i urklipp"
+
+#: number_pad.mm
+msgctxt "position"
+msgid "Previous Box"
+msgstr "Föregående ruta"
+
+#: position_field_ios.cpp
+msgctxt "position"
+msgid "S"
+msgstr "S"
+
+#: position_field_ios.cpp
+msgctxt "position"
+msgid "Seconds below 60"
+msgstr "Sekunder under 60"
+
+#: position_field_ios.cpp
+msgctxt "position"
+msgid "W"
+msgstr "V"
+
 #: plugin_rows_ios.cpp
 msgid "pypilot"
 msgstr "pypilot"
+
+#: wr_sheet_ios.cpp
+msgid "routings shown"
+msgstr "beräkningar visas"
+
+#: wr_sheet_ios.cpp
+msgid "simplified"
+msgstr "förenklad"
+
+#: wr_progress_ios.cpp
+msgid "stopped"
+msgstr "stoppad"
 
 #: toolbar_ios.cpp
 msgctxt "toolbar"
@@ -654,4 +2431,112 @@ msgstr "Alltid"
 msgctxt "toolbar"
 msgid "Light"
 msgstr "Ljus"
+
+#: wr_sheet_ios.cpp
+msgid "tracks saved"
+msgstr "spår sparade"
+
+#: dashboard_prefs_ios.cpp
+msgctxt "waits for"
+msgid "COG"
+msgstr "COG"
+
+#: dashboard_prefs_ios.cpp
+msgctxt "waits for"
+msgid "STW"
+msgstr "STW"
+
+#: dashboard_prefs_ios.cpp
+msgctxt "waits for"
+msgid "active route or RMB"
+msgstr "aktiv rutt eller RMB"
+
+#: dashboard_prefs_ios.cpp
+msgctxt "waits for"
+msgid "heading"
+msgstr "kompass"
+
+#: dashboard_prefs_ios.cpp
+msgctxt "waits for"
+msgid "heel"
+msgstr "krängning"
+
+#: dashboard_prefs_ios.cpp
+msgctxt "waits for"
+msgid "polar"
+msgstr "polar"
+
+#: dashboard_prefs_ios.cpp
+msgctxt "waits for"
+msgid "position"
+msgstr "position"
+
+#: dashboard_prefs_ios.cpp
+msgctxt "waits for"
+msgid "wind"
+msgstr "vind"
+
+#: wr_sheet_ios.cpp
+msgid "wind"
+msgstr "vind"
+
+#: wr_sheet_ios.cpp
+msgctxt "wr"
+msgid "Add"
+msgstr "Lägg till"
+
+#: wr_sheet_ios.cpp
+msgctxt "wr"
+msgid "All"
+msgstr "Alla"
+
+#: wr_sheet_ios.cpp
+msgctxt "wr"
+msgid "Average"
+msgstr "Medel"
+
+#: wr_sheet_ios.cpp
+msgctxt "wr"
+msgid "Compute"
+msgstr "Beräkna"
+
+#: wr_sheet_ios.cpp
+msgctxt "wr"
+msgid "Result"
+msgstr "Resultat"
+
+#: wr_sheet_ios.cpp
+msgctxt "wr"
+msgid "Routings"
+msgstr "Beräkningar"
+
+#: wr_sheet_ios.cpp
+msgctxt "wr"
+msgid "Statistics"
+msgstr "Statistik"
+
+#: wr_sheet_ios.cpp
+msgctxt "wr"
+msgid "Stop"
+msgstr "Stoppa"
+
+#: wr_sheet_ios.cpp
+msgctxt "wr"
+msgid "d"
+msgstr "d"
+
+#: wr_sheet_ios.cpp
+msgctxt "wr"
+msgid "h"
+msgstr "h"
+
+#: wr_sheet_ios.cpp
+msgctxt "wr side"
+msgid "P"
+msgstr "Bb"
+
+#: wr_sheet_ios.cpp
+msgctxt "wr side"
+msgid "S"
+msgstr "Sb"
 

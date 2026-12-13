@@ -1,6 +1,7 @@
 # Plugin
 
-I plugin sono integrati nell'app. Dopo una nuova installazione è attivo solo Chart Downloader.
+I plugin sono integrati nell'app. Dopo una nuova installazione sono attivi solo Chart Downloader
+e Previsione di rotta.
 
 ## Attivare un plugin
 

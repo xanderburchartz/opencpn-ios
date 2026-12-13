@@ -79,7 +79,29 @@ void ocpnios_NextPickIsSound(const QString& soundDir, const QString& current) {
   s_soundCurrent = current;
 }
 
+// A one-shot answer for the next open-file dialog, without the picker: Polar loads its
+// last file at start this way (B-34). And the last file the picker gave, for the caller
+// to remember.
+static QString s_nextPath;
+static QString s_lastPicked;
+void ocpnios_NextPickIs(const QString& path) { s_nextPath = path; }
+QString ocpnios_LastPickedFile() { return s_lastPicked; }
+void ocpnios_ClearLastPickedFile() { s_lastPicked.clear(); }
+
+static bool PickOpenFile(const QString& title, const QString& dir, QString* out);
+
 bool ocpnios_pick_open_file(const QString& title, const QString& dir, QString* out) {
+  if (!s_nextPath.isEmpty()) {
+    *out = s_nextPath;
+    s_nextPath.clear();
+    return true;
+  }
+  const bool ok = PickOpenFile(title, dir, out);
+  if (ok) s_lastPicked = *out;
+  return ok;
+}
+
+static bool PickOpenFile(const QString& title, const QString& dir, QString* out) {
   // Alarm sounds (Options > User Interface > Sounds): the built-in sounds as an iOS
   // list with a preview, and Files for an own sound (Xander, 27 Nov 2026).
   const QString soundTitle =
@@ -280,7 +302,17 @@ static bool Picked(NSURL* url, const QString& dir, QString* out, bool folder) {
   return !out->isEmpty();
 }
 
+// A file shared with the app (open_in_ios.cpp): the next file picker gives this path at
+// once, without showing the system's picker, so a plugin opens it through its own button.
+static QString s_presetPick;
+void ocpnios_PresetNextPick(const QString& path) { s_presetPick = path; }
+
 static bool PickImpl(const QString& title, const QString& dir, QString* out, bool folder) {
+  if (!s_presetPick.isEmpty() && out && !folder) {
+    *out = s_presetPick;
+    s_presetPick.clear();
+    return true;
+  }
   // Own tests only (test_actions_ios.cpp): with a test screen running, a path in
   // OCPNIOS_TEST_PICK is the pick, once, without the system's picker.
   // The path goes through the same handling as a picked file below.
@@ -311,20 +343,26 @@ static bool PickImpl(const QString& title, const QString& dir, QString* out, boo
   // iOS nodig (XPC naar de bestandsdienst). In een QEventLoop loopt die niet: de kiezer
   // verscheen nooit, ook de kiezer van Qt zelf niet (12 nov 2026). Daarom wachten in de
   // iOS-runloop; Qt-gebeurtenissen lopen daarin mee.
+  // A sheet that is still going away: first let it go, at most 2 s (TopController stops
+  // below a sheet that is being dismissed).
+  NSDate* settle = [NSDate dateWithTimeIntervalSinceNow:2.0];
+  while (top.presentedViewController && [settle timeIntervalSinceNow] > 0) {
+    @autoreleasepool {
+      CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, true);
+    }
+    top = TopController();
+  }
+  // Asked for once. The picker is a remote view and comes up late, on the iPad simulator
+  // after more than a second; asking again while it was on its way made UIKit drop it
+  // (Load in the file menu of Polar on the iPad, 9 Dec 2026). Not up after 10 s: give up
+  // instead of waiting forever.
   [top presentViewController:picker animated:YES completion:nil];
-  NSDate* giveUp = [NSDate dateWithTimeIntervalSinceNow:5.0];
+  NSDate* giveUp = [NSDate dateWithTimeIntervalSinceNow:10.0];
   while (!del.done) {
     @autoreleasepool {
       CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, true);
     }
-    // Niet in beeld gekomen (bijv. een ander blad sluit nog): opnieuw proberen, en
-    // na 5 s opgeven in plaats van eindeloos te wachten.
-    if (!picker.presentingViewController && !del.done) {
-      if ([giveUp timeIntervalSinceNow] < 0) break;
-      UIViewController* t = TopController();
-      if (t && !t.isBeingDismissed && !t.presentedViewController)
-        [t presentViewController:picker animated:YES completion:nil];
-    }
+    if (!picker.presentingViewController && [giveUp timeIntervalSinceNow] < 0) break;
   }
 
   return del.picked ? Picked(del.picked, dir, out, folder) : false;

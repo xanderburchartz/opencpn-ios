@@ -11,6 +11,11 @@
 // and every plugin works through the normal OpenCPN route. Which built-in buttons
 // exist is still OpenCPN's GlobalToolbarConfig (same meaning as on the desktop);
 // plugin buttons the user switched off are kept in /Settings/iOS/ToolbarHiddenTools.
+// Plugins (B-22, Xander 8 Dec 2026): the first few plugins in the user's order are on the
+// bar ("Direct visible", 3 by default: Dashboard, GRIB and Weather Routing), the others are
+// behind "•••". Order and count are set on the Toolbar page (toolbar_edit_ios.cpp), reached
+// by a long press on the toolbar or from Settings > Plugins. Which plugins are there at
+// all is Settings > Plugins (on or off).
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "gl_headers.h"  // Must come before anything using GL stuff
 
@@ -36,6 +41,7 @@
 #include <QAbstractButton>
 #include <QWheelEvent>
 
+#include "model/svg_utils.h"  // LoadSVG
 #include "model/config_vars.h"  // g_toolbarConfig, g_bPermanentMOBIcon
 #include "model/gui_vars.h"     // g_disable_main_toolbar
 #include "model/idents.h"       // ID_SETTINGS, ID_MOB, ...
@@ -47,12 +53,15 @@ wxString ocpnios_SettingsWord();  // options_ios.cpp
 #include "pluginmanager.h"
 #include "model/plugin_loader.h"
 #include "toolbar.h"  // g_MainToolbar
+#include "styles.h"   // g_StyleManager
 #include "viewport.h"  // global_color_scheme
 #include "color_scheme.h"  // ocpnios_UiLook, ocpnios_Accent
+#include "toolbar_ios.h"   // ocpnios_ToolbarPlugin
 
 #ifdef __OCPN__IOS__
 
 int ocpnios_BarStyle();  // below
+int ocpnios_TouchEnds();  // pinch_zoom.cpp
 void ocpnios_GlassBehind(QWidget* w, int radius);  // glass_layer.mm
 bool ocpnios_HasGlass(QWidget* w);                 // glass_layer.mm
 void ocpnios_GlassRestyleAll();                    // glass_layer.mm
@@ -68,6 +77,9 @@ void ocpnios_SetPopoverAnchor(QWidget* button);
 void ocpnios_HudIfNoWindow();   // window_fit.cpp
 
 QRect ocpnios_OverlayArea(QWidget* mw, const QRect& area);  // window_fit.cpp
+int ocpnios_TabSlotTop(const QRect& area, int barCentreY);  // overlay_slide.cpp
+int ocpnios_SideTabInset(const QRect& area, bool right);      // overlay_slide.cpp
+int ocpnios_ToolbarTabTop(const QRect& area);                 // overlay_slide.cpp
 wxString ocpnios_Tr(const char* en, const char* nl);  // ios_tr.cpp
 
 wxString ocpnios_TrC(const char* ctx, const char* en, const char* nl);  // ios_tr.cpp
@@ -101,6 +113,11 @@ bool s_startOut = false;  // toolbar away at the start (LoadSettings)
 bool s_hintTab = false;   // first start of a new installation: move the tab once
 bool s_tabMoving = false;  // the hint is running: Place leaves the tab alone
 void SaveOut(bool out);
+// Plugins on the bar (B-22): how many directly, and their order by plugin key (the part
+// of a tool key before "#"). A plugin not in the order comes after those that are.
+int s_direct = 3;
+std::vector<wxString> s_order;
+int s_layoutGen = 0;  // changes when count or order change: the bar is built again
 
 }  // namespace
 
@@ -144,6 +161,9 @@ void LoadSettings() {
   pConfig->Read("ToolbarHiddenTools", &hidden);
   for (const wxString& k : wxSplit(hidden, '|'))
     if (!k.empty()) s_hidden.insert(k);
+  // Up to 14.0.1223 the Dashboard went by its translated name here (OCI-187).
+  for (const char* n : {"Instrumentenpaneel", "Instrumentos", "Tableau de bord", "Instrumente", "Instrumentpanel", "Strumenti"})
+    if (s_hidden.erase("owner:" + wxString::FromUTF8(n))) s_hidden.insert("owner:Dashboard");
   // Toolbar away or shown at the start: the last state the user left it in. A new
   // installation (no iOS toolbar settings yet) starts with it away and the tab showing,
   // so a new user sees at once that it slides (Xander, 27 Nov 2026). An installation
@@ -158,6 +178,14 @@ void LoadSettings() {
     pConfig->Flush();
   }
   s_startOut = out == 1;
+  long direct = 3;
+  pConfig->Read("ToolbarDirect", &direct, 3L);
+  s_direct = std::max(0L, std::min(direct, 50L));
+  wxString order;
+  pConfig->Read("ToolbarOrder", &order);
+  s_order.clear();
+  for (const wxString& k : wxSplit(order, '|'))
+    if (!k.empty()) s_order.push_back(k);
   pConfig->SetPath(old);
 }
 
@@ -189,6 +217,16 @@ void SaveSettings() {
   pConfig->Flush();
 }
 
+void SaveLayout() {
+  if (!pConfig) return;
+  const wxString old = pConfig->GetPath();
+  pConfig->SetPath(kPath);
+  pConfig->Write("ToolbarDirect", (long)s_direct);
+  pConfig->Write("ToolbarOrder", wxJoin(s_order, '|'));
+  pConfig->SetPath(old);
+  pConfig->Flush();
+}
+
 // ---- tools ---------------------------------------------------------------------
 
 struct Tool {
@@ -208,6 +246,32 @@ ocpnToolBarSimple* CoreToolbar() {
   return g_MainToolbar ? g_MainToolbar->GetToolbar() : nullptr;
 }
 
+// OCI-113: OpenCPN finds the style icon of a plugin button by the plugin's common name,
+// which is translated (Dashboard is "Instrumentenpaneel" in Dutch). The style only knows
+// the English name, so in another language the button fell back to the puzzle
+// (default_pi). Style tool names of the plugins we ship, by plugin file.
+const char* StyleToolName(const wxString& file) {
+  static const char* map[][2] = {
+      {"dashboard_pi", "Dashboard"}, {"grib_pi", "GRIB"}, {"vdr_pi", "VDR"}};
+  for (auto& m : map)
+    if (file.Contains(m[0])) return m[1];
+  return nullptr;
+}
+
+// Whether an image is OpenCPN's puzzle icon for plugins without an icon of their own,
+// scaled to the button as the core does.
+bool IsPuzzleIcon(const QImage& img, ocpnStyle::Style* style) {
+  if (img.isNull() || !style) return false;
+  wxImage p = style->GetIcon("default_pi").ConvertToImage();
+  if (!p.IsOk()) return false;
+  if (p.GetWidth() != img.width() || p.GetHeight() != img.height())
+    p = p.Scale(img.width(), img.height(), wxIMAGE_QUALITY_HIGH);
+  wxBitmap b(p);
+  if (!b.IsOk() || !b.GetHandle()) return false;
+  return b.GetHandle()->toImage().convertToFormat(QImage::Format_ARGB32) ==
+         img.convertToFormat(QImage::Format_ARGB32);
+}
+
 // The buttons of OpenCPN's toolbar, in its order, without the collapse button (☰).
 std::vector<Tool> CoreTools(bool includeHidden) {
   std::vector<Tool> out;
@@ -224,6 +288,11 @@ std::vector<Tool> CoreTools(bool includeHidden) {
     Tool tool;
     tool.id = t->GetId();
     tool.label = Q(tb->GetToolShortHelp(tool.id));
+    // A tooltip in quotes ("'Watchdog'" in watchdog_pi's Dutch catalogue) is a name in a
+    // menu and a list: without the quotes.
+    if (tool.label.size() > 2 && (tool.label.front() == '\'' || tool.label.front() == '"') &&
+        tool.label.back() == tool.label.front())
+      tool.label = tool.label.mid(1, tool.label.size() - 2);
     // iOS says Settings (options_ios.cpp, ronde 9).
     if (tool.id == ID_SETTINGS) tool.label = Q(ocpnios_SettingsWord());
     tool.toggle = t->CanBeToggled();
@@ -259,6 +328,39 @@ std::vector<Tool> CoreTools(bool includeHidden) {
       if (tool.image.isNull() && p->bitmap_day && p->bitmap_day->IsOk() &&
           p->bitmap_day->GetHandle())
         tool.image = p->bitmap_day->GetHandle()->toImage();
+      // OCI-127: OpenCPN puts a light grey square under a plugin's SVG icon
+      // (Style::BuildPluginIcon); one with a transparent edge is shown without it.
+      const wxString& svg =
+          tool.on && !p->pluginToggledIconSVG.empty() ? p->pluginToggledIconSVG : p->pluginNormalIconSVG;
+      if (!svg.empty() && !tool.image.isNull()) {
+        const wxBitmap sb = LoadSVG(svg, tool.image.width(), tool.image.height());
+        if (sb.IsOk() && sb.GetHandle()) {
+          const QImage own = sb.GetHandle()->toImage();
+          const int w = own.width() - 1, h = own.height() - 1;
+          if (qAlpha(own.pixel(0, 0)) < 16 && qAlpha(own.pixel(w, 0)) < 16 &&
+              qAlpha(own.pixel(0, h)) < 16 && qAlpha(own.pixel(w, h)) < 16)
+            tool.image = own;
+        }
+      }
+      // OCI-113: style icon by the untranslated name, and a log line for every
+      // plugin button that still shows the puzzle (scripts/visueel checks for it).
+      ocpnStyle::Style* style =
+          g_StyleManager ? g_StyleManager->GetCurrentStyle() : nullptr;
+      if (style && !style->NativeToolIconExists(name)) {
+        const char* sname = StyleToolName(file);
+        // OCPNIOS_TEST_PUZZLE=1 skips this, to check that the log line below fires.
+        if (sname && style->NativeToolIconExists(sname) && !getenv("OCPNIOS_TEST_PUZZLE")) {
+          const int w = tool.image.isNull() ? 0 : tool.image.width();
+          const int h = tool.image.isNull() ? 0 : tool.image.height();
+          wxBitmap sb = style->GetToolIcon(sname, tool.on ? TOOLICON_TOGGLED : TOOLICON_NORMAL,
+                                           false, w, h);
+          if (sb.IsOk() && sb.GetHandle() && sb.GetDepth() > 1)
+            tool.image = sb.GetHandle()->toImage();
+        }
+        static std::set<wxString> logged;
+        if (IsPuzzleIcon(tool.image, style) && logged.insert(tool.key).second)
+          wxLogMessage("ocpnios toolbar: plugin %s has no icon (shows the puzzle)", tool.key);
+      }
     }
     if (!includeHidden && tool.plugin &&
         (s_hidden.count(tool.key) || s_hidden.count("owner:" + tool.owner)))
@@ -266,6 +368,44 @@ std::vector<Tool> CoreTools(bool includeHidden) {
     out.push_back(tool);
   }
   return out;
+}
+
+wxString PluginKey(const Tool& t) { return t.key.BeforeFirst('#'); }
+
+// Without an order of the user's: Dashboard, GRIB and Weather Routing first (Xander,
+// 8 Dec 2026), then the others in the order of OpenCPN's toolbar.
+int DefaultRank(const wxString& key) {
+  const char* first[] = {"dashboard_pi", "grib_pi", "weather_routing_pi"};
+  for (int i = 0; i < 3; i++)
+    if (key.Contains(first[i])) return i;
+  return 3;
+}
+
+struct PluginGroup {
+  wxString key;
+  std::vector<Tool> tools;
+};
+
+// The plugins with buttons, in the user's order.
+std::vector<PluginGroup> OrderedPlugins(const std::vector<Tool>& tools) {
+  std::vector<PluginGroup> groups;
+  for (const Tool& t : tools) {
+    if (!t.plugin) continue;
+    const wxString k = PluginKey(t);
+    auto it = std::find_if(groups.begin(), groups.end(),
+                           [&](const PluginGroup& g) { return g.key == k; });
+    if (it == groups.end()) groups.push_back({k, {t}});
+    else it->tools.push_back(t);
+  }
+  auto rank = [](const wxString& k) {
+    for (size_t i = 0; i < s_order.size(); i++)
+      if (s_order[i] == k) return (int)i;
+    return 1000 + DefaultRank(k);
+  };
+  std::stable_sort(groups.begin(), groups.end(), [&](const PluginGroup& a, const PluginGroup& b) {
+    return rank(a.key) < rank(b.key);
+  });
+  return groups;
 }
 
 void AnchorTool(int id);  // below
@@ -303,7 +443,9 @@ void Activate(int id) {
 // ---- look ----------------------------------------------------------------------
 
 struct Look {
-  QColor bar, icon, on, mob;
+  QColor bar, icon, pressed, mob;
+  // A button that is on: a filled rounded square with a dark icon (Xander, 12 Dec 2026).
+  QColor on, onIcon;
 };
 int s_barStyle = -1;  // 0 dark bars (default), 1 light; /Settings/iOS/BarStyle
 // Light keeps the dark grey bar: OpenCPN's toolbar icons are drawn for a dark
@@ -311,22 +453,23 @@ int s_barStyle = -1;  // 0 dark bars (default), 1 light; /Settings/iOS/BarStyle
 Look CurrentLook() {
   switch (ocpnios_UiLook()) {
     case kUiNight:
-      return {QColor(0, 0, 0, 230), QColor(150, 60, 60), QColor(60, 20, 20), QColor(150, 60, 60)};
+      return {QColor(0, 0, 0, 230), QColor(150, 60, 60), QColor(60, 20, 20), QColor(150, 60, 60),
+              QColor(110, 42, 42), QColor(0, 0, 0)};
     case kUiDusk:
       // Dusk as night, a little brighter: only red (design review 28 Nov 2026).
       return {QColor(20, 12, 12, 230), QColor(208, 96, 96), QColor(80, 30, 30),
-              QColor(208, 96, 96)};
+              QColor(208, 96, 96), QColor(160, 72, 72), QColor(20, 12, 12)};
     case kUiDark:
       return {QColor(22, 22, 24, 235), QColor(255, 255, 255), QColor(72, 72, 74),
-              QColor(255, 69, 58)};
+              QColor(255, 69, 58), QColor(240, 240, 243), QColor(40, 40, 44)};
     default:
       // Light bars (Settings > Display > Toolbar) only in the light look; in dark mode,
       // dusk and night they stay dark so light and dark do not clash.
       if (ocpnios_BarStyle() == 1)
         return {QColor(255, 255, 255, 235), QColor(0, 0, 0), QColor(209, 209, 214),
-                QColor(255, 59, 48)};
+                QColor(255, 59, 48), QColor(72, 72, 76), QColor(255, 255, 255)};
       return {QColor(40, 40, 42, 225), QColor(255, 255, 255), QColor(110, 110, 116),
-              QColor(255, 69, 58)};
+              QColor(255, 69, 58), QColor(240, 240, 243), QColor(40, 40, 44)};
   }
 }
 
@@ -335,8 +478,9 @@ constexpr int kIcon = 32;  // OpenCPN icon inside the 44 pt button
 // Plugin icons come with the dark square of OpenCPN's toolbar style behind them; on
 // this bar that showed as a box around each plugin icon. When all four corners have
 // the same dark, opaque colour, that colour becomes transparent. A plugin's own light
-// background (part of its design) stays.
-QImage WithoutStyleSquare(const QImage& in) {
+// background (part of its design) stays, unless the button is on (`light`): OpenCPN puts
+// a light grey square behind that one (OCI-143).
+QImage WithoutStyleSquare(const QImage& in, bool light) {
   QImage img = in.convertToFormat(QImage::Format_ARGB32);
   const int w = img.width(), h = img.height();
   if (w < 8 || h < 8) return img;
@@ -357,7 +501,7 @@ QImage WithoutStyleSquare(const QImage& in) {
   QRgb best = 0;
   size_t bestCount = 0;
   for (size_t i = 0; i < edge.size(); i += 7) {
-    if (qAlpha(edge[i]) < 250 || qGray(edge[i]) > 90) continue;
+    if (qAlpha(edge[i]) < 250 || (!light && qGray(edge[i]) > 90)) continue;
     size_t n = 0;
     for (QRgb p : edge) n += near(p, edge[i]);
     if (n > bestCount) bestCount = n, best = edge[i];
@@ -371,12 +515,12 @@ QImage WithoutStyleSquare(const QImage& in) {
   return img;
 }
 
-QIcon MakeIcon(const Tool& t, const QColor& c) {
+QPixmap ToolPixmap(const Tool& t, const QColor& c, bool on) {
   if (!t.image.isNull()) {
     // OpenCPN's icon as it is, sharp at the screen's pixel density.
     const qreal dpr = qApp ? qApp->devicePixelRatio() : 1.0;
     const int px = std::lround(kIcon * dpr);
-    QImage img = WithoutStyleSquare(t.image).scaled(px, px, Qt::KeepAspectRatio,
+    QImage img = WithoutStyleSquare(t.image, t.on).scaled(px, px, Qt::KeepAspectRatio,
                                                     Qt::SmoothTransformation);
     // The grey of OpenCPN's icons in the colour of the other bars' symbols (`c`: white on
     // a dark bar, black on a light one, the dimmed colours at dusk and night), as bright
@@ -401,7 +545,8 @@ QIcon MakeIcon(const Tool& t, const QColor& c) {
       for (int x = 0; x < img.width(); x++) {
         const QRgb v = row[x];
         if (qAlpha(v) == 0) continue;
-        if (isGrey(v)) {
+        // On the dimmed red of a button that is on, all of the icon is dark.
+        if (isGrey(v) || (on && (look == kUiDusk || look == kUiNight))) {
           const int a = std::min(255, qAlpha(v) * std::min(255, qGray(v) * 255 / top) / 255);
           row[x] = qRgba(c.red(), c.green(), c.blue(), a);
         } else if (look == kUiDusk) {
@@ -414,7 +559,7 @@ QIcon MakeIcon(const Tool& t, const QColor& c) {
       }
     }
     img.setDevicePixelRatio(dpr);
-    return QIcon(QPixmap::fromImage(img));
+    return QPixmap::fromImage(img);
   }
   QImage img = t.symbol ? ocpnios_SymbolImage(t.symbol, 21) : QImage();
   if (img.isNull()) img = ocpnios_SymbolImage("puzzlepiece.extension", 21);
@@ -425,7 +570,15 @@ QIcon MakeIcon(const Tool& t, const QColor& c) {
   p.fillRect(img.rect(), c);
   p.end();
   img.setDevicePixelRatio(dpr);
-  return QIcon(QPixmap::fromImage(img));
+  return QPixmap::fromImage(img);
+}
+
+// With `onColour` also an icon for the button when it is on.
+QIcon MakeIcon(const Tool& t, const QColor& c, const QColor& onColour = QColor()) {
+  QIcon icon;
+  icon.addPixmap(ToolPixmap(t, c, false), QIcon::Normal, QIcon::Off);
+  if (onColour.isValid()) icon.addPixmap(ToolPixmap(t, onColour, true), QIcon::Normal, QIcon::On);
+  return icon;
 }
 
 constexpr int kButton = 44;  // HIG minimum tap target
@@ -448,7 +601,13 @@ class IosToolbar : public QWidget {
       SlideOut();
       m_autoOut = true;
     });
+    // A long press on the toolbar: "Customise Toolbar…" (B-22; only here and in Settings >
+    // Plugins, Xander 8 Dec 2026).
+    m_longTimer.setSingleShot(true);
+    QObject::connect(&m_longTimer, &QTimer::timeout, this, [this]() { LongPress(); });
+    installEventFilter(this);
   }
+  void LongPress();
 
   // Rebuild the buttons when OpenCPN's toolbar, the settings or the colours changed;
   // otherwise only update the on/off state.
@@ -509,8 +668,13 @@ class IosToolbar : public QWidget {
   bool m_swiping = false;
   int m_wheelX = 0;
   int m_inset = 8;
+  int m_tabX = 0;  // the tab's x while the toolbar is away
   bool m_autoOut = false;  // hidden by auto-hide, not by a swipe
   QTimer m_hideTimer;
+  QTimer m_longTimer;
+  bool m_longFired = false;
+  int m_touchEnds = 0;  // at the press
+  QPointer<QObject> m_longObj;
   QPointer<QPropertyAnimation> m_anim;
 };
 
@@ -571,7 +735,7 @@ void IosToolbar::Sync(const QRect& area) {
   LoadSettings();
   std::vector<Tool> tools = CoreTools(false);
   QString sig = QString::number(ocpnios_UiLook() * 10 + ocpnios_BarStyle()) + "|" +
-                QString::number(area.height()) + "|";
+                QString::number(area.height()) + "|" + QString::number(s_layoutGen) + "|";
   for (const Tool& t : tools)
     sig += QString::number(t.id) + ":" + QString::number(t.imageKey) + ",";
   if (sig != m_signature) {
@@ -583,13 +747,11 @@ void IosToolbar::Sync(const QRect& area) {
     // How many fit: the chart height minus margins and room for the scale bar.
     const int avail = std::max(kButton, area.height() - 16 - 70);
     const int fit = std::max(1, (avail - 2 * kPad) / kButton);
-    const bool more = (int)m_tools.size() > fit;
-    const int shown = more ? fit - 1 : (int)m_tools.size();
     const QString style =
         QString("QToolButton { border: none; border-radius: 9px; background: transparent; }"
                 " QToolButton:pressed { background: %1; }"
-                " QToolButton:checked { background: %1; }")
-            .arg(m_look.on.name(QColor::HexArgb));
+                " QToolButton:checked { background: %2; }")
+            .arg(m_look.pressed.name(QColor::HexArgb), m_look.on.name(QColor::HexArgb));
     auto addButton = [&](const QIcon& icon, const QString& tip) {
       auto* b = new QToolButton(this);
       b->setIcon(icon);
@@ -604,18 +766,25 @@ void IosToolbar::Sync(const QRect& area) {
       return b;
     };
     // MOB always last and always visible, also when the rest goes into "More".
-    std::vector<Tool> order;
+    // OpenCPN's own buttons first, then the plugins the user put on the bar; the other
+    // plugins behind "•••" (B-22). What does not fit goes there too, from the end.
+    std::vector<Tool> visible, rest;
     const Tool* mob = nullptr;
     for (const Tool& t : m_tools)
       if (t.id == ID_MOB) mob = &t;
     for (const Tool& t : m_tools)
-      if (t.id != ID_MOB) order.push_back(t);
-    std::vector<Tool> visible(order.begin(),
-                              order.begin() + std::min<size_t>(order.size(),
-                                                               mob ? std::max(0, shown - 1) : shown));
-    std::vector<Tool> rest(order.begin() + visible.size(), order.end());
+      if (t.id != ID_MOB && !t.plugin) visible.push_back(t);
+    const std::vector<PluginGroup> groups = OrderedPlugins(m_tools);
+    for (size_t g = 0; g < groups.size(); g++)
+      for (const Tool& t : groups[g].tools) ((int)g < s_direct ? visible : rest).push_back(t);
+    const int room = std::max(0, fit - (mob ? 1 : 0));
+    if ((int)visible.size() + (rest.empty() ? 0 : 1) > room) {
+      const int keep = std::max(0, room - 1);
+      rest.insert(rest.begin(), visible.begin() + std::min<size_t>(keep, visible.size()), visible.end());
+      visible.resize(std::min<size_t>(keep, visible.size()));
+    }
     for (const Tool& t : visible) {
-      QToolButton* b = addButton(MakeIcon(t, m_look.icon), t.label);
+      QToolButton* b = addButton(MakeIcon(t, m_look.icon, m_look.onIcon), t.label);
       b->setCheckable(t.toggle);
       b->setChecked(t.on);
       const int id = t.id;
@@ -628,21 +797,33 @@ void IosToolbar::Sync(const QRect& area) {
     }
     if (!rest.empty()) {
       Tool m;
-      m.symbol = "ellipsis.circle";
+      m.symbol = "ellipsis";
       QToolButton* b = addButton(MakeIcon(m, m_look.icon), Q(Tr("More", "Meer")));
       b->setProperty("ocpnios_more", true);
       QObject::connect(b, &QToolButton::clicked, this, [this, rest, b]() {
         Touched();
+        // A menu beside the button with the plugins' own icons (context_menu_ios.mm shows
+        // it as an iOS menu).
         auto* menu = new QMenu(b);
         menu->setAttribute(Qt::WA_DeleteOnClose);
+        // At dusk and at night the icon in red, as on the bar: the plugin's own icon for
+        // those schemes is dark red on black and hardly visible in the menu.
+        const int look = ocpnios_UiLook();
+        const bool red = look == kUiNight || look == kUiDusk;
         for (const Tool& t : rest) {
           QAction* a = menu->addAction(t.label);
+          if (red) a->setIcon(MakeIcon(t, m_look.icon));
+          else if (!t.image.isNull()) a->setIcon(QIcon(QPixmap::fromImage(t.image)));
           a->setCheckable(t.toggle);
           a->setChecked(t.toggle && CoreToolbar() && CoreToolbar()->GetToolState(t.id));
           const int id = t.id;
-          QObject::connect(a, &QAction::triggered, menu, [id]() { Activate(id); });
+          QObject::connect(a, &QAction::triggered, menu, [id]() {
+            ocpnios_HudUntilWindow();
+            Activate(id);
+            ocpnios_HudIfNoWindow();
+          });
         }
-        ocpnios_ShowActionSheet(menu, b, Q(wxGetTranslation("Cancel")));
+        menu->popup(b->mapToGlobal(QPoint(b->width() + 4, 0)));
       });
     }
     if (mob) {
@@ -695,7 +876,12 @@ void IosToolbar::Place(const QRect& area) {
     // Never hidden, only moved off screen while the toolbar is shown: a hidden tab that
     // had just been tapped kept the next tap near it (on the Options button) and the tap
     // was lost (simulator, 26 Nov 2026).
-    handle->move(m_out ? area.left() + std::max(0, m_inset - 8) : -1000, top + 8);
+    // The upper tab place, level with the other bars' tabs (OCI-99, overlay_slide.cpp).
+    // Kept in as the other tabs on this side, not by the toolbar's height (that runs past
+    // the camera island in landscape and put the tab 55 pt in).
+    const int ty = ocpnios_ToolbarTabTop(area);
+    m_tabX = area.left() + ocpnios_SideTabInset(area, false);
+    handle->move(m_out ? m_tabX : -1000, ty);
     if (!handle->isVisible()) handle->show();
     if (m_out) handle->raise();
   }
@@ -714,7 +900,7 @@ void IosToolbar::SlideOut() {
   a->start(QAbstractAnimation::DeleteWhenStopped);
   m_anim = a;
   if (handle) {
-    handle->move(m_area.left() + std::max(0, m_inset - 8), handle->y());
+    handle->move(m_tabX, handle->y());
     handle->raise();
   }
 }
@@ -748,9 +934,20 @@ bool IosToolbar::eventFilter(QObject* obj, QEvent* ev) {
   if (t == QEvent::MouseButtonPress) {
     m_pressAt = gp;
     m_swiping = false;
+    m_longFired = false;
+    m_longObj = obj;
+    m_touchEnds = ocpnios_TouchEnds();
+    m_longTimer.start(500);
     Touched();
     return false;
   }
+  if (m_longFired) {
+    // The long press opened its menu: the release is not a tap on the button.
+    if (t == QEvent::MouseButtonRelease) m_longFired = false;
+    return true;
+  }
+  if (t == QEvent::MouseButtonRelease) m_longTimer.stop();
+  if (t == QEvent::MouseMove && (gp - m_pressAt).manhattanLength() > 10) m_longTimer.stop();
   if (t == QEvent::MouseMove && !m_swiping) {
     const QPoint d = gp - m_pressAt;
     if (d.x() < -30 && std::abs(d.x()) > std::abs(d.y())) {
@@ -769,6 +966,25 @@ bool IosToolbar::eventFilter(QObject* obj, QEvent* ev) {
 }
 
 QPointer<IosToolbar> s_bar;
+
+void IosToolbar::LongPress() {
+  if (m_swiping || m_out) return;
+  if (m_touchEnds != ocpnios_TouchEnds()) {  // the finger is gone, without a release
+    if (auto* b = qobject_cast<QAbstractButton*>(m_longObj.data())) b->setDown(false);
+    return;
+  }
+  m_longFired = true;
+  // The button under the finger is not pressed any more.
+  if (auto* b = qobject_cast<QAbstractButton*>(m_longObj.data())) b->setDown(false);
+  auto* menu = new QMenu(this);
+  menu->setAttribute(Qt::WA_DeleteOnClose);
+  QAction* a = menu->addAction(Q(Tr("Customise Toolbar…", "Werkbalk aanpassen…")));
+  // The sheet waits in ShowModal: after the menu has gone, from the event loop.
+  QObject::connect(a, &QAction::triggered, this, [this]() {
+    QTimer::singleShot(0, this, []() { ocpnios_ShowToolbarEditor(); });
+  });
+  menu->popup(m_pressAt);
+}
 
 // The tool's button, or "More" when the tool is in its menu: a window the tool opens is
 // anchored there (a popover on an iPad points at it). Also for the test hook, which
@@ -948,10 +1164,10 @@ QRect ocpnios_ToolbarRect() {
   return QRect(s_bar->mapToGlobal(QPoint(0, 0)), s_bar->size());
 }
 
-// Own tests only (test_screen_ios.cpp, env OCPNIOS_TEST_SCREEN): press a toolbar button
-// as a tap does. "id:<n>" is OpenCPN's tool id (ID_SETTINGS ...); otherwise the start of a
-// plugin's file name ("weather_routing_pi", "climatology_pi"), its first button.
-bool ocpnios_TestToolbar(const wxString& what) {
+// Press a toolbar button as a tap does (open_in_ios.cpp: the GRIB panel for a shared file).
+// "id:<n>" is OpenCPN's tool id (ID_SETTINGS ...); otherwise the start of a plugin's file
+// name ("weather_routing_pi", "climatology_pi"), its first button. False: no such button.
+bool ocpnios_PressToolbarButton(const wxString& what) {
   if (what.StartsWith("id:")) {
     long id = 0;
     if (!what.Mid(3).ToLong(&id)) return false;
@@ -971,9 +1187,50 @@ bool ocpnios_TestToolbar(const wxString& what) {
   return false;
 }
 
+// Own tests (test_screen_ios.cpp, test_actions_ios.cpp, env OCPNIOS_TEST_SCREEN).
+bool ocpnios_TestToolbar(const wxString& what) { return ocpnios_PressToolbarButton(what); }
+
 // Place the toolbar again right away (after rotating, map_controls_ios.cpp).
 void ocpnios_ToolbarRelayout() {
   if (s_timer) Tick();
+}
+
+// ---- plugins on the bar (B-22) ------------------------------------------------------
+
+std::vector<ocpnios_ToolbarPlugin> ocpnios_ToolbarPlugins() {
+  LoadSettings();
+  std::vector<ocpnios_ToolbarPlugin> out;
+  // At dusk and at night the icon as the bar shows it, in red: OpenCPN's own icon for those
+  // schemes is dark red on black and was hardly visible on the page.
+  const int look = ocpnios_UiLook();
+  const bool red = look == kUiNight || look == kUiDusk;
+  for (const PluginGroup& g : OrderedPlugins(CoreTools(false))) {
+    if (g.tools.empty()) continue;
+    const Tool& t = g.tools.front();
+    QImage image = t.image;
+    if (red) {
+      const qreal dpr = qApp ? qApp->devicePixelRatio() : 1.0;
+      const int px = std::lround(kIcon * dpr);
+      const QImage shown = MakeIcon(t, CurrentLook().icon).pixmap(px, px).toImage();
+      if (!shown.isNull()) image = shown;
+    }
+    out.push_back({g.key, t.label, image});
+  }
+  return out;
+}
+
+int ocpnios_ToolbarDirect() {
+  LoadSettings();
+  return s_direct;
+}
+
+void ocpnios_SetToolbarLayout(const std::vector<wxString>& order, int direct) {
+  LoadSettings();
+  s_order = order;
+  s_direct = std::max(0, direct);
+  s_layoutGen++;
+  SaveLayout();
+  Tick();  // the bar at once
 }
 
 // ---- Options > Toolbar -----------------------------------------------------------

@@ -1,0 +1,53 @@
+From 8a0cb1f23ae06696e01871632606f99139299f65 Mon Sep 17 00:00:00 2001
+From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 14:52:48 +0100
+Subject: [PATCH] grib_pi: on iOS, tell other plugins what the open file covers
+
+The form for a new weather routing on iOS shows whether the departure and
+both ends are inside the open GRIB file, and offers a download when they are
+not. Answer GRIB_RANGE_REQUEST with the first and last time of the file and
+the area of its wind record, or with an empty text without a file.
+
+Other platforms: no change.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ plugins/grib_pi/src/grib_pi.cpp | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/plugins/grib_pi/src/grib_pi.cpp b/plugins/grib_pi/src/grib_pi.cpp
+index 76acfa990..cd17822ad 100644
+--- a/plugins/grib_pi/src/grib_pi.cpp
++++ b/plugins/grib_pi/src/grib_pi.cpp
+@@ -737,6 +737,28 @@ void grib_pi::SetPluginMessage(wxString &message_id, wxString &message_body) {
+     wxString out;
+     w.Write(v, out);
+     SendPluginMessage(wxString(_T("GRIB_VERSION")), out);
++#ifdef __OCPN__IOS__
++  } else if (message_id == _T("GRIB_RANGE_REQUEST")) {
++    // What the open file covers, for the form of a new weather routing:
++    // "start,end,latMin,latMax,lonMin,lonMax" (seconds UTC, degrees), or empty.
++    if (!m_pGribCtrlBar) OnToolbarToolCallback(-1);
++    wxString out;
++    GRIBFile *file =
++        m_pGribCtrlBar ? m_pGribCtrlBar->m_bGRIBActiveFile : nullptr;
++    if (file && file->IsOK() && file->GetRecordSetArrayPtr()->GetCount() > 0) {
++      ArrayOfGribRecordSets *rsa = file->GetRecordSetArrayPtr();
++      const GribRecordSet &first = rsa->Item(0);
++      if (GribRecord *wind = first.m_GribRecordPtrArray[Idx_WIND_VX])
++        out = wxString::Format(
++            "%lld,%lld,%s,%s,%s,%s", (long long)first.m_Reference_Time,
++            (long long)rsa->Item(rsa->GetCount() - 1).m_Reference_Time,
++            wxString::FromCDouble(wind->getLatMin(), 4),
++            wxString::FromCDouble(wind->getLatMax(), 4),
++            wxString::FromCDouble(wind->getLonMin(), 4),
++            wxString::FromCDouble(wind->getLonMax(), 4));
++    }
++    SendPluginMessage(wxString(_T("GRIB_RANGE")), out);
++#endif
+   } else if (message_id == _T("GRIB_TIMELINE_REQUEST")) {
+     // local time
+     SendTimelineMessage(m_pGribCtrlBar ? m_pGribCtrlBar->TimelineTime()
+-- 
+2.54.0 (Apple Git-157)
+

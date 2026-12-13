@@ -1,7 +1,7 @@
 # Compléments
 
-Les compléments (plugins) sont intégrés à l'app. Après une nouvelle installation, seul Chart
-Downloader est activé.
+Les compléments (plugins) sont intégrés à l'app. Après une nouvelle installation, seuls Chart
+Downloader et Prédiction de route sont activés.
 
 ## Activer un complément
 

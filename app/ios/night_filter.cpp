@@ -218,6 +218,7 @@ struct Levels {
 
 void ApplyTo(QWidget* child, bool night, bool invert, const Levels& lv) {
   if (!child || child->isWindow()) return;
+  if (child->property("ocpnios_panel_grip").toBool()) return;  // has the colours of the look
   auto* mine = dynamic_cast<NightEffect*>(child->graphicsEffect());
   if (night || invert) {
     if (child->graphicsEffect() && !mine) return;  // an effect of its own: leave it

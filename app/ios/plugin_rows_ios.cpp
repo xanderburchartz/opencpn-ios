@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <functional>
 #include <map>
+#include <memory>
 #include <vector>
 
 #include <wx/wx.h>
@@ -24,6 +25,7 @@
 #include <QFontMetrics>
 #include <QLabel>
 #include <QMouseEvent>
+#include <QTimer>
 #include <QWidget>
 
 #include "pluginmanager.h"
@@ -41,8 +43,21 @@ void ocpnios_KeepColour(QWidget* w, const QColor& c);  // glass_nav.cpp
 void ocpnios_ForgetSizer(wxWindow* host, wxSizer* root);  // fit_width.cpp
 void ocpnios_RefitSettingsPage(wxWindow* page);           // options_ios.cpp
 void ocpnios_PluginRowsBuild(wxWindow* page);             // below
+void ocpnios_ToolbarEditorInto(wxWindow* page, wxSizer* into);  // toolbar_edit_ios.cpp
+int ocpnios_ToolbarDirect();                                     // toolbar_ios.cpp
+void NotifySetupOptionsPlugin(const PlugInData* pd);             // pluginmanager.cpp
+
+bool ocpnios_PluginHasToolbarButton(const wxString& commonName);  // toolbar_ios.cpp
 
 wxString ocpnios_Tr(const char* en, const char* nl);  // ios_tr.cpp
+
+// What a plugin waits for before it shows something, given by the plugin itself (course_predictor_pi): 0
+// nothing, 1 position and course, 2 a turn.
+static std::map<std::string, int (*)()> s_waits;
+void ocpnios_RegisterPluginWait(const char* plugin, int (*missing)()) {
+  if (missing) s_waits[plugin] = missing;
+  else s_waits.erase(plugin);
+}
 
 namespace {
 
@@ -79,6 +94,8 @@ void CollectWindows(wxSizer* sizer) {
   }
 }
 wxString s_detail;                   // common name of the plugin shown, empty: the list
+// s_detail for the Toolbar page (B-22): no plugin has this name.
+const char* const kToolbarPage = "#toolbar";
 
 // By the app's language (the translation of "Settings" did not say so on an iPad).
 bool Dutch() {
@@ -117,6 +134,7 @@ const std::map<wxString, Names>& Known() {
       {"Radar", {"Radar", "Radar", "Radar on the chart", "Radar op de kaart", "", "https://opencpn.org/OpenCPN/plugins/radarPI.html"}},
       {"Mayara", {"Mayara", "Mayara", "Radar from a mayara server", "Radar via mayara-server"}},
       {"Climatology", {"Climatology", "Klimatologie", "Monthly climate data", "Klimaatgegevens per maand"}},
+      {"Course Predictor", {"Course Predictor", "Koersvoorspelling", "Curved course line", "Gebogen koerslijn", "", "https://github.com/xanderburchartz/course_predictor_pi"}},
   };
   return m;
 }
@@ -132,7 +150,7 @@ wxBitmap IosIcon(const PlugInData& p, int pt) {
       {"VDR", "vdr"}, {"Watchdog", "watchdog"}, {"RaymarineAutopilot", "raymarine"},
       {"Raymarine autopilot", "raymarine"}, {"pypilot", "pypilot"},
       {"Autopilot Route", "autopilotroute"}, {"Radar", "radar"}, {"Mayara", "mayara"},
-      {"Climatology", "climatology"}};
+      {"Climatology", "climatology"}, {"Course Predictor", "coursepredictor"}};
   auto it = keys.find(p.m_common_name);
   if (it == keys.end()) return wxBitmap();
   const wxString file = wxString::FromUTF8(
@@ -233,6 +251,30 @@ class RowTap : public QObject {
   QPoint m_down;
 };
 
+// The radius of a card one row high: at most half its height, or Qt drops the rounding
+// and the card is a square band (as fit_width.cpp BoxRadius).
+class RowRadius : public QObject {
+ public:
+  using QObject::QObject;
+  bool eventFilter(QObject* obj, QEvent* ev) override {
+    auto* box = qobject_cast<QWidget*>(obj);
+    if (box && (ev->type() == QEvent::Resize || ev->type() == QEvent::Show)) {
+      const int r = std::min(24, box->height() / 2 - 1);
+      if (r > 0 && r != m_r) {
+        m_r = r;
+        QString ss = box->styleSheet();
+        const int cut = ss.indexOf("/*ocpnios-rowradius*/");
+        if (cut >= 0) ss.truncate(cut);
+        box->setStyleSheet(ss + QString("/*ocpnios-rowradius*/QGroupBox { border-radius: %1px; }").arg(r));
+      }
+    }
+    return false;
+  }
+
+ private:
+  int m_r = 0;
+};
+
 wxStaticBoxSizer* Card(wxWindow* page, const wxString& title) {
   auto* sb = new wxStaticBoxSizer(wxVERTICAL, page, title);
   sb->GetStaticBox()->Lower();
@@ -270,6 +312,33 @@ void Fit(wxStaticText* t, wxString text, int room) {
 void BuildList(wxWindow* page) {
   // Card margins and padding, icon, gaps and switch (51 pt).
   const int room = page->GetClientSize().x - 2 * (8 + 16) - 2 * 10 - 29 - 12 - 8 - 51;
+  // Toolbar (B-22): "Toolbar   3 direct ›", to the page with the order of the plugins on
+  // the toolbar (the same page as a long press on the toolbar).
+  {
+    wxStaticBoxSizer* card = Card(page, "");
+    // No heading and no room kept for one (as options_ios.cpp IosNoHeadingLine), and a
+    // radius that fits the one row: with the sheet's 24 px the card was a square band.
+    wxFont tiny = card->GetStaticBox()->GetFont();
+    tiny.SetPointSize(1);
+    card->GetStaticBox()->SetFont(tiny);
+    if (QWidget* q = card->GetStaticBox()->GetHandle()) {
+      q->setStyleSheet(q->styleSheet() + "QGroupBox { margin-top: 0px; padding-top: 0px; }");
+      q->installEventFilter(new RowRadius(q));
+    }
+    auto* row = new wxBoxSizer(wxHORIZONTAL);
+    auto* title = new wxStaticText(page, wxID_ANY, Tr("Toolbar", "Werkbalk"));
+    row->Add(title, 1, wxALIGN_CENTER_VERTICAL);
+    wxStaticText* value = Grey(page, wxString::Format("%d ", ocpnios_ToolbarDirect()) +
+                                         Tr("direct", "direct"));
+    value->SetFont(title->GetFont());
+    row->Add(value, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 8);
+    wxStaticText* chev = Grey(page, wxString::FromUTF8("\u203A"));
+    chev->SetFont(title->GetFont().Larger());
+    row->Add(chev, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 8);
+    card->Add(row, 0, wxEXPAND | wxALL, 10);
+    for (wxWindow* w : std::initializer_list<wxWindow*>{title, value, chev})
+      if (w->GetHandle()) w->GetHandle()->installEventFilter(new RowTap(w->GetHandle(), kToolbarPage));
+  }
   std::vector<PluginPanel*> on, off;
   for (PluginPanel* p : Panels()) (p->GetPlugin()->m_enabled ? on : off).push_back(p);
   auto byName = [](PluginPanel* a, PluginPanel* b) {
@@ -318,10 +387,16 @@ void BuildList(wxWindow* page) {
         const bool on = e.IsChecked();
         // On means its toolbar button is on too (Xander 28 Nov 2026).
         if (on) ocpnios_SetPluginToolbarShown(name, true);
+        // What PluginPanel::OnPluginEnableToggle does, without the panel afterwards: a plugin
+        // that adds a settings page as it starts (o-charts) has the core rebuild its list, the
+        // panel is gone then and its font update crashed (OCI-129).
         if (PluginPanel* p = PanelFor(name)) {
-          wxCommandEvent ev(wxEVT_CHECKBOX);
-          ev.SetInt(on ? 1 : 0);
-          p->OnPluginEnableToggle(ev);
+          const PlugInData data = *p->GetPlugin();
+          auto* loader = PluginLoader::GetInstance();
+          loader->SetEnabled(name, on);
+          loader->UpdatePlugIns();
+          if (on) NotifySetupOptionsPlugin(&data);
+          if (data.m_status == PluginStatus::System) loader->evt_pluglist_change.Notify();
         }
         // The core rebuilds and shows its list after a change: hidden again.
         wxTheApp->CallAfter([]() {
@@ -368,6 +443,38 @@ void BuildDetail(wxWindow* page, PluginPanel* p) {
         pp->OnPluginPreferences(ev);
       }
     });
+  }
+  // Switched on and nothing happens (OCI-153): where it is, and what it waits for.
+  if (d.m_enabled && d.m_init_state) {
+    auto note = [&](const wxString& t) {
+      wxStaticText* g = Grey(page, t);
+      s_holder->Add(g, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 18);
+      return g;
+    };
+    if (!ocpnios_PluginHasToolbarButton(name))
+      note(Tr("This plugin has no button on the toolbar.", "Deze plugin heeft geen knop in de werkbalk."));
+    if (s_waits.count(name.ToStdString())) {
+      auto waits = [name]() -> wxString {
+        const auto it = s_waits.find(name.ToStdString());
+        const int m = it == s_waits.end() ? 0 : it->second();
+        return m == 1   ? Tr("Waiting for position and course.", "Wacht op positie en koers.")
+               : m == 2 ? Tr("Waiting for rate of turn (ROT), compass or GPS course.", "Wacht op draaisnelheid (ROT), kompas of GPS-koers.")
+                        : wxString();
+      };
+      // A blank line keeps its place, so nothing on the page moves.
+      wxStaticText* line = note(waits().empty() ? wxString(" ") : waits());
+      auto* t = new QTimer(line->GetHandle());
+      auto last = std::make_shared<wxString>(line->GetLabel());
+      QObject::connect(t, &QTimer::timeout, line->GetHandle(), [line, waits, last] {
+        const wxString now = waits().empty() ? wxString(" ") : waits();
+        if (*last == now) return;
+        *last = now;
+        line->SetLabel(now);
+        line->Wrap(std::max(100, line->GetSize().x));  // two lines with large text
+        if (s_page) s_page->Layout();
+      });
+      t->start(1000);
+    }
   }
   wxString text = d.m_long_description.empty() ? d.m_short_description : d.m_long_description;
   text.Trim(true).Trim(false);
@@ -458,7 +565,10 @@ void ocpnios_PluginRowsBuild(wxWindow* page) {
     s_holder->Clear(true);
   }
   PluginPanel* detail = s_detail.empty() ? nullptr : PanelFor(s_detail);
-  if (detail) BuildDetail(page, detail);
+  if (s_detail == kToolbarPage) {
+    ocpnios_ToolbarEditorInto(page, s_holder);
+    ocpnios_SetSettingsTitle(Tr("Toolbar", "Werkbalk"));
+  } else if (detail) BuildDetail(page, detail);
   else {
     s_detail.clear();
     BuildList(page);

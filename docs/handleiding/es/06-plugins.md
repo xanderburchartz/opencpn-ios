@@ -1,7 +1,7 @@
 # Plugins
 
-Los plugins están incluidos en la app. Después de una instalación nueva solo está activado
-Descargador de cartografía (Chart Downloader).
+Los plugins están incluidos en la app. Después de una instalación nueva solo están activados
+Descargador de cartografía (Chart Downloader) y Predicción de rumbo.
 
 ## Activar un plugin
 

@@ -1,5 +1,5 @@
-// o-charts_pi op iOS: wxExecute-vervanger en meldingen (zie ocharts_ios_prefix.h en
-// ocharts_ios_backend.h). Hoort bij de plugin (statisch gelinkt in de app).
+// o-charts_pi on iOS: wxExecute replacement and messages (see ocharts_ios_prefix.h and
+// ocharts_ios_backend.h). Part of the plugin (statically linked into the app).
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <wx/wx.h>
@@ -19,7 +19,7 @@
 namespace {
 
 std::mutex g_mutex;
-bool g_started = false;          // ocios_backend_start gaf OCIOS_OK
+bool g_started = false;          // ocios_backend_start returned OCIOS_OK
 bool g_abi_checked = false;
 bool g_abi_ok = false;
 std::atomic<bool> g_reported{false};
@@ -30,12 +30,12 @@ bool AbiOk() {
     int v = ocios_backend_abi_version();
     g_abi_ok = (v == OCIOS_BACKEND_ABI);
     if (!g_abi_ok)
-      wxLogMessage("o-charts_pi iOS: backend ABI %d, verwacht %d", v, OCIOS_BACKEND_ABI);
+      wxLogMessage("o-charts_pi iOS: backend ABI %d, expected %d", v, OCIOS_BACKEND_ABI);
   }
   return g_abi_ok;
 }
 
-// Probeert de ontsleuteling te starten; idempotent.
+// Tries to start the decryption; idempotent.
 bool EnsureStarted(bool debug) {
   std::lock_guard<std::mutex> lock(g_mutex);
   if (g_started) return true;
@@ -66,7 +66,7 @@ void CollectLine(void* ctx, const char* line, int is_stderr) {
     o->out->Add(s);
 }
 
-// Splitst een opdracht zoals de plugin hem bouwt (aanhalingstekens " en ').
+// Splits a command as the plugin builds it (quotes " and ').
 bool SplitSentinel(const wxString& command, std::vector<std::string>& args) {
   wxArrayString a = wxCmdLineParser::ConvertStringToArgs(command, wxCMD_LINE_SPLIT_UNIX);
   if (a.IsEmpty() || a[0] != OCIOS_SENCUTIL_SENTINEL) return false;
@@ -77,7 +77,7 @@ bool SplitSentinel(const wxString& command, std::vector<std::string>& args) {
 long RunSync(const wxString& command, wxArrayString* out, wxArrayString* err) {
   std::vector<std::string> args;
   if (!SplitSentinel(command, args)) {
-    wxLogMessage("o-charts_pi iOS: programma starten kan niet op iOS: %s", command);
+    wxLogMessage("o-charts_pi iOS: cannot start a program on iOS: %s", command);
     if (err) err->Add("ERROR: cannot run external programs on iOS");
     return -1;
   }
@@ -90,10 +90,10 @@ long RunSync(const wxString& command, wxArrayString* out, wxArrayString* err) {
   ExecOut o{out, err};
   int rc = ocios_exec(static_cast<int>(argv.size()), argv.data(), CollectLine, &o);
   if (rc == OCIOS_ERR_NOT_AVAILABLE) {
-    wxLogMessage("o-charts_pi iOS: '%s': ontsleuteling niet beschikbaar (%s)", command,
+    wxLogMessage("o-charts_pi iOS: '%s': decryption not available (%s)", command,
                  wxString::FromUTF8(ocios_backend_status()));
-    // Ook in de gewone uitvoer: getFPR() zoekt alleen daar naar "ERROR" en meldde
-    // anders "Fingerprint file created. DONGLE_NOT_PRESENT".
+    // Also in the normal output: getFPR() only looks for "ERROR" there and otherwise
+    // reported "Fingerprint file created. DONGLE_NOT_PRESENT".
     if (out) out->Add("ERROR: o-charts decryption is not available on iOS");
     if (err && err != out) err->Add("ERROR: o-charts decryption is not available on iOS");
     return -1;
@@ -103,7 +103,7 @@ long RunSync(const wxString& command, wxArrayString* out, wxArrayString* err) {
 
 }  // namespace
 
-// ---- wxExecute-vervangers (namen via ocharts_ios_prefix.h) --------------------------
+// ---- wxExecute replacements (names via ocharts_ios_prefix.h) --------------------------
 
 long OcIosWxExecute(const wxString& command, int flags, wxProcess* process,
                     const wxExecuteEnv*) {
@@ -113,11 +113,11 @@ long OcIosWxExecute(const wxString& command, int flags, wxProcess* process,
   }
   std::vector<std::string> args;
   if (!SplitSentinel(command, args)) {
-    wxLogMessage("o-charts_pi iOS: programma starten kan niet op iOS: %s", command);
+    wxLogMessage("o-charts_pi iOS: cannot start a program on iOS: %s", command);
     return 0;
   }
-  // Asynchroon starten van de server: `oexserverd [-d] [-b]`. Andere asynchrone vormen
-  // (de oude SENCclient met -t -s) gebruikt de plugin niet meer.
+  // Starting the server asynchronously: `oexserverd [-d] [-b]`. The plugin no longer
+  // uses other asynchronous forms (the old SENCclient with -t -s).
   bool debug = false, server = true;
   for (auto& a : args) {
     if (a == "-d")
@@ -126,7 +126,7 @@ long OcIosWxExecute(const wxString& command, int flags, wxProcess* process,
       server = false;
   }
   if (!server) {
-    wxLogMessage("o-charts_pi iOS: asynchrone aanroep niet ondersteund: %s", command);
+    wxLogMessage("o-charts_pi iOS: asynchronous call not supported: %s", command);
     return 0;
   }
   (void)process;
@@ -163,7 +163,7 @@ long OcIosWxExecute(const wxString& command, wxArrayString& output, wxArrayStrin
   return RunSync(command, &output, &error);
 }
 
-// ---- Hulpfuncties voor de patch ------------------------------------------------------
+// ---- Helpers for the patch -----------------------------------------------------------
 
 bool OcIosBackendUsable() { return EnsureStarted(false); }
 
@@ -181,10 +181,10 @@ void OcIosReportUnavailable(bool always) {
       "The o-charts plugin is built into this app, but the decryption library from "
       "o-charts is not included yet. Encrypted o-charts charts cannot be shown, and this "
       "device cannot be registered in the o-charts shop. Other charts are not affected.");
-  wxLogMessage("o-charts_pi iOS: melding 'niet beschikbaar' getoond (%s)",
+  wxLogMessage("o-charts_pi iOS: 'not available' message shown (%s)",
                wxString::FromUTF8(ocios_backend_status()));
   wxString caption = _("o-charts_pi Message");
-  // Kaarten worden soms in een werkdraad geopend; een venster alleen op de hoofddraad.
+  // Charts are sometimes opened on a worker thread; a window only on the main thread.
   if (!wxThread::IsMain()) {
     if (wxTheApp)
       wxTheApp->CallAfter([msg, caption] {
@@ -197,6 +197,6 @@ void OcIosReportUnavailable(bool always) {
 
 extern "C" int OcIosOchartsNetworkAllowed(void) {
   if (OcIosBackendUsable()) return 1;
-  wxLogMessage("o-charts_pi iOS: verbinding met o-charts tegengehouden (geen ontsleuteling)");
+  wxLogMessage("o-charts_pi iOS: connection to o-charts held back (no decryption)");
   return 0;
 }

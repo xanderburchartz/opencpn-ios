@@ -1,0 +1,68 @@
+From 371f193a72a053fd426361b58e887bde9fc02ea9 Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 22:14:53 +0100
+Subject: [PATCH] chcanv: on iOS, show chart bar key information through an app
+ hook
+
+On iOS a long press on a chart bar key arrives as RightDown and goes to
+HandlePianoRollover, which opens the desktop ChInfoWin, a tooltip-like
+window that does not fit a touch screen. On iOS, hand the key, its
+database indexes and its scale to ocpnios_ChartBarInfo() (declared in
+model/ios_hooks.h, implemented in the iOS app layer), which shows the
+same information in a native popover or sheet.
+
+Other platforms are not affected: the change is inside
+#ifdef __OCPN__IOS__ and ios_hooks.h only adds a declaration.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/src/chcanv.cpp              | 9 +++++++++
+ model/include/model/ios_hooks.h | 5 +++++
+ 2 files changed, 14 insertions(+)
+
+diff --git a/gui/src/chcanv.cpp b/gui/src/chcanv.cpp
+index 3bbda5da4..4da550853 100644
+--- a/gui/src/chcanv.cpp
++++ b/gui/src/chcanv.cpp
+@@ -14868,6 +14868,15 @@ void ChartCanvas::HandlePianoRollover(
+ 
+   if (ChartData->IsBusy()) return;
+ 
++#ifdef __OCPN__IOS__
++  // iOS: a long press on a key shows the chart information in an iOS sheet
++  // or popover (app layer) instead of the desktop info window.
++  if (selected_index >= 0) {
++    ocpnios_ChartBarInfo(this, selected_index, selected_dbIndex_array, scale);
++    return;
++  }
++#endif
++
+   wxPoint key_location = m_Piano->GetKeyOrigin(selected_index);
+ 
+   if (!GetQuiltMode()) {
+diff --git a/model/include/model/ios_hooks.h b/model/include/model/ios_hooks.h
+index d7b12dff1..9fa2f99dd 100644
+--- a/model/include/model/ios_hooks.h
++++ b/model/include/model/ios_hooks.h
+@@ -29,6 +29,9 @@
+ 
+ #include <wx/string.h>
+ 
++#include <vector>
++
++class ChartCanvas;
+ class EventVar;
+ struct DateTimeFormatOptions;
+ class MyConfig;
+@@ -55,6 +58,8 @@ void ocpnios_AddAlertTitle(wxDialog* dlg, wxSizer* topsizer,
+ void ocpnios_AddSourceButtons(wxWindow* panel, wxSizer* vbox,
+                               EventVar& evt_add_connection);
+ void ocpnios_ApplySchemeColors(wxFrame* frame);
++void ocpnios_ChartBarInfo(ChartCanvas* cc, int key,
++                          const std::vector<int>& db_indexes, int scale);
+ void ocpnios_ConfigLocaleResetOnce(MyConfig* cfg);
+ void ocpnios_ConfigTextScaleDefault(MyConfig* cfg);
+ wxString ocpnios_DisplayPath(const wxString& path);
+-- 
+2.54.0 (Apple Git-157)
+

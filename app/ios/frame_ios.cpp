@@ -11,12 +11,14 @@
 #include <wx/wx.h>
 #include <wx/aui/aui.h>
 #include <wx/filename.h>
+#include <wx/modalhook.h>
 
 #include <QtWidgets/QWidget>
 #include <QApplication>
 #include <QGuiApplication>
 #include <QTimer>
 
+#include <unistd.h>
 #include <vector>
 
 #include "model/gui_vars.h"  // g_compass_scalefactor
@@ -31,8 +33,11 @@
 #include "navutil.h"         // pConfig
 #include "routemanagerdialog.h"  // pRouteManagerDialog
 #include "ocpn_frame.h"
+#include "options.h"       // g_options
 #include "toolbar.h"         // g_MainToolbar
 #include "color_scheme.h"    // OcpnIosApplyUiColors (app/ios/color_scheme.mm)
+#include "canvas_config.h"
+#include "config_mgr.h"      // canvas configs
 
 #ifdef __OCPN__IOS__
 void ocpnios_HideStartupBusy();  // app/ios/startup_busy.mm
@@ -78,18 +83,44 @@ static void ocpnios_RebaseBundlePaths() {
     *s = ocpnios_Rebase(*s, appRoot);
 }
 
+// OpenCPN freezes the charts from the moment the Plugins page opens until Settings closes
+// (options.cpp, FreezeCharts). After a switch to night the chart beside and above the sheet
+// then stayed in its bright day colours (OCI-162): drawn in the new scheme, and frozen again.
+static void ocpnios_RedrawFrozenCharts() {
+  bool frozen = false;
+  for (unsigned int i = 0; i < g_canvasArray.GetCount(); i++) {
+    ChartCanvas *cc = g_canvasArray.Item(i);
+    if (!cc || !cc->IsFrozen()) continue;
+    frozen = true;
+    cc->Thaw();
+    cc->Refresh();
+  }
+  if (!frozen) return;
+  QTimer::singleShot(1000, qApp, [] {
+    if (gFrame && g_options && g_options->IsShown()) gFrame->FreezeCharts();
+  });
+}
+
 // Menu bar, status bar, sheets, alerts and the iOS status bar in the look of the
 // interface: Day follows the system's light or dark mode, Dusk and Night are always
 // dark (the interface is never bright at night). The chart keeps OpenCPN's scheme.
 static void ocpnios_ApplyUiLook(wxFrame *frame) {
   if (!frame || !frame->GetHandle()) return;
+  // High contrast changes the chart only: the interface stays in Day or Night, as
+  // OpenCPN's toolbar does on the desktop (SetAndApplyColorScheme).
   const bool day = global_color_scheme == GLOBAL_COLOR_SCHEME_DAY ||
-                   global_color_scheme == GLOBAL_COLOR_SCHEME_RGB;
-  const bool night = global_color_scheme == GLOBAL_COLOR_SCHEME_NIGHT;
+                   global_color_scheme == GLOBAL_COLOR_SCHEME_RGB ||
+                   global_color_scheme == GLOBAL_COLOR_SCHEME_DAY_HICON;
+  const bool night = global_color_scheme == GLOBAL_COLOR_SCHEME_NIGHT ||
+                     global_color_scheme == GLOBAL_COLOR_SCHEME_NIGHT_HICON;
   const bool sysDark = day && ocpnios_SystemDark();
   const int look = !day ? (night ? kUiNight : kUiDusk) : (sysDark ? kUiDark : kUiLight);
   if (qApp->property("ocpnios_look").toInt() != look || !qApp->property("ocpnios_look").isValid())
     wxLogMessage("iOS interface look %d (0 light, 1 dark, 2 dusk, 3 night)", look);
+  static int s_scheme = -1;
+  if (s_scheme != global_color_scheme * 2 + sysDark)
+    QTimer::singleShot(0, qApp, [] { ocpnios_RedrawFrozenCharts(); });
+  s_scheme = global_color_scheme * 2 + sysDark;
   qApp->setProperty("ocpnios_look", look);
   // Dusk and night: near black like the toolbar, with dimmed text. DILG1 from the
   // color table gave mid grey (dusk ~#6e6e6e, night ~#4f4f4f), lighter than the
@@ -172,6 +203,7 @@ static void ocpnios_FixedSettings() {
 // (Xander, 27 Nov 2026). Only while the user has not chosen a folder; catalogues keep
 // their own folder, so charts already downloaded stay where they are and stay listed.
 bool ocpnios_NewInstall();  // data_safety.mm
+void ocpnios_SetChartOutlines(bool show);  // chart_bar_ios.cpp
 
 static void ocpnios_NewInstallDefaults() {
   static bool done = false;
@@ -179,8 +211,8 @@ static void ocpnios_NewInstallDefaults() {
   done = true;
   const wxString old = pConfig->GetPath();
   // A new installation starts with the chart downloader on, as OpenCPN does on the
-  // desktop (OCPNPlatform::SetDefaultOptions); every other plugin, o-charts too, stays
-  // off (Xander, 28 Nov 2026). An existing installation keeps its choice. This runs
+  // desktop (OCPNPlatform::SetDefaultOptions); of the other plugins only Course
+  // Predictor (below) is on, o-charts too is off (Xander, 28 Nov and 13 Dec 2026). An existing installation keeps its choice. This runs
   // from the first colour scheme, before OpenCPN loads its plugins.
   if (ocpnios_NewInstall()) {
     pConfig->SetPath("/PlugIns/libchartdldr_pi.dylib");
@@ -191,6 +223,22 @@ static void ocpnios_NewInstallDefaults() {
     g_datetime_format = "Local Time";
     pConfig->SetPath("/Settings");
     pConfig->Write("DateTimeFormat", g_datetime_format);
+  }
+  // Course Predictor starts on (Xander, 13 Dec 2026), also in an installation that does not
+  // know it yet. OpenCPN writes bEnabled for every plugin, so a choice made here stays.
+  pConfig->SetPath("/PlugIns/libcourse_predictor_pi.dylib");
+  if (!pConfig->HasEntry("bEnabled")) pConfig->Write("bEnabled", true);
+  // Chart outlines on, once (B-28, Xander 8 Dec 2026): a chart more detailed than the
+  // one shown appears only when zoomed in to about five times its own scale, as on the
+  // desktop; with the outlines the charts of a newly added folder are visible zoomed
+  // out too. The switch in Settings stays the user's after this.
+  pConfig->SetPath("/Settings/iOS");
+  if (!pConfig->HasEntry("OutlinesOnce")) {
+    pConfig->Write("OutlinesOnce", 1L);
+    arrayofCanvasConfigPtr& cfgs = ConfigMgr::Get().GetCanvasConfigArray();
+    for (size_t i = 0; i < cfgs.GetCount(); i++)
+      if (cfgs.Item(i)) cfgs.Item(i)->bShowOutlines = true;
+    ocpnios_SetChartOutlines(true);
   }
   pConfig->SetPath("/Settings/ChartDnldr");
   // The app's container gets a new path with every install: the base folder and the
@@ -214,6 +262,15 @@ static void ocpnios_NewInstallDefaults() {
       }
     }
     if (changed) pConfig->Write(key, wxJoin(parts, '|', '\0'));
+  }
+  // Tactics' polar file, or an update of the app left it without a polar (OCI-80).
+  {
+    const char* key = "/PlugIns/Tactics/Performance/PolarFile";
+    wxString v;
+    if (pConfig->Read(key, &v) && v.StartsWith("/")) {
+      const wxString mapped = ocpnios_MapToContainer(v);
+      if (mapped != v && wxFileExists(mapped)) pConfig->Write(key, mapped);
+    }
   }
   ocpnios_RememberContainer();  // after the mapping: this container is the own one
   if (!pConfig->HasEntry("BaseChartDir")) {
@@ -248,8 +305,16 @@ static void ocpnios_ApplyScreenMM() {
     if (ChartCanvas *cc = g_canvasArray.Item(i)) cc->SetDisplaySizeMM(mm);
 }
 
+void ocpnios_DedupeChartDirs();  // chart_bar_ios.cpp
+void ocpnios_StatusPanelRelayout();  // status_panel.cpp
+
 void ocpnios_ApplySchemeColors(wxFrame *frame) {
   ocpnios_RebaseBundlePaths();
+  static bool deduped = false;
+  if (!deduped) {
+    deduped = true;
+    ocpnios_DedupeChartDirs();
+  }
   ocpnios_ApplyScreenMM();
   ocpnios_NewInstallDefaults();
   ocpnios_FixedSettings();
@@ -268,6 +333,9 @@ void ocpnios_ApplySchemeColors(wxFrame *frame) {
   // The iOS status display as soon as the status bar exists, so the desktop status
   // line does not show during startup (it did for ~3 s until ocpnios_OnStartupDone).
   ocpnios_StatusPanelInit();
+  // The status box in the new colours in the same step as the chart: from its once a
+  // second timer the SOG/COG dashes stayed white for up to a second at night (B-33).
+  ocpnios_StatusPanelRelayout();
 }
 
 // iOS: called from MyFrame::OnSize instead of ODoSetSize().
@@ -312,6 +380,12 @@ void MyFrame::IosRescaleCanvases() {
       gcc->GetCompass()->SetScaleFactor(g_compass_scalefactor);
     gcc->ReloadVP();
   }
+}
+
+// The settings to disk now. A plugin that saves its settings without writing them
+// (Tactics) lost them when the app was killed before it went to the background.
+void ocpnios_FlushConfig() {
+  if (pConfig) pConfig->Flush();
 }
 
 // iOS: place the overlays on the chart again (zoom bar, compass, chart bar, toolbar).
@@ -376,9 +450,58 @@ void ocpnios_DataSafetyReport();
 void ocpnios_TrEnsure();         // ios_tr.cpp
 void ocpnios_TestScreenStart();  // test_screen_ios.cpp, only with OCPNIOS_TEST_SCREEN
 void ocpnios_CrashReportStart();  // crash_report.mm: actions, and the report after a crash
+void ocpnios_TidySencs();       // stable_cache.mm
+void ocpnios_OpenInStart();     // open_in_ios.cpp: files shared with the app
+void ocpnios_NoShakeToUndo();   // app_window.mm
+void ocpnios_CrashReportEnding();  // crash_report.mm
+void ocpnios_ModalGuardStart();    // modal_guard_ios.cpp
+
+// The app ends with a dialog or menu open (OCI-103): the code that opened it is still
+// waiting in ShowModal(), and mostly holds the dialog on its stack. OpenCPN's own exit deleted it all
+// the same with the main frame, and the app aborted. Save the settings as on exit and end
+// here, as during the ENC prepare (options_ios.cpp, B-31).
+static int s_inShowModal = 0;  // also while the dialog is already hidden
+static void EndIfDialogOpen() {
+  // A menu waits in the same way.
+  bool open = s_inShowModal > 0 || QApplication::activePopupWidget() != nullptr;
+  for (QWidget* w : QApplication::topLevelWidgets())
+    if (w->isVisible() && w->isModal()) open = true;
+  if (!open) return;
+  if (pConfig) {
+    pConfig->UpdateSettings();
+    pConfig->Flush();
+  }
+  wxLogMessage("iOS: app ends with a dialog or menu open");
+  wxLog::FlushActive();
+  ocpnios_CrashReportEnding();
+  _exit(0);
+}
+
+namespace {
+class ShowModalCount : public wxModalDialogHook {
+ protected:
+  int Enter(wxDialog*) override {
+    s_inShowModal++;
+    return wxID_NONE;
+  }
+  void Exit(wxDialog*) override { s_inShowModal--; }
+};
+}  // namespace
+
 void ocpnios_OnStartupDone() {
   ocpnios_TrEnsure();  // the iOS layer's catalogue, also for its _() texts
   ocpnios_CrashReportStart();
+  ocpnios_NoShakeToUndo();
+  (new ShowModalCount)->Register();
+  ocpnios_ModalGuardStart();
+  // On a Mac a quit first closes the windows, the main one from within the dialog's event
+  // loop; on iOS only aboutToQuit comes.
+  if (gFrame)
+    gFrame->Bind(wxEVT_CLOSE_WINDOW, [](wxCloseEvent& e) {
+      EndIfDialogOpen();
+      e.Skip();
+    });
+  QObject::connect(qApp, &QCoreApplication::aboutToQuit, qApp, &EndIfDialogOpen);
   ocpnios_TestScreenStart();
   // iOS: iOS never quits an app cleanly (it is suspended and later killed), so
   // the safe mode check file remained and every start offered "Safe Restart".
@@ -397,6 +520,8 @@ void ocpnios_OnStartupDone() {
   ocpnios_MapControlsInit();  // iOS zoom bar and compass box
   ocpnios_DefaultInternalGps();  // device GPS when there is no connection yet
   ocpnios_DataSafetyReport();    // data_safety.mm: what the start check did
+  ocpnios_TidySencs();           // prepared charts named by an earlier version
+  ocpnios_OpenInStart();         // files shared before or during the start
   // iOS: iOS never quits the app cleanly (swipe away = hard kill), so OpenCPN
   // never wrote its settings to disk: an enabled plugin or a chosen pilot type
   // was lost after a restart. Save on every transition to the background, as

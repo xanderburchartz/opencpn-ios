@@ -1,0 +1,98 @@
+From 2c7e40555a2b2da280c3f5a0ae71ff5102639a7b Mon Sep 17 00:00:00 2001
+From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 12:12:59 +0100
+Subject: [PATCH] ios: the toolbar button shows whether a radar window or
+ overlay is open
+
+The button was a plain one, so the menu of the app's toolbar had no check
+mark for Radar. On iOS it is a check button with the real state: checked
+while a radar window or a radar overlay shows.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ include/radar_pi.h |  4 ++++
+ src/radar_pi.cpp   | 31 ++++++++++++++++++++++++++++++-
+ 2 files changed, 34 insertions(+), 1 deletion(-)
+
+diff --git a/include/radar_pi.h b/include/radar_pi.h
+index 287ed80..39c67b6 100644
+--- a/include/radar_pi.h
++++ b/include/radar_pi.h
+@@ -788,6 +788,10 @@ public:
+   NMEA0183 m_NMEA0183;
+   ToolbarIconColor m_toolbar_button;
+   ToolbarIconColor m_sent_toolbar_button;
++#ifdef __OCPN__IOS__
++  int m_sent_toolbar_state = -1;  // the check mark sent to OpenCPN; -1: to be sent
++  void SendToolbarState();
++#endif
+ 
+   bool m_old_data_seen;
+   volatile bool m_notify_radar_window_viz;
+diff --git a/src/radar_pi.cpp b/src/radar_pi.cpp
+index 2c1034b..af8d588 100644
+--- a/src/radar_pi.cpp
++++ b/src/radar_pi.cpp
+@@ -346,7 +346,12 @@ int radar_pi::Init(void) {
+   wxString svg_normal = m_shareLocn + wxT("radar_standby.svg");
+   wxString svg_rollover = m_shareLocn + wxT("radar_searching.svg");
+   wxString svg_toggled = m_shareLocn + wxT("radar_active.svg");
+-  m_tool_id = InsertPlugInToolSVG(wxT("Radar"), svg_normal, svg_rollover, svg_toggled, wxITEM_NORMAL, wxT("Radar"),
++#ifdef __OCPN__IOS__  // the menu shows which windows are open, see CacheSetToolbarToolBitmaps
++  const wxItemKind kind = wxITEM_CHECK;
++#else
++  const wxItemKind kind = wxITEM_NORMAL;
++#endif
++  m_tool_id = InsertPlugInToolSVG(wxT("Radar"), svg_normal, svg_rollover, svg_toggled, kind, wxT("Radar"),
+                                   _("Radar plugin with support for multiple radars"), NULL, RADAR_TOOL_POSITION, 0, this);
+ 
+   // CacheSetToolbarToolBitmaps(BM_ID_RED, BM_ID_BLANK);
+@@ -804,6 +809,7 @@ void radar_pi::OnToolbarToolCallback(int id) {
+   // Only ever stricter, and only while a test screen runs (OCPNIOS_TEST_SCREEN).
+   if (!(getenv("OCPNIOS_TEST_SCREEN") && getenv("OCPNIOS_TEST_NOT_A_TAP")))
+     m_ios_user_action = true;
++  m_sent_toolbar_state = -1;  // also when nothing opens below: UpdateState sends it
+ #endif
+   if (!EnsureRadarSelectionComplete(false)) {
+     return;
+@@ -2375,9 +2381,27 @@ bool radar_pi::FindAIS_at_arpaPos(const GeoPosition& pos, const double& arpa_dis
+   return hit;
+ }
+ 
++#ifdef __OCPN__IOS__
++// The button is checked while a radar window or a radar overlay shows. OpenCPN flips a check
++// button itself on a tap, so after a tap the state is sent again (OnToolbarToolCallback).
++void radar_pi::SendToolbarState() {
++  bool shown = false;
++  for (size_t r = 0; r < M_SETTINGS.radar_count; r++) {
++    shown = shown || IsRadarOnScreen(r);
++  }
++  if (m_sent_toolbar_state != (int)shown) {
++    SetToolbarItemState(m_tool_id, shown);
++    m_sent_toolbar_state = shown;
++  }
++}
++#endif
++
+ //*****************************************************************************************************
+ void radar_pi::CacheSetToolbarToolBitmaps() {
+   if (m_toolbar_button == m_sent_toolbar_button) {
++#ifdef __OCPN__IOS__
++    SendToolbarState();
++#endif
+     return;  // no change needed
+   }
+ 
+@@ -2406,7 +2430,12 @@ void radar_pi::CacheSetToolbarToolBitmaps() {
+       break;
+   }
+   SetToolbarToolBitmapsSVG(m_tool_id, icon, icon, icon);
++#ifdef __OCPN__IOS__
++  m_sent_toolbar_state = -1;  // with the new icon: OpenCPN draws it with the state
++  SendToolbarState();
++#else
+   SetToolbarItemState(m_tool_id, true);
++#endif
+   m_sent_toolbar_button = m_toolbar_button;
+ }
+ 

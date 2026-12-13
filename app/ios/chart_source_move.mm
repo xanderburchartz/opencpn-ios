@@ -40,6 +40,8 @@
 #include <string>
 #include <vector>
 
+std::string ocpnios_StablePathStd(const std::string& path);  // stable_cache.mm
+
 namespace {
 
 std::string StripSlash(std::string p) {
@@ -302,6 +304,7 @@ bool HoldsLooseCharts(const std::string& dataDir) {
 
 // The SENC file of a cell, as s57chart::buildSENCName names it: the first 6 bytes of the
 // SHA-1 of the cell's folder (with "/") in hex, "_", the cell's name with extension S57.
+// The folder is the stable path (stable_cache.mm); up to 14.0.1221 it was the full path.
 std::string SencName(const std::string& folder, const std::string& cell) {
   const std::string f = folder + "/";
   unsigned char md[CC_SHA1_DIGEST_LENGTH];
@@ -326,11 +329,12 @@ int RenameSencs(const std::string& sencDir, const std::vector<std::string>& oldR
       continue;
     }
     if (!HasSuffix(Lower(c), ".000")) continue;
-    const std::string now = sencDir + "/" + SencName(here, c);
+    const std::string now = sencDir + "/" + SencName(ocpnios_StablePathStd(here), c);
     if (Exists(now)) continue;
     for (const std::string& root : oldRoots) {
-      const std::string was =
-          sencDir + "/" + SencName(rel.empty() ? root : root + "/" + rel, c);
+      const std::string folder = rel.empty() ? root : root + "/" + rel;
+      std::string was = sencDir + "/" + SencName(ocpnios_StablePathStd(folder), c);
+      if (!Exists(was)) was = sencDir + "/" + SencName(folder, c);
       if (Exists(was) && std::rename(was.c_str(), now.c_str()) == 0) {
         n++;
         break;

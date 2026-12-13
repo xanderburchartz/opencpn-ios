@@ -1,0 +1,225 @@
+watchdog_pi: complete the Dutch translation
+
+Fills in the empty and fuzzy Dutch strings, with short names that fit a
+phone screen (for example "Type" for the alarm type column). Only
+po/nl_NL.po changes; other languages and the code are untouched.
+
+diff --git a/po/nl_NL.po b/po/nl_NL.po
+index 2a015a7..30cc3ed 100644
+--- a/po/nl_NL.po
++++ b/po/nl_NL.po
+@@ -31,7 +31,7 @@ msgstr "meter"
+ 
+ #: src/Alarm.cpp:187
+ msgid "Course deviation"
+-msgstr ""
++msgstr "Koersafwijking"
+ 
+ #: src/Alarm.cpp:204
+ msgid "degrees(s)"
+@@ -59,15 +59,15 @@ msgstr "ongeldige vaartmodus"
+ 
+ #: src/Alarm.cpp:524
+ msgid "Wind App"
+-msgstr ""
++msgstr "Wind schijnb."
+ 
+ #: src/Alarm.cpp:526
+ msgid "Wind T-R"
+-msgstr ""
++msgstr "Wind t.o.v. koers"
+ 
+ #: src/Alarm.cpp:528
+ msgid "Wind T-A"
+-msgstr ""
++msgstr "Wind t.o.v. N"
+ 
+ #: src/Alarm.cpp:530 src/NewAlarmDialog.cpp:52
+ msgid "Wind"
+@@ -353,7 +353,7 @@ msgstr "Roer"
+ 
+ #: src/Alarm.cpp:3000 src/NewAlarmDialog.cpp:77
+ msgid "Cross Track Error"
+-msgstr ""
++msgstr "Dwarsafwijking (XTE)"
+ 
+ #: src/Alarm.cpp:3294
+ msgid "Failed to read"
+@@ -398,7 +398,7 @@ msgstr "ALARM!"
+ #: src/ConfigurationDialog.cpp:50 src/EditAlarmDialog.cpp:44
+ #: src/WatchdogUI.cpp:15 src/WatchdogUI.cpp:220 src/WatchdogUI.cpp:385
+ msgid "Dialog"
+-msgstr ""
++msgstr "Venster"
+ 
+ #: src/EditAlarmDialog.cpp:123
+ msgid "Most alarms should be self-explanatory\n"
+@@ -473,15 +473,15 @@ msgstr "Hardware-fouten duiden meestal op slechte bedrading of kapotte component
+ 
+ #: src/NewAlarmDialog.cpp:34
+ msgid "Alarm Type"
+-msgstr ""
++msgstr "Alarmtype"
+ 
+ #: src/NewAlarmDialog.cpp:41
+ msgid "Alerts when boat drifts beyond set radius from anchor position"
+-msgstr ""
++msgstr "Boot drijft buiten de straal rond de ankerpositie"
+ 
+ #: src/NewAlarmDialog.cpp:44
+ msgid "Monitors water depth - alerts on shallow/deep water or rapid depth changes"
+-msgstr ""
++msgstr "Te ondiep, te diep of snelle verandering van de diepte"
+ 
+ #: src/NewAlarmDialog.cpp:46
+ msgid "Course"
+@@ -489,27 +489,27 @@ msgstr "Afwijking koers (GrK; 3 opties)"
+ 
+ #: src/NewAlarmDialog.cpp:47
+ msgid "Alerts when boat deviates from set course by specified angle"
+-msgstr ""
++msgstr "Boot wijkt meer dan de ingestelde hoek af van de koers"
+ 
+ #: src/NewAlarmDialog.cpp:50
+ msgid "Monitors speed over ground - alerts on over/under speed conditions"
+-msgstr ""
++msgstr "Vaart over de grond (Vgr) te hoog of te laag"
+ 
+ #: src/NewAlarmDialog.cpp:53
+ msgid "Monitors wind speed and direction - alerts on wind changes"
+-msgstr ""
++msgstr "Windsnelheid of windrichting verandert"
+ 
+ #: src/NewAlarmDialog.cpp:56
+ msgid "Monitors weather data - barometer, temperature, humidity changes"
+-msgstr ""
++msgstr "Luchtdruk, temperatuur of vochtigheid verandert"
+ 
+ #: src/NewAlarmDialog.cpp:59
+ msgid "Alerts after no user activity for specified time period"
+-msgstr ""
++msgstr "Geen bediening gedurende de ingestelde tijd"
+ 
+ #: src/NewAlarmDialog.cpp:62
+ msgid "Alerts when required NMEA sentences are not received"
+-msgstr ""
++msgstr "Vereiste NMEA-zinnen komen niet binnen"
+ 
+ #: src/NewAlarmDialog.cpp:64
+ msgid "Landfall"
+@@ -517,39 +517,39 @@ msgstr "Nabijheid land (2 opties)"
+ 
+ #: src/NewAlarmDialog.cpp:65
+ msgid "Alerts when approaching land or crossing coastline"
+-msgstr ""
++msgstr "Land dichtbij of kustlijn gekruist"
+ 
+ #: src/NewAlarmDialog.cpp:67
+ msgid "Boundary"
+-msgstr ""
++msgstr "Grens"
+ 
+ #: src/NewAlarmDialog.cpp:68
+ msgid "Alerts when crossing user-defined boundaries or exclusion zones"
+-msgstr ""
++msgstr "Boot kruist een eigen grens of verboden gebied"
+ 
+ #: src/NewAlarmDialog.cpp:70
+ msgid "Pypilot"
+-msgstr ""
++msgstr "Pypilot"
+ 
+ #: src/NewAlarmDialog.cpp:71
+ msgid "Monitors autopilot status - hardware errors and steering problems"
+-msgstr ""
++msgstr "Stuurautomaat: hardwarefout of stuurprobleem"
+ 
+ #: src/NewAlarmDialog.cpp:75
+ msgid "Alerts when rudder angle exceeds set limits"
+-msgstr ""
++msgstr "Roerhoek buiten de ingestelde grenzen"
+ 
+ #: src/NewAlarmDialog.cpp:78
+ msgid "Alerts when boat deviates from planned route or track corridor"
+-msgstr ""
++msgstr "Boot wijkt af van de geplande route of corridor"
+ 
+ #: src/WatchdogDialog.cpp:211
+ msgid "right click to add alarms"
+-msgstr ""
++msgstr "rechtsklik om alarmen toe te voegen"
+ 
+ #: src/WatchdogUI.cpp:41
+ msgid "Menu"
+-msgstr ""
++msgstr "Menu"
+ 
+ #: src/WatchdogUI.cpp:43
+ msgid "New"
+@@ -569,7 +569,7 @@ msgstr "Verwijderen"
+ 
+ #: src/WatchdogUI.cpp:70
+ msgid "Reset All"
+-msgstr "Reset alle"
++msgstr "Alle terugstellen"
+ 
+ #: src/WatchdogUI.cpp:77
+ msgid "DeleteAll"
+@@ -727,7 +727,7 @@ msgstr "Grafische overlay toont ondoorzichtig cirkelgebied met als middelpunt de
+ #: src/WatchdogUI.cpp:784 src/WatchdogUI.cpp:873 src/WatchdogUI.cpp:964
+ #: src/WatchdogUI.cpp:1060 src/WatchdogUI.cpp:1220
+ msgid "Type"
+-msgstr "Alarmtype"
++msgstr "Type"
+ 
+ #: src/WatchdogUI.cpp:788
+ msgid "Port or Starboard"
+@@ -756,23 +756,23 @@ msgstr "Grafische overlay toont grenslijnen van geldige koersen"
+ 
+ #: src/WatchdogUI.cpp:830
+ msgid "Course Over Ground"
+-msgstr ""
++msgstr "Grondkoers (GrK)"
+ 
+ #: src/WatchdogUI.cpp:832
+ msgid "Use Course Over Ground (COG) for course deviation calculation.\n"
+ "This represents the actual path the boat is traveling over the seafloor,\n"
+ "including effects of current and leeway."
+-msgstr ""
++msgstr "Grondkoers (GrK) gebruiken voor de koersafwijking.\nDit is de werkelijke baan over de bodem,\ninclusief stroom en drift."
+ 
+ #: src/WatchdogUI.cpp:837
+ msgid "Heading"
+-msgstr ""
++msgstr "Voorliggende koers (HDM)"
+ 
+ #: src/WatchdogUI.cpp:839
+ msgid "Use compass/heading sensor (HDM) for course deviation calculation.\n"
+ "This represents the direction the boat is pointing,\n"
+ "regardless of actual track due to current or leeway."
+-msgstr ""
++msgstr "Kompas (HDM) gebruiken voor de koersafwijking.\nDit is de richting waarin de boot wijst,\nongeacht stroom of drift."
+ 
+ #: src/WatchdogUI.cpp:866
+ msgid "Speed Alarm"
+@@ -1123,17 +1123,17 @@ msgstr "Bovengrens"
+ 
+ #: src/WatchdogUI.cpp:1739
+ msgid "XTE Limit"
+-msgstr ""
++msgstr "XTE-grens"
+ 
+ #: src/WatchdogUI.cpp:1752
+ msgid "nautical miles"
+-msgstr ""
++msgstr "zeemijl"
+ 
+ #: src/WatchdogUI.cpp:1764
+ msgid "Alerts when boat drifts outside planned track corridor.\n"
+ "Requires waypoint navigation.\n"
+ "Uses XTE sentence for cross-track error, RMB/ABF for bearing/distance."
+-msgstr ""
++msgstr "Alarm als de boot buiten de geplande corridor raakt.\nVereist navigatie naar een waypoint.\nGebruikt XTE voor de dwarsafwijking, RMB/ABF voor peiling en afstand."
+ 
+ #: src/WatchdogUI.h:80
+ msgid "WatchDog"

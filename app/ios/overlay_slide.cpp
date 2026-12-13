@@ -36,7 +36,13 @@ QColor ocpnios_BarIconColour();  // toolbar_ios.cpp
 bool ocpnios_ToolbarMenuHeld();  // toolbar_ios.cpp
 bool ocpnios_FreshInstall();     // toolbar_ios.cpp
 QRect ocpnios_ToolbarTabRect();  // toolbar_ios.cpp
-std::vector<QRect> ocpnios_OverlayObstacles();  // map_controls_ios.cpp
+QRect ocpnios_ToolbarRect();     // toolbar_ios.cpp
+QRect ocpnios_ScaleRect();       // map_controls_ios.cpp
+int ocpnios_ChartBarReservePt();  // map_controls_ios.cpp
+int ocpnios_TabInset(bool right, int top, int bottom);  // map_controls_ios.cpp
+int ocpnios_DepthLabelBottom();  // map_controls_ios.cpp
+int ocpnios_SideTabInset(const QRect& area, bool right);  // below
+int ocpnios_TabSlotTop(const QRect& area, int barCentreY);  // below
 
 namespace {
 
@@ -49,6 +55,7 @@ QMainWindow* MainWindow() {
 
 class Slide;
 std::map<QWidget*, QPointer<Slide>>& Slides();  // below
+void LayoutTabs();                              // below
 
 // The tab at the edge while a bar is away: 44 pt to tap, the visible part 22 pt.
 class Tab : public QToolButton {
@@ -137,10 +144,9 @@ class Slide : public QObject {
     }
     if (!m_edgeKnown) m_edge = Nearest(inPlace, area);
     if (!m_tab) m_tab = new Tab(m_w->parentWidget(), this);
-    if (!m_out) {
-      m_tab->move(-1000, -1000);
-      return inPlace;
-    }
+    m_gone = false;
+    LayoutTabs();
+    if (!m_out) return inPlace;
     // Past the edge of the window, not only of the safe area: just outside the safe area
     // a box at the top lay over the iOS status bar (clock, battery) and showed there
     // (visual review build 13, I1/P5).
@@ -152,29 +158,39 @@ class Slide : public QObject {
       case kTop: r.moveTop(std::min(area.top(), win.top()) - r.height() - 4); break;
       case kBottom: r.moveTop(std::max(area.bottom(), win.bottom()) + 4); break;
     }
-    m_tab->edge = m_edge;
-    const bool side = m_edge == kLeft || m_edge == kRight;
-    m_tab->resize(side ? QSize(44, 64) : QSize(64, 44));
-    const QPoint c = inPlace.center();
-    int x = 0, y = 0;
-    switch (m_edge) {
-      case kLeft: x = area.left(); y = c.y() - 32; break;
-      case kRight: x = area.right() - 43; y = c.y() - 32; break;
-      case kTop: x = c.x() - 32; y = area.top(); break;
-      case kBottom: x = c.x() - 32; y = area.bottom() - 43; break;
-    }
-    x = std::clamp(x, area.left(), area.right() - m_tab->width() + 1);
-    y = std::clamp(y, area.top(), area.bottom() - m_tab->height() + 1);
-    y = ClearOfOthers(QRect(x, y, m_tab->width(), m_tab->height()), area);
-    m_tab->move(x, y);
-    m_tab->show();
-    m_tab->raise();
-    m_tab->update();
     return r;
   }
 
   bool IsOut() const { return m_out; }
   bool IsAutoOut() const { return m_out && m_auto; }
+
+  // For LayoutTabs.
+  bool Shown() const { return !m_gone && !m_out && m_w && m_w->isVisible() && m_area.isValid(); }
+  bool WantsTab() const { return !m_gone && m_out && m_tab && m_area.isValid(); }
+  bool Right() const { return m_edge == kRight; }
+  QRect InPlace() const { return m_lastIn; }
+  QRect Area() const { return m_area; }
+  const QString& Key() const { return m_key; }
+  void MoveTab(const QPoint& at) {
+    if (!m_tab) return;
+    if (m_tab->edge != m_edge || m_tab->size() != QSize(44, 64)) {
+      m_tab->edge = m_edge;
+      m_tab->resize(44, 64);
+      m_tab->update();
+    }
+    if (m_tab->pos() != at) m_tab->move(at);
+    if (at.x() <= -1000) return;
+    m_tab->show();
+    m_tab->raise();
+  }
+  void RepaintTab() {
+    if (m_tab) m_tab->update();
+  }
+  // The bar is not wanted now (the route box without an active route): no tab either.
+  void Gone() {
+    m_gone = true;
+    LayoutTabs();
+  }
 
   // Away to `edge` (or the nearest side with -1), put away by the user.
   void Out(int edge) {
@@ -216,43 +232,6 @@ class Slide : public QObject {
   std::function<void()> refresh;  // places the bar again (its module's Place/Update)
 
  private:
-  // A tab's top so that it lies clear of the other bars and tabs: a box put away from
-  // where it stood beside another bar (the status box dragged to the top, then against
-  // the right edge) left its tab over that bar. First downward, else upward.
-  int ClearOfOthers(QRect t, const QRect& area) const {
-    QWidget* parent = m_w->parentWidget();
-    std::vector<QRect> busy = ocpnios_OverlayObstacles();
-    const QRect tb = ocpnios_ToolbarTabRect();
-    if (tb.isValid() && parent)
-      busy.push_back(QRect(parent->mapFromGlobal(tb.topLeft()), tb.size()));
-    for (auto& [w, s] : Slides()) {
-      if (!s || w == m_w.data()) continue;
-      if (w->isVisible() && !s->m_out) busy.push_back(w->geometry());
-      if (s->m_tab && s->m_tab->isVisible() && s->m_tab->x() > -1000)
-        busy.push_back(s->m_tab->geometry());
-    }
-    auto hit = [&](const QRect& r) {
-      for (const QRect& b : busy)
-        if (b.adjusted(-4, -4, 4, 4).intersects(r)) return &b - busy.data();
-      return std::ptrdiff_t(-1);
-    };
-    const int start = t.top();
-    for (int i = 0; i < 8; i++) {  // downward
-      const auto k = hit(t);
-      if (k < 0) return t.top();
-      t.moveTop(busy[k].bottom() + 9);
-      if (t.bottom() > area.bottom()) break;
-    }
-    t.moveTop(start);
-    for (int i = 0; i < 8; i++) {  // upward
-      const auto k = hit(t);
-      if (k < 0) return t.top();
-      t.moveTop(busy[k].top() - 9 - t.height());
-      if (t.top() < area.top()) break;
-    }
-    return start;  // no free room: where it was
-  }
-
   // The nearest side; never the top or bottom, where a bar lay over the chart's middle
   // or under the clock (Xander, 30 Nov 2026).
   static Edge Nearest(const QRect& r, const QRect& a) {
@@ -275,7 +254,7 @@ class Slide : public QObject {
   QPointer<QWidget> m_w;
   QString m_key;
   QPointer<Tab> m_tab;
-  bool m_out = false, m_auto = false, m_edgeKnown = false;
+  bool m_out = false, m_auto = false, m_edgeKnown = false, m_gone = false;
   Edge m_edge = kRight;
   QRect m_lastIn, m_area;
   QTimer m_timer;
@@ -296,12 +275,94 @@ std::map<QWidget*, QPointer<Slide>>& Slides() {
   return m;
 }
 
+// The bars and boxes that are shown, in main window coordinates, where they stand or go to
+// now.
+std::vector<QRect> ShownBars() {
+  std::vector<QRect> out;
+  QMainWindow* mw = MainWindow();
+  const QRect tb = ocpnios_ToolbarRect();
+  if (mw && tb.isValid()) out.push_back(QRect(mw->mapFromGlobal(tb.topLeft()), tb.size()));
+  for (auto& [w, s] : Slides())
+    if (s && s->Shown()) out.push_back(s->InPlace());
+  if (const QRect sc = ocpnios_ScaleRect(); sc.isValid()) out.push_back(sc);
+  return out;
+}
+
+// Where a tab comes that stands at `t` when there is room: clear of `busy`, first towards the
+// middle of the screen, then the other way; with no room at the edge (the toolbar over the
+// whole height in landscape) against the inner side of the bar that is in the way.
+QPoint FreePlace(const QRect& t, bool right, const QRect& area, const std::vector<QRect>& busy) {
+  constexpr int kGap = 8;
+  auto hit = [&](const QRect& r) -> const QRect* {
+    for (const QRect& b : busy)
+      if (b.adjusted(0, -kGap, 0, kGap).intersects(r)) return &b;
+    return nullptr;
+  };
+  auto column = [&](int x, QPoint* at) {
+    const bool down = t.center().y() < area.center().y();
+    for (bool d : {down, !down}) {
+      QRect r(QPoint(x, t.top()), t.size());
+      for (size_t i = 0; i <= busy.size(); i++) {
+        const QRect* b = hit(r);
+        if (!b) {
+          *at = r.topLeft();
+          return true;
+        }
+        r.moveTop(d ? b->bottom() + 1 + kGap : b->top() - kGap - r.height());
+        if (r.top() < area.top() || r.bottom() > area.bottom()) break;
+      }
+    }
+    return false;
+  };
+  QPoint at;
+  if (column(t.left(), &at)) return at;
+  for (const QRect& b : busy)
+    if (b.intersects(QRect(t.left(), area.top(), t.width(), area.height())) &&
+        column(right ? b.left() - t.width() : b.right() + 1, &at))
+      return at;
+  return t.topLeft();
+}
+
+// All tabs at once. Each stands in one of the two places of its side (ocpnios_TabSlotTop); a
+// second one in the same place, or one with a shown bar there, comes next to it (OCI-158: the
+// route box's tab lay exactly on the zoom bar's, and behind the zoom bar once that was back).
+// Always in the same order, so a tab does not change places with another.
+void LayoutTabs() {
+  std::vector<Slide*> all;
+  for (const char* key : {"CompassBox", "ZoomBar", "StatusBox", "RouteBox"})
+    for (auto& [w, s] : Slides())
+      if (s && s->Key() == key) all.push_back(s);
+  std::vector<QRect> busy = ShownBars();
+  QMainWindow* mw = MainWindow();
+  const QRect tb = ocpnios_ToolbarTabRect();
+  if (mw && tb.isValid()) {
+    const QRect r(mw->mapFromGlobal(tb.topLeft()), tb.size());
+    if (mw->rect().intersects(r)) busy.push_back(r);
+  }
+  for (Slide* s : all) {
+    if (!s->WantsTab()) {
+      s->MoveTab(QPoint(-1000, -1000));
+      continue;
+    }
+    const QRect a = s->Area();
+    const int in = ocpnios_SideTabInset(a, s->Right());
+    const QRect want(s->Right() ? a.right() - 43 - in : a.left() + in,
+                     ocpnios_TabSlotTop(a, s->InPlace().center().y()), 44, 64);
+    const QPoint at = FreePlace(want, s->Right(), a, busy);
+    s->MoveTab(at);
+    busy.push_back(QRect(at, want.size()));
+  }
+}
+
 // A swipe on a bar towards its side (more than 30 pt, more along than across) puts it
 // away; the press goes on to the button, the swipe cancels it (as the toolbar does). Only
 // outward: a swipe up, down or inward does nothing (Xander, 30 Nov 2026).
 class SwipeAway : public QObject {
  public:
-  SwipeAway(QObject* parent, Slide* s) : QObject(parent), m_slide(s) {}
+  // `takePress`: for a widget that does not take a press itself (the scale label next to
+  // the zoom bar): the press is kept here so the moves that follow come to it.
+  SwipeAway(QObject* parent, Slide* s, bool takePress = false)
+      : QObject(parent), m_slide(s), m_takePress(takePress) {}
   bool eventFilter(QObject* obj, QEvent* ev) override {
     const auto t = ev->type();
     if (t != QEvent::MouseButtonPress && t != QEvent::MouseMove &&
@@ -314,6 +375,10 @@ class SwipeAway : public QObject {
       m_press = gp;
       m_swiping = false;
       m_slide->Touched();
+      if (m_takePress) {
+        me->accept();
+        return true;
+      }
       return false;
     }
     if (t == QEvent::MouseMove && !m_swiping) {
@@ -351,6 +416,7 @@ class SwipeAway : public QObject {
   QPointer<Slide> m_slide;
   QPoint m_press;
   bool m_swiping = false;
+  bool m_takePress = false;
 };
 
 // With auto-hide, a tap on the chart brings the bars it hid back.
@@ -393,6 +459,55 @@ Slide* SlideFor(QWidget* w, const char* key, bool swipe, std::function<void()> r
 
 }  // namespace
 
+// The top of a side tab (64 pt high): two fixed places, the same on the left and the
+// right, so the tabs of the bars put away stand level (OCI-99, Xander 10 Dec 2026: "niet
+// mooi uitgelijnd"). The upper one 12 pt below the safe area, the lower one 12 pt above
+// the chart bar; a bar that stood in the upper half of `area` gets the upper one.
+int ocpnios_TabSlotTop(const QRect& area, int barCentreY) {
+  // Below the depth unit too, on both sides alike (in landscape the safe area starts at
+  // the top of the screen and "Feet" lay over the tab at the top right).
+  const int depth = ocpnios_DepthLabelBottom();
+  const int upper = std::max(area.top(), depth) + 12;
+  // The room of the chart bar while it is wanted, also while it is hidden: it goes when
+  // a single chart is in view and comes back with more, and the lower tabs jumped with it
+  // while the chart was moved or zoomed (OCI-99, Xander 11 Dec 2026: "verspringen nog
+  // regelmatig").
+  const int lower = area.bottom() + 1 - ocpnios_ChartBarReservePt() - 12 - 64;
+  return barCentreY < area.center().y() ? upper : std::max(upper, lower);
+}
+
+// How far the tabs on one side keep in from the edge: the same for the upper and the
+// lower place, the larger of the two (a rounded corner reached only the upper one in
+// landscape, which stood 10 pt in and the lower one at the edge; regie review OCI-99).
+int ocpnios_SideTabInset(const QRect& area, bool right) {
+  int in = 0;
+  for (int y : {ocpnios_TabSlotTop(area, area.top()), ocpnios_TabSlotTop(area, area.bottom())})
+    in = std::max(in, ocpnios_TabInset(right, y, y + 64));
+  return in;
+}
+
+// The top of the toolbar's tab (toolbar_ios.cpp): the upper place at the left, clear of a box
+// that stands there.
+int ocpnios_ToolbarTabTop(const QRect& area) {
+  const QRect want(area.left() + ocpnios_SideTabInset(area, false),
+                   ocpnios_TabSlotTop(area, area.top()), 44, 64);
+  return FreePlace(want, false, area, ShownBars()).y();
+}
+
+// The bar of this widget is not wanted now: without its tab until it is placed again.
+void ocpnios_SlideGone(QWidget* w) {
+  auto& m = Slides();
+  auto it = m.find(w);
+  if (it != m.end() && it->second) it->second->Gone();
+}
+
+// Back, as a tap on its tab does.
+void ocpnios_SlideIn(QWidget* w) {
+  auto& m = Slides();
+  auto it = m.find(w);
+  if (it != m.end() && it->second) it->second->In();
+}
+
 // Place a bar on the chart through its slide: returns where it goes now (in place, or
 // beyond the edge with a tab). `swipe`: a swipe on the bar puts it away (the compass box
 // and the zoom bar; the boxes use ocpnios_SlideDragEnd). `refresh` places it again.
@@ -400,6 +515,18 @@ QRect ocpnios_SlidePlace(QWidget* w, const char* key, bool swipe, const QRect& i
                          const QRect& area, std::function<void()> refresh) {
   Slide* s = SlideFor(w, key, swipe, std::move(refresh));
   return s->Apply(inPlace, area);
+}
+
+// A swipe on `other` puts `bar` away as a swipe on the bar does: the chart scale next to
+// the zoom bar goes with it (OCI-99, Xander 10 Dec 2026: "ook via de zoomwaarde"). A tap
+// on `other` stays a tap.
+void ocpnios_SlideSwipeAlso(QWidget* bar, QWidget* other) {
+  auto& m = Slides();
+  auto it = m.find(bar);
+  if (it == m.end() || !it->second || !other || other->property("ocpniosSwipe").toBool())
+    return;
+  other->setProperty("ocpniosSwipe", true);
+  other->installEventFilter(new SwipeAway(other, it->second, true));
 }
 
 // A dragged box let go: when the finger is at an edge of the chart, the box goes away

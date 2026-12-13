@@ -58,6 +58,7 @@ const Item kItems[] = {
     {"Navigate To This", "location.north.line", false, false},
     {"Center view", "scope", false, false},
     {"Zero XTE", "arrow.right.to.line", false, false},
+    {"Paste", "doc.on.clipboard", false, false},
     {"Paste Waypoint", "doc.on.clipboard", false, false},
     {"Paste Route", "doc.on.clipboard", false, false},
     {"Paste Track", "doc.on.clipboard", false, false},

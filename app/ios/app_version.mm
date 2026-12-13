@@ -44,6 +44,24 @@ void ocpnios_CopyText(const QString& text) {
   [UIPasteboard generalPasteboard].string = text.toNSString();
 }
 
+// The clipboard. Only reading its text makes iOS ask the user, when another app or device
+// copied it; hasStrings does not (OCI-166). The text is kept until something else is
+// copied, so that one Paste asks once.
+bool ocpnios_ClipboardHasText() { return [UIPasteboard generalPasteboard].hasStrings; }
+
+wxString ocpnios_ClipboardText() {
+  static NSInteger s_count = -1;
+  static wxString s_text;
+  UIPasteboard* pb = [UIPasteboard generalPasteboard];
+  if (pb.changeCount == s_count && !s_text.empty()) return s_text;
+  NSString* t = pb.string;
+  s_text = t ? wxString::FromUTF8(t.UTF8String) : wxString();
+  // OpenCPN's XML parser takes a text without a line end at its end for an error.
+  if (!s_text.empty() && !s_text.EndsWith("\n")) s_text += "\n";
+  s_count = pb.changeCount;
+  return s_text;
+}
+
 // A web page in the browser (a plugin's manual, Settings > Plugins).
 #include <wx/string.h>
 

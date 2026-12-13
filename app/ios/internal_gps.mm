@@ -4,10 +4,13 @@
 // zinnen krijgt. Op iOS levert dit bestand dezelfde twee functies (androidStartGPS/
 // androidStopGPS) en dezelfde events, met:
 //   - Core Location: positie, SOG, COG     -> $GPRMC, $GPGGA
-//   - kompas (alleen als ingesteld)         -> $HCHDM, $HCHDT
+//   - kompas (alleen als ingesteld)         -> $HCHDG
 //   - barometer (CMAltimeter)               -> $IIXDR,P,<bar>,B,Barometer
 // Het kompas meet de stand van het toestel, niet van de boot. Alleen zinvol als het toestel
-// vast in de lengterichting zit; daarom standaard uit: config [Settings] IOSInternalHeading=1.
+// vast in de lengterichting zit; daarom standaard uit: de schakelaar "Kompas van dit apparaat" bij
+// de verbinding (connections_ios.cpp, OCI-154), bewaard als [Settings] IOSInternalHeading. De
+// bovenkant van het scherm is de voorkant, ook liggend. Geeft de boot zelf een koers, dan
+// stuurt dit niets: plugins lezen de zinnen zelf en zouden anders twee kompassen zien.
 // Op de achtergrond blijft de GPS lopen zolang de verbinding aan staat (UIBackgroundModes
 // "location" in Info.plist); iOS toont dan de blauwe locatie-aanduiding.
 // SPDX-License-Identifier: GPL-2.0-or-later
@@ -18,19 +21,61 @@
 #endif
 #include <wx/config.h>
 
+#include <QDir>
+#include <QFile>
+
 #include <cmath>
 #include <ctime>
 #include <memory>
 #include <string>
 #include <vector>
 
+#include "model/comm_bridge.h"
 #include "model/comm_drv_n0183_android_int.h"
+#include "model/config_vars.h"  // TheBaseConfig
+#include "model/own_ship.h"     // gHdt
 
+#import <UIKit/UIKit.h>
 #import <CoreLocation/CoreLocation.h>
 #import <CoreMotion/CoreMotion.h>
 #import <Foundation/Foundation.h>
 
 static wxEvtHandler* s_consumer = nullptr;
+static double s_accuracy = -1;  // horizontal accuracy of the last fix, m (B-14)
+
+static bool IsDeviceGps(const std::string& key) {
+  return key.find("Internal GPS") != std::string::npos;
+}
+static void WatchPriorities();
+
+// ---- the compass
+// Not in 14.0.1224 (OCI-178, Xander 13 Dec 2026: on his iPhone "het kompas werkt niet goed"):
+// no switch, and a setting saved by an earlier build does nothing. true: OCI-154 goes on.
+static constexpr bool kCompassInApp = false;
+static const char* const kCompassKey = "/Settings/IOSInternalHeading";
+// Own tests only (the simulator has no compass): the heading in Documents/ocpnios_test_heading,
+// "true,magnetic"; "-" is one iOS does not trust.
+bool ocpnios_CompassOn();
+static bool TestCompass() {
+  static const bool test = getenv("OCPNIOS_TEST_SCREEN") && getenv("OCPNIOS_TEST_COMPASS");
+  return test;
+}
+// The boat has a compass of its own that gives a heading now.
+static bool BoatHasHeading() {
+  const std::string& src = CommBridge::GetInstance().GetPriorityContainer("heading").active_source;
+  return !src.empty() && !IsDeviceGps(src) && !std::isnan(gHdt);
+}
+// The last heading was this device's and no other follows: gone at once, not after the watchdog.
+static void HeadingGone() {
+  PriorityContainer& c = CommBridge::GetInstance().GetPriorityContainer("heading");
+  if (!IsDeviceGps(c.active_source)) return;
+  gHdt = NAN;
+  gHdm = NAN;
+  c.active_source.clear();
+  c.active_identifier.clear();
+  c.active_priority = 100;  // any source may be next
+  c.recent_active_time = -1;
+}
 
 static void SendSentence(const std::string& body) {
   if (!s_consumer) return;
@@ -60,6 +105,7 @@ static std::string LatLon(double deg, bool lat) {
 
 static void SendFix(CLLocation* loc) {
   if (!loc || loc.horizontalAccuracy < 0) return;
+  s_accuracy = loc.horizontalAccuracy;
   time_t t = (time_t)loc.timestamp.timeIntervalSince1970;
   struct tm u;
   gmtime_r(&t, &u);
@@ -83,6 +129,18 @@ static void SendFix(CLLocation* loc) {
   SendSentence(std::string("GPGGA,") + hms + "," + pos + rest);
 }
 
+static void SendHeading(double magnetic, double trueHeading, double accuracy) {
+  if (accuracy < 0 || BoatHasHeading()) return;
+  char var[24] = ",";
+  if (trueHeading >= 0) {
+    const double v = std::remainder(trueHeading - magnetic, 360.0);
+    snprintf(var, sizeof(var), "%.1f,%c", std::fabs(v), v < 0 ? 'W' : 'E');
+  }
+  char b[64];
+  snprintf(b, sizeof(b), "HCHDG,%.1f,,,%s", magnetic, var);
+  SendSentence(b);
+}
+
 @interface OcpnIosGps : NSObject <CLLocationManagerDelegate>
 @property(nonatomic, strong) CLLocationManager* manager;
 @property(nonatomic, strong) CMAltimeter* altimeter;
@@ -93,11 +151,38 @@ static void SendFix(CLLocation* loc) {
 @end
 
 @implementation OcpnIosGps
+- (void)startHeading {
+  if (!self.heading || ![CLLocationManager headingAvailable]) return;
+  self.manager.headingFilter = 1.0;
+  [self followScreen];
+  [self.manager startUpdatingHeading];
+}
+// The top of the screen is ahead, however the device is turned in its mount.
+- (void)followScreen {
+  UIInterfaceOrientation o = UIInterfaceOrientationPortrait;
+  for (UIScene* s in UIApplication.sharedApplication.connectedScenes)
+    if ([s isKindOfClass:UIWindowScene.class]) o = ((UIWindowScene*)s).effectiveGeometry.interfaceOrientation;
+  // The screen turned right is the device turned left.
+  const CLDeviceOrientation d = o == UIInterfaceOrientationLandscapeRight       ? CLDeviceOrientationLandscapeLeft
+                                : o == UIInterfaceOrientationLandscapeLeft      ? CLDeviceOrientationLandscapeRight
+                                : o == UIInterfaceOrientationPortraitUpsideDown ? CLDeviceOrientationPortraitUpsideDown
+                                                                                : CLDeviceOrientationPortrait;
+  if (self.manager.headingOrientation == d) return;
+  self.manager.headingOrientation = d;
+  wxLogMessage("iOS compass: the top of the screen is ahead (orientation %d)", int(d));
+}
+- (void)useHeading:(BOOL)on {
+  self.heading = on;
+  if (on) {
+    [self startHeading];
+  } else {
+    [self.manager stopUpdatingHeading];
+    HeadingGone();
+  }
+}
+
 - (void)start {
-  long h = 0;
-  if (wxConfigBase* c = wxConfigBase::Get(false))
-    c->Read("/Settings/IOSInternalHeading", &h, 0L);
-  self.heading = h != 0;
+  self.heading = ocpnios_CompassOn();
 
   self.manager = [[CLLocationManager alloc] init];
   self.manager.delegate = self;
@@ -113,10 +198,7 @@ static void SendFix(CLLocation* loc) {
     self.manager.showsBackgroundLocationIndicator = YES;
   }
   [self.manager startUpdatingLocation];
-  if (self.heading && [CLLocationManager headingAvailable]) {
-    self.manager.headingFilter = 1.0;
-    [self.manager startUpdatingHeading];
-  }
+  [self startHeading];
 
   if ([CMAltimeter isRelativeAltitudeAvailable]) {
     self.altimeter = [[CMAltimeter alloc] init];
@@ -133,6 +215,21 @@ static void SendFix(CLLocation* loc) {
   // Stilliggend levert iOS soms minder vaak een positie; laatste fix elke seconde
   // herhalen zolang hij jonger is dan 30 s (met zijn eigen tijdstip).
   self.timer = [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer* t) {
+    if (self.heading) {
+      [self followScreen];
+      WatchPriorities();  // a compass of the boat goes first
+      if (TestCompass()) {
+        QFile f(QDir::homePath() + "/Documents/ocpnios_test_heading");
+        if (f.open(QIODevice::ReadOnly)) {
+          const QList<QByteArray> v = f.readAll().trimmed().split(',');
+          const bool ok = v.size() == 2;
+          SendHeading(ok ? v[1].toDouble() : 0, ok ? v[0].toDouble() : -1, ok ? 5 : -1);
+        }
+      }
+    }
+    if (TestCompass())
+      wxLogMessage("ocpnios test compass: %.1f from '%s'", gHdt,
+                   CommBridge::GetInstance().GetPriorityContainer("heading").active_source);
     if (!self.last) return;
     if (self.lastSent && -[self.lastSent timeIntervalSinceNow] < 1.5) return;
     if (-[self.last.timestamp timeIntervalSinceNow] > 30) return;
@@ -150,6 +247,7 @@ static void SendFix(CLLocation* loc) {
   [self.manager stopUpdatingHeading];
   self.manager.delegate = nil;
   self.manager = nil;
+  if (self.heading) HeadingGone();
   [self.altimeter stopRelativeAltitudeUpdates];
   self.altimeter = nil;
 }
@@ -163,14 +261,7 @@ static void SendFix(CLLocation* loc) {
 }
 
 - (void)locationManager:(CLLocationManager*)m didUpdateHeading:(CLHeading*)h {
-  if (!self.heading || h.headingAccuracy < 0) return;
-  char b[48];
-  snprintf(b, sizeof(b), "HCHDM,%.1f,M", h.magneticHeading);
-  SendSentence(b);
-  if (h.trueHeading >= 0) {
-    snprintf(b, sizeof(b), "HCHDT,%.1f,T", h.trueHeading);
-    SendSentence(b);
-  }
+  if (self.heading) SendHeading(h.magneticHeading, h.trueHeading, h.headingAccuracy);
 }
 
 - (void)locationManager:(CLLocationManager*)m didFailWithError:(NSError*)e {
@@ -184,6 +275,23 @@ static void SendFix(CLLocation* loc) {
 
 static OcpnIosGps* s_gps = nil;
 
+// The switch at the connection (connections_ios.cpp).
+bool ocpnios_CompassAvailable() { return kCompassInApp && ([CLLocationManager headingAvailable] || TestCompass()); }
+bool ocpnios_CompassOn() {
+  if (!kCompassInApp) return false;
+  long h = 0;
+  if (wxConfigBase* c = TheBaseConfig()) c->Read(kCompassKey, &h, 0L);
+  return h != 0;
+}
+void ocpnios_SetCompass(bool on) {
+  if (wxConfigBase* c = TheBaseConfig()) {
+    c->Write(kCompassKey, on ? 1L : 0L);
+    c->Flush();
+  }
+  [s_gps useHeading:on];
+  wxLogMessage("iOS compass switched %s", on ? "on" : "off");
+}
+
 bool androidStartGPS(wxEvtHandler* consumer) {
   s_consumer = consumer;
   if (!s_gps) s_gps = [[OcpnIosGps alloc] init];
@@ -195,6 +303,7 @@ bool androidStopGPS() {
   [s_gps stop];
   s_gps = nil;
   s_consumer = nullptr;
+  s_accuracy = -1;
   return true;
 }
 
@@ -212,18 +321,12 @@ bool androidStopGPS() {
 
 #include <QTimer>
 
-#include "model/comm_bridge.h"
 #include "model/comm_drv_factory.h"
-#include "model/config_vars.h"  // TheBaseConfig
 #include "model/conn_params.h"
 
 namespace {
 
 const char* const kDefaultGpsKey = "/Settings/IOSDefaultInternalGPS";
-
-bool IsDeviceGps(const std::string& key) {
-  return key.find("Internal GPS") != std::string::npos;
-}
 
 // "a|b|c|" with the device GPS entries moved after the other sources.
 std::string DeviceGpsLast(const std::string& map, bool& changed) {
@@ -243,13 +346,15 @@ std::string DeviceGpsLast(const std::string& map, bool& changed) {
   return out;
 }
 
-void WatchPriorities() {
+}  // namespace
+
+static void WatchPriorities() {
   static std::set<std::string> handled;
   auto maps = CommBridge::GetInstance().GetPriorityMaps();
   if (maps.size() < 5) return;
   // A source we have not moved the device GPS behind yet?
   bool fresh = false;
-  for (int i : {0, 1, 4}) {  // position, velocity, satellites
+  for (int i : {0, 1, 2, 4}) {  // position, velocity, heading, satellites
     size_t start = 0;
     const std::string& m = maps[i];
     while (start < m.size()) {
@@ -262,7 +367,7 @@ void WatchPriorities() {
   }
   if (!fresh) return;
   bool any = false;
-  for (int i : {0, 1, 4}) {
+  for (int i : {0, 1, 2, 4}) {
     bool changed = false;
     std::string m = DeviceGpsLast(maps[i], changed);
     if (changed) maps[i] = m, any = true;
@@ -273,7 +378,15 @@ void WatchPriorities() {
   }
 }
 
-}  // namespace
+// The device GPS gives the position now (it is the active position source): the
+// horizontal accuracy of its last fix in m, else -1. iOS gives no satellite count, the
+// GGA field stays empty and OpenCPN shows 0 satellites (B-14); the status shows this.
+double ocpnios_InternalGpsAccuracy() {
+  if (!s_consumer || s_accuracy < 0) return -1;
+  const std::string& src =
+      CommBridge::GetInstance().GetPriorityContainer("position").active_source;
+  return IsDeviceGps(src) ? s_accuracy : -1;
+}
 
 void ocpnios_ConnectionsChanged();  // connections_ios.cpp
 

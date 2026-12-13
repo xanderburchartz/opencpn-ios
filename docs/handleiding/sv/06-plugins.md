@@ -1,6 +1,7 @@
 # Plugins
 
-Pluginerna är inbyggda i appen. Efter en ny installation är bara Chart Downloader på.
+Pluginerna är inbyggda i appen. Efter en ny installation är bara Chart Downloader och
+Kursprognos på.
 
 ## Slå på en plugin
 
