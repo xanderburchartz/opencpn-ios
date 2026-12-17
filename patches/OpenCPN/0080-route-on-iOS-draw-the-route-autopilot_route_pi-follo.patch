@@ -1,5 +1,5 @@
 From e35be0dbc41a89be68566489784af5859730ce3b Mon Sep 17 00:00:00 2001
-From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 11:36:49 +0100
 Subject: [PATCH] route: on iOS, draw the route autopilot_route_pi follows as
  active

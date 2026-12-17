@@ -35,6 +35,9 @@
 #include <QTimer>
 #include <QApplication>
 #include <QPointer>
+#include <QDateTime>
+
+#include "color_scheme.h"  // ocpnios_Accent
 
 #include <wx/listctrl.h>
 #include <wx/filename.h>
@@ -61,6 +64,8 @@ void ocpnios_SetPluginToolbarShown(const wxString& commonName, bool shown);
 
 QString ocpnios_ListDate(const QString& v);  // list_rows_ios.cpp
 wxString ocpnios_Tr(const char* en, const char* nl);  // ios_tr.cpp
+
+int ocpnios_CatalogueFetchRow(double* frac, bool* reading);  // chartdldr_ios.cpp (OCI-220)
 
 namespace {
 // The number of charts downloaded from catalogue `row`: the entries of the plugin's
@@ -232,6 +237,28 @@ public:
     p->setFont(f);
     p->setPen(Dark() ? QColor(Qt::white) : QColor(Qt::black));
     const QRect r = o.rect.adjusted(14, 8, -36, -8);
+    // Being fetched (OCI-220): a ring that fills in place of the chevron, a square in it to
+    // stop, as a chart's download; then "Reading charts" under the name.
+    double fetchFrac = -1;
+    bool fetchReading = false;
+    const bool fetching = ocpnios_CatalogueFetchRow(&fetchFrac, &fetchReading) == i.row();
+    if (fetching && !fetchReading) {
+      const QColor accent(ocpnios_Accent());
+      const QRectF rr(o.rect.right() - 30, o.rect.center().y() - 11, 22, 22);
+      p->setRenderHint(QPainter::Antialiasing);
+      p->setPen(QPen(Dark() ? QColor(0x3a, 0x3a, 0x3c) : QColor(0xe5, 0xe5, 0xea), 3));
+      p->drawEllipse(rr);
+      p->setPen(QPen(accent, 3, Qt::SolidLine, Qt::RoundCap));
+      if (fetchFrac >= 0) {
+        p->drawArc(rr, 90 * 16, -int(360 * 16 * fetchFrac));
+      } else {
+        const int start = int(QDateTime::currentMSecsSinceEpoch() / 3) % 360;
+        p->drawArc(rr, -start * 16, 90 * 16);
+      }
+      p->fillRect(QRectF(rr.center().x() - 3, rr.center().y() - 3, 6, 6), accent);
+      p->setFont(f);
+      p->setPen(Dark() ? QColor(Qt::white) : QColor(Qt::black));
+    } else if (!fetching) {
     // A chevron: a tap opens the catalogue (chartdldr_ios.cpp).
     {
       QFont cf = o.font;
@@ -243,6 +270,7 @@ public:
       // Back to the name's font and colour.
       p->setFont(f);
       p->setPen(Dark() ? QColor(Qt::white) : QColor(Qt::black));
+    }
     }
     // Under the name what a user looks for: how many charts were downloaded and the date
     // of the catalogue (build 13 work version: the folder path said little, and
@@ -257,6 +285,8 @@ public:
                  : QString::fromUtf8(ocpnios_Tr("%1 charts", "%1 kaarten").utf8_str().data()).arg(n);
       sub = sub.isEmpty() ? count : count + QString::fromUtf8("  \u00b7  ") + sub;
     }
+    if (fetching && fetchReading)
+      sub = QString::fromUtf8(ocpnios_Tr("Reading charts", "Kaarten inlezen").utf8_str().data());
     p->drawText(r, Qt::AlignLeft | (sub.isEmpty() ? Qt::AlignVCenter : Qt::AlignTop),
                 QFontMetrics(f).elidedText(i.data().toString(), Qt::ElideRight, r.width()));
     f.setPixelSize(ocpnios_TextPx(13));

@@ -43,6 +43,7 @@
 #include <QTabWidget>
 #include <QThread>
 #include <QTimer>
+#include <QElapsedTimer>
 #include <QItemSelectionModel>
 #include <QTreeView>
 
@@ -92,6 +93,7 @@ void ocpnios_UpdateSheetScroll(QWidget* w);  // window_fit.cpp
 void ocpnios_MarkFormValueQt(QWidget* q);    // fit_width.cpp
 
 wxString ocpnios_Tr(const char* en, const char* nl);  // ios_tr.cpp
+wxString ocpnios_DoneText();  // ios_tr.cpp
 wxString ocpnios_TrC(const char* ctx, const char* en, const char* nl);  // ios_tr.cpp
 void ocpnios_SheetToHalfPanel(QWidget* w);  // window_fit.cpp
 void ocpnios_RoundWindow(QWidget* w, double radius);  // action_sheet.mm
@@ -650,8 +652,25 @@ void WrapFormRows(int width) {
           v.end());
   for (FormRow& r : v) {
     // The card's margins (16 + 16 on each side) and the gap before the value.
+    // FitToWidth narrowed a field while the page was still too wide (Dutch, largest text:
+    // "10,0" in 41 pt showed "10,"): its own width back, the label makes room for it.
+    if (r.value->GetMinSize().x > 0 && r.value->GetMinSize().x < r.value->GetBestSize().x)
+      r.value->SetMinSize(wxSize(-1, r.value->GetMinSize().y));
     const int valueW = std::max(r.value->GetMinSize().x, r.value->GetBestSize().x);
-    const int room = width - 64 - valueW - 8;
+    // The page in the book is narrower than the scroll area (Tactics' Performance
+    // Parameters: 376 against 398 pt): measured from the page, large text no longer
+    // pushed the fields past the card's edge (OCI-218).
+    // The page may already have grown to the scroll area's width when a label did not fit
+    // (Dutch, largest text: "Min. layline-sectorhoek [°]"); the page's own margins (22, as
+    // in FitNarrowPage) cap it, so the label wraps and the page narrows again.
+    int w = width;
+    for (wxWindow* p = r.label->GetParent(); p; p = p->GetParent())
+      if (p->GetParent() && dynamic_cast<wxBookCtrlBase*>(p->GetParent())) {
+        if (p->GetSize().x > 100) w = std::min(w, p->GetSize().x - 4);
+        w = std::min(w, width - 22);
+        break;
+      }
+    const int room = w - 64 - valueW - 8;
     if (r.label->GetLabel() != r.text) r.label->SetLabel(r.text);
     // wxStaticText::Wrap left the text on one line here (wxQt): the line breaks by hand.
     if (room >= 60) {
@@ -1038,17 +1057,272 @@ void SwitchGridsOneColumn(wxWindow* page) {
   walk(page->GetSizer());
   // A switch's text on more lines when it is longer than the row ("Diff. angle to
   // Target-VMG/-CMG + corresp.gain"): it made the card wider than the screen.
-  const int room = std::max(160, page->GetParent()->GetClientSize().x - 64 - 70);
-  for (wxWindow* c : page->GetChildren()) {
-    auto* cb = dynamic_cast<wxCheckBox*>(c);
-    if (!cb || cb->GetLabel().Contains("\n")) continue;
-    const wxString text = cb->GetLabel();
-    const wxString out = WrapText(cb, text, room);
-    if (out != text) {
-      cb->SetLabel(out);
-      cb->InvalidateBestSize();
+  // Radio buttons too, also inside a box ("Fixed (checkbox on) or Max. value of leeway
+  // angle", Tactics' Performance Parameters, OCI-218: the fields went off the sheet).
+  // Measured from the page itself when it has its width; inside a card (a static box)
+  // its frame and margins come off as well.
+  const int pageW = page->GetSize().x > 100 ? page->GetSize().x + 22
+                                            : page->GetParent()->GetClientSize().x;
+  const int room = std::max(160, pageW - 64 - 70);
+  auto inBox = [page](wxWindow* c) {
+    for (wxSizer* z = c->GetContainingSizer(); z;) {
+      if (dynamic_cast<wxStaticBoxSizer*>(z)) return true;
+      // up one sizer: find the sizer that holds z
+      wxSizer* up = nullptr;
+      std::function<bool(wxSizer*)> find = [&](wxSizer* s) {
+        for (wxSizerItem* it : s->GetChildren())
+          if (it->IsSizer()) {
+            if (it->GetSizer() == z) { up = s; return true; }
+            if (find(it->GetSizer())) return true;
+          }
+        return false;
+      };
+      if (!page->GetSizer() || !find(page->GetSizer())) return false;
+      z = up;
     }
+    return false;
+  };
+  std::function<void(wxWindow*)> wrap = [&](wxWindow* parent) {
+    for (wxWindow* c : parent->GetChildren()) {
+      if (c->IsTopLevel()) continue;
+      if (dynamic_cast<wxCheckBox*>(c) || dynamic_cast<wxRadioButton*>(c)) {
+        if (c->GetLabel().Contains("\n")) continue;
+        const wxString text = c->GetLabel();
+        // The original text, for FitNarrowPage when the row turns out wider.
+        if (QWidget* q = c->GetHandle(); q && !q->property("ocpnios_wrap_text").isValid())
+          q->setProperty("ocpnios_wrap_text", QString::fromUtf8(text.utf8_str().data()));
+        const wxString out = WrapText(c, text, inBox(c) ? std::max(140, room - 54) : room);
+        if (out != text) {
+          c->SetLabel(out);
+          c->InvalidateBestSize();
+        }
+        continue;
+      }
+      wrap(c);
+    }
+  };
+  wrap(page);
+}
+
+// A page with the largest text sizes on a phone (Tactics' Performance Parameters, OCI-218:
+// 414 pt wide against 376): every card is as wide as the widest. `pageW` is the page's width.
+// - An action button ("Load") had a minimum as wide as the sheet once was: as wide as its card.
+// - A table with a header row and a label column (Heel: "TWS/TWA | 45° | 90° | 135°", a row
+//   per wind speed) that does not fit: the header above, each row's label above its fields.
+void FitNarrowPage(wxWindow* page, int pageW) {
+  if (!page || !page->GetSizer() || pageW < 200) return;
+  const int room = pageW - 32 - 14;  // the card's margins on the page, the items' in the card
+  std::function<void(wxWindow*)> buttons = [&](wxWindow* parent) {
+    for (wxWindow* c : parent->GetChildren()) {
+      if (c->IsTopLevel()) continue;
+      QWidget* q = c->GetHandle();
+      if (dynamic_cast<wxButton*>(c) && q && q->property("ocpnios_actionrow").toBool() &&
+          c->GetMinSize().x > room) {
+        c->SetMinSize(wxSize(room, c->GetMinSize().y));
+        q->setMinimumWidth(0);
+      }
+      buttons(c);
+    }
+  };
+  buttons(page);
+  std::vector<std::pair<wxSizer*, wxFlexGridSizer*>> tables;
+  std::function<void(wxSizer*)> walk = [&](wxSizer* sz) {
+    for (wxSizerItem* it : sz->GetChildren()) {
+      if (!it->IsSizer()) continue;
+      auto* g = dynamic_cast<wxFlexGridSizer*>(it->GetSizer());
+      const int n = g ? g->GetCols() : 0;
+      const int count = g ? (int)g->GetItemCount() : 0;
+      bool table = n >= 3 && count >= 3 * n && count % n == 0;
+      for (int k = 0; table && k < count; k++) {
+        wxSizerItem* c = g->GetItem(k);
+        const bool head = k < n || k % n == 0;
+        table = c->IsWindow() && (dynamic_cast<wxStaticText*>(c->GetWindow()) != nullptr) == head;
+      }
+      if (table && g->CalcMin().x > room) tables.push_back({sz, g});
+      else walk(it->GetSizer());
+    }
+  };
+  walk(page->GetSizer());
+  for (auto& [owner, g] : tables) {
+    const int n = g->GetCols(), count = g->GetItemCount();
+    std::vector<wxWindow*> w;
+    for (int k = 0; k < count; k++) w.push_back(g->GetItem(k)->GetWindow());
+    int field = 0;
+    for (int k = n; k < count; k++)
+      if (k % n) field = std::max(field, w[k]->GetBestSize().x);
+    const int gap = 8, cw = std::min(field, (room - (n - 2) * gap) / (n - 1));
+    while (g->GetItemCount() > 0) g->Detach(0);
+    // A group per row of the table, with no line inside it (fit_width.cpp, BoxLines).
+    for (int r = 0; r < count / n; r++)
+      if (QWidget* q = w[r * n]->GetHandle()) q->setProperty("ocpnios_onerow", true);
+    auto* rows = new wxBoxSizer(wxVERTICAL);
+    auto* first = new wxBoxSizer(wxVERTICAL);
+    if (auto* t = dynamic_cast<wxStaticText*>(w[0])) {
+      wxString text = t->GetLabel();
+      text.Trim();
+      t->SetLabel(text);  // "TWS/TWA ": the space took a second line
+      if (auto* q = qobject_cast<QLabel*>(t->GetHandle())) {
+        q->setWordWrap(false);
+        q->setMinimumHeight(0);
+      }
+      t->SetMinSize(wxDefaultSize);
+      t->InvalidateBestSize();
+    }
+    first->Add(w[0], 0, wxALL, 4);
+    auto* head = new wxBoxSizer(wxHORIZONTAL);
+    for (int c = 1; c < n; c++) {
+      w[c]->SetMinSize(wxSize(cw, -1));
+      if (auto* t = dynamic_cast<wxStaticText*>(w[c])) {
+        wxString text = t->GetLabel();
+        text.Trim(false);
+        t->SetLabel(text);
+        if (auto* q = qobject_cast<QLabel*>(t->GetHandle())) q->setAlignment(Qt::AlignCenter);
+      }
+      head->Add(w[c], 0, c + 1 < n ? wxRIGHT : 0, gap);
+    }
+    first->Add(head, 0, wxLEFT | wxRIGHT | wxBOTTOM, 4);
+    rows->Add(first, 0, wxEXPAND | wxTOP | wxBOTTOM, 6);
+    for (int r = 1; r < count / n; r++) {
+      auto* group = new wxBoxSizer(wxVERTICAL);
+      group->Add(w[r * n], 0, wxLEFT | wxRIGHT | wxTOP, 4);
+      auto* line = new wxBoxSizer(wxHORIZONTAL);
+      for (int c = 1; c < n; c++) {
+        w[r * n + c]->SetMinSize(wxSize(cw, -1));
+        line->Add(w[r * n + c], 0, c + 1 < n ? wxRIGHT : 0, gap);
+      }
+      group->Add(line, 0, wxALL, 4);
+      rows->Add(group, 0, wxEXPAND | wxTOP | wxBOTTOM, 6);
+    }
+    owner->Replace(g, rows);  // deletes the emptied table
   }
+  // - A grid in a card that is still too wide (Leeway: "Boat's Leeway factor [0-20]" beside
+  //   its field; Export NMEA Performance Data: switches wrapped when the page had no width
+  //   yet): the texts of its widest column on more lines, measured again from the text they
+  //   had before any wrapping.
+  const int gridRoom = pageW - 42;  // the card's margins and its frame
+  std::function<void(wxSizer*)> grids = [&](wxSizer* sz) {
+    for (wxSizerItem* it : sz->GetChildren()) {
+      if (!it->IsSizer()) continue;
+      auto* g = dynamic_cast<wxFlexGridSizer*>(it->GetSizer());
+      const int excess = g ? g->CalcMin().x - gridRoom : 0;
+      if (!g || excess <= 0) {
+        grids(it->GetSizer());
+        continue;
+      }
+      const wxArrayInt widths = g->GetColWidths();
+      const int n = std::max(1, g->GetCols());
+      auto wraps = [](wxWindow* w) {
+        return dynamic_cast<wxStaticText*>(w) || dynamic_cast<wxCheckBox*>(w) ||
+               dynamic_cast<wxRadioButton*>(w);
+      };
+      int col = -1;
+      for (int k = 0; k < (int)g->GetItemCount(); k++) {
+        wxSizerItem* c = g->GetItem(k);
+        if (c->IsWindow() && wraps(c->GetWindow()) && k % n < (int)widths.size() &&
+            (col < 0 || widths[k % n] > widths[col]))
+          col = k % n;
+      }
+      if (col < 0) continue;
+      const int target = widths[col] - excess;
+      for (int k = col; k < (int)g->GetItemCount(); k += n) {
+        wxSizerItem* c = g->GetItem(k);
+        if (!c->IsWindow() || !wraps(c->GetWindow())) continue;
+        wxWindow* w = c->GetWindow();
+        QWidget* q = w->GetHandle();
+        if (!q) continue;
+        if (!q->property("ocpnios_wrap_text").isValid())
+          q->setProperty("ocpnios_wrap_text", QString::fromUtf8(w->GetLabel().utf8_str().data()));
+        const wxString text = wxString::FromUTF8(q->property("ocpnios_wrap_text").toString().toUtf8().constData());
+        int longest = 0;
+        for (const wxString& line : wxSplit(w->GetLabel(), '\n')) longest = std::max(longest, w->GetTextExtent(line).x);
+        const int extra = std::max(0, w->GetBestSize().x - longest);  // a switch's box, a radio's dot
+        int borders = 0;
+        if (c->GetFlag() & wxLEFT) borders += c->GetBorder();
+        if (c->GetFlag() & wxRIGHT) borders += c->GetBorder();
+        const wxString out = WrapText(w, text, std::max(80, target - borders - extra));
+        if (out != w->GetLabel()) {
+          w->SetLabel(out);
+          w->InvalidateBestSize();
+        }
+      }
+    }
+  };
+  grids(page->GetSizer());
+  // - A card's title wider than the card (Dutch, largest text: "NMEA-prestatiegegevens
+  //   exporteren", 382 pt on a 370 pt page): a static box is never narrower than its
+  //   label, so it held the page and every card that wide and the Laylines fields went
+  //   off the screen.
+  const int cardW = pageW - 6;  // FitToWidth's width for the cards (370 on an iPhone)
+  std::function<void(wxSizer*)> cards = [&](wxSizer* sz) {
+    for (wxSizerItem* it : sz->GetChildren()) {
+      if (!it->IsSizer()) continue;
+      auto* box = dynamic_cast<wxStaticBoxSizer*>(it->GetSizer());
+      if (!box) {
+        cards(it->GetSizer());
+        continue;
+      }
+      wxStaticBox* sb = box->GetStaticBox();
+      QWidget* q = sb->GetHandle();
+      if (!q || sb->GetLabel().empty()) continue;
+      const int room = cardW - 24;  // the title's inset in the card
+      if (sb->GetTextExtent(sb->GetLabel()).x <= room) continue;
+      // Smaller, as iOS fits a long title to its width (down to three quarters); a title
+      // on two lines Qt draws centred and cut off.
+      wxFont f = sb->GetFont();
+      const double size = f.GetFractionalPointSize();
+      for (double k = 0.95; k >= 0.75; k -= 0.05) {
+        f.SetFractionalPointSize(size * k);
+        sb->SetFont(f);
+        if (sb->GetTextExtent(sb->GetLabel()).x <= room) break;
+      }
+      // Qt measures the title for the card's width: the card no wider than the page.
+      sb->SetMaxSize(wxSize(cardW, -1));
+      sb->InvalidateBestSize();
+    }
+  };
+  cards(page->GetSizer());
+  // - A switch row (RowSwitch in fit_width.cpp: text left, switch right) whose line breaks
+  //   did not match its width (Dutch, largest text: "Altijd berekenen van ware wind" on
+  //   one line in the label, drawn on two in a row one line high, over the next row).
+  //   RowSwitch draws the text in the row less the switch and 18 pt and breaks it there;
+  //   the row is as high as the label's lines, but no lower than its fixed 44 pt. The label broken at that width, from its
+  //   original text, measured from the card's width: its present size may still be that
+  //   of a page too wide.
+  std::function<void(wxWindow*)> rewrap = [&](wxWindow* parent) {
+    for (wxWindow* w : parent->GetChildren()) {
+      if (w->IsTopLevel()) continue;
+      if (!dynamic_cast<wxCheckBox*>(w)) {
+        rewrap(w);
+        continue;
+      }
+      QWidget* q = w->GetHandle();
+      if (!q || !w->IsShown() || !q->property("ocpnios_row").toBool()) continue;
+      // Only a switch alone on its row: a grid of one column, or a column of rows.
+      wxSizer* own = w->GetContainingSizer();
+      auto* grid = dynamic_cast<wxFlexGridSizer*>(own);
+      auto* boxs = dynamic_cast<wxBoxSizer*>(own);
+      if (!(grid && grid->GetCols() == 1) && !(boxs && !grid && boxs->GetOrientation() == wxVERTICAL)) continue;
+      int rowW = cardW - 10;  // the row in the card, less its indent
+      if (wxSizerItem* si = own->GetItem(w)) {
+        if (si->GetFlag() & wxLEFT) rowW -= si->GetBorder();
+        if (si->GetFlag() & wxRIGHT) rowW -= si->GetBorder();
+      }
+      if (!q->property("ocpnios_wrap_text").isValid())
+        q->setProperty("ocpnios_wrap_text", QString::fromUtf8(w->GetLabel().utf8_str().data()));
+      const wxString text = wxString::FromUTF8(q->property("ocpnios_wrap_text").toString().toUtf8().constData());
+      const wxString out = WrapText(w, text, rowW - 46 - 18);
+      if (out != w->GetLabel()) {
+        w->SetLabel(out);
+        w->InvalidateBestSize();
+      }
+      // RowSwitch fixed the row's height at 44 pt as its minimum, which goes before the
+      // height of a label on more lines: the row as high as its text.
+      const int bh = w->GetBestSize().y;
+      if (w->GetMinSize().y > 0 && w->GetMinSize().y != std::max(44, bh))
+        w->SetMinSize(wxSize(w->GetMinSize().x, std::max(44, bh)));
+    }
+  };
+  rewrap(page);
 }
 
 void PressOk(wxDialog* d) {
@@ -1128,16 +1402,27 @@ void SubDialog(wxDialog* d) {
 // From tactics_pi (ios-plugins.cmake): overlay 0-3 on or off, or -1 to read it.
 int (*g_tacticsOverlay)(int which, int on) = nullptr;
 
+// How many times the preferences of a panel were opened: a request older than the last
+// opening is dropped (OpenInstrumentPrefs).
+int g_prefsOpened = 0;
+
 class Prefs : public QObject {
  public:
   enum Screen { kRoot, kDetail, kPage, kQuick };
 
-  Prefs(QWidget* top) : QObject(top), m_top(top) { setObjectName("ocpnios_dashprefs"); }
+  Prefs(QWidget* top) : QObject(top), m_top(top) {
+    setObjectName("ocpnios_dashprefs");
+    g_prefsOpened++;
+  }
   // Own tests only: in the quick screen, Layout to `style` (0 Column, 1 Row) and Done, as
   // the taps do (OCI-117). False when the quick screen is not open.
   bool TestLayout(int style) {
     if (!Alive() || m_quickRow < 0 || screen != kQuick) return false;
-    ApplyQuick(CurrentInstruments(), style);
+    std::vector<int> shown = CurrentInstruments();
+    // OCPNIOS_TEST_ADD=<id>: that instrument added as well, as with its green + (OCI-176:
+    // the panel's height after the rebuild).
+    if (const char* add = std::getenv("OCPNIOS_TEST_ADD")) shown.push_back(std::atoi(add));
+    ApplyQuick(shown, style);
     PressOk(dlg.get());
     return true;
   }
@@ -1204,7 +1489,12 @@ class Prefs : public QObject {
               }
             }
       };
-      QTimer::singleShot(1800, qApp, [restore] {
+      // When the plugin is done: it builds the panels again before it destroys its dialog
+      // (ShowModal, ApplyConfig, Destroy), so the dialog gone plus one round for the chart
+      // to draw. Waiting a fixed 1.8 s showed the old screen for over 2 s, as if the
+      // switch between row and column did nothing (OCI-176). At most the old 1.8 s.
+      wxWeakRef<wxDialog> dialog = dlg;
+      auto fitted = [restore] {
         restore();
         for (QWidget* t : QApplication::topLevelWidgets()) {
           if (!t->isVisible()) continue;
@@ -1232,11 +1522,28 @@ class Prefs : public QObject {
         }
         ocpnios_RelayoutOverlays();
         restore();
-        QTimer::singleShot(200, qApp, [restore] {
+        QTimer::singleShot(100, qApp, [restore] {
           restore();
           ocpnios_UncoverScreen();
         });
+      };
+      auto* poll = new QTimer(qApp);
+      poll->setInterval(50);
+      QElapsedTimer* since = new QElapsedTimer;
+      since->start();
+      QObject::connect(poll, &QTimer::timeout, qApp, [poll, since, dialog, fitted] {
+        const bool gone = !dialog || dialog->IsBeingDeleted();
+        if (!gone && since->elapsed() < 1800) return;
+        poll->stop();
+        poll->deleteLater();
+        wxLogMessage("opencpn-ios: panels rebuilt after %lld ms", (long long)since->elapsed());
+        delete since;
+        // Under the picture until the repaint 300 ms after the dialog is gone (~Prefs):
+        // the Dashboard row showed one frame in a far too large font when the picture
+        // faded before it (iPad).
+        QTimer::singleShot(gone ? 350 : 0, qApp, fitted);
       });
+      poll->start();
     }
     return false;
   }
@@ -1376,6 +1683,8 @@ class Prefs : public QObject {
     } else {
       Go(kRoot, 0);
     }
+    // Own tests only: OCPNIOS_TEST_PAGE=<n> opens page n of the book at once (OCI-218).
+    if (const char* page = std::getenv("OCPNIOS_TEST_PAGE")) Go(kPage, std::atoi(page));
     // Hidden since ocpnios_DashboardPrefsEarly; after this round's layout.
     QPointer<QWidget> top(m_top);
     QTimer::singleShot(0, qApp, [top] {
@@ -1670,7 +1979,7 @@ class Prefs : public QObject {
   }
   void SetEditLabel(bool editing) {
     if (!m_edit) return;
-    m_edit->setText(editing ? Q(wxGetTranslation("Done", "opencpn")) : EditText());
+    m_edit->setText(editing ? Q(ocpnios_DoneText()) : EditText());
     m_edit->setProperty("ocpnios_prominent", editing);
     m_edit->style()->unpolish(m_edit);
     m_edit->style()->polish(m_edit);
@@ -1718,6 +2027,8 @@ class Prefs : public QObject {
       instRows->SetEdit(false);
       SetEditLabel(false);
     }
+    if (wxWindow* scroll = nb->GetParent(); scroll && screen == kPage)
+      FitNarrowPage(nb->GetCurrentPage(), scroll->GetClientSize().x - 4 - 22);
     if (wxWindow* p0 = nb->GetPage(0)) p0->Layout();
     if (wxWindow* pg = nb->GetCurrentPage()) pg->Layout();
     // The book as wide as the sheet and as high as the page shown: wx makes it as
@@ -1915,14 +2226,18 @@ namespace {
 // in OnContextMenuSelect, connected on the window itself.
 constexpr int kInstrumentPrefsId = 999;
 
-void OpenInstrumentPrefs(wxWeakRef<wxWindow> win, int menuLevel) {
+void OpenInstrumentPrefs(wxWeakRef<wxWindow> win, int menuLevel, int opened) {
   QMetaObject::invokeMethod(
       qApp,
-      [win, menuLevel] {
+      [win, menuLevel, opened] {
         if (!win) return;
+        // The preferences were opened (and closed) since this request: a second request
+        // from the same long press waited out their loop and opened them once more right
+        // after Done, now that the switch shows within a second (OCI-176).
+        if (g_prefsOpened != opened) return;
         // Still inside the menu's loop (or deeper): once more, from the loop below.
         if (QThread::currentThread()->loopLevel() >= menuLevel) {
-          OpenInstrumentPrefs(win, menuLevel);
+          OpenInstrumentPrefs(win, menuLevel, opened);
           return;
         }
         wxCommandEvent ev(wxEVT_MENU, kInstrumentPrefsId);
@@ -1978,7 +2293,7 @@ bool ocpnios_InstrumentMenuShortcut(QMenu* menu) {
   // above it can be pressed again): no second one over it, which stacked two sheets.
   for (wxWindow* w : wxTopLevelWindows)
     if (PrefsDialog(w) && w->IsShown()) return true;
-  OpenInstrumentPrefs(wxWeakRef<wxWindow>(panel), menuLevel);
+  OpenInstrumentPrefs(wxWeakRef<wxWindow>(panel), menuLevel, g_prefsOpened);
   return true;
 }
 

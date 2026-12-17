@@ -1,0 +1,71 @@
+From d985d9eea160518cd669f4cbb46810cd273fa49e Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 13:10:24 +0100
+Subject: [PATCH 2/5] On iOS: hand the curve state to the app for the CPA
+
+The iOS app calculates the CPA along the curved course lines. Each tick
+hands it whether the curves are on, the own rate of turn, whether that
+rate comes from a rate of turn sensor, and the limits of the curves.
+OwnShip gets a measured flag for that.
+
+Only builds with __OCPN__IOS__ call the app; other platforms are not
+affected.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/course_predictor_pi.cpp |  1 +
+ src/feature.h               |  1 +
+ src/turn_curve.cpp          | 11 +++++++++++
+ 3 files changed, 13 insertions(+)
+
+diff --git a/src/course_predictor_pi.cpp b/src/course_predictor_pi.cpp
+index bf14f21..26372bc 100644
+--- a/src/course_predictor_pi.cpp
++++ b/src/course_predictor_pi.cpp
+@@ -158,6 +158,7 @@ OwnShip CoursePredictorPi::Own() const {
+   if (Now() - m_fixTime > kFixAge) return OwnShip();
+   OwnShip o = m_fix;
+   o.turn = Turn(o.sog);
++  o.measured = !std::isnan(m_turn.Get(Now()));
+   return o;
+ }
+ 
+diff --git a/src/feature.h b/src/feature.h
+index 941e409..4ed2260 100644
+--- a/src/feature.h
++++ b/src/feature.h
+@@ -20,6 +20,7 @@ class piDC;
+ struct OwnShip {
+   double lat = NAN, lon = NAN, cog = NAN, sog = NAN;
+   double turn = NAN;  ///< degrees per minute, positive to starboard
++  bool measured = false;  ///< the turn is from a rate of turn sensor
+ };
+ 
+ /**
+diff --git a/src/turn_curve.cpp b/src/turn_curve.cpp
+index f4882b1..3ee669e 100644
+--- a/src/turn_curve.cpp
++++ b/src/turn_curve.cpp
+@@ -121,8 +121,19 @@ void TurnCurve::OnMessage(const wxString& id, const wxString& body) {
+     m_active[mmsi] = v["active"].AsBool() && !v["lost"].AsBool() && !v["ownship"].AsBool();
+ }
+ 
++#ifdef __OCPN__IOS__
++// The iOS app calculates the CPA along the curves drawn here (app/ios/cpa_turn.cpp).
++void ocpnios_CoursePredictorState(bool own, bool ais, double ownTurn, bool ownMeasured, double ownSog,
++                                  double ownMinutes, double ownMiles, double ownDegrees, double aisMinutes,
++                                  double aisMiles, double aisDegrees);
++#endif
++
+ bool TurnCurve::Tick(const OwnShip& own) {
+   ReadCore();
++#ifdef __OCPN__IOS__
++  ocpnios_CoursePredictorState(m_own, m_ais, own.turn, own.measured, own.sog, m_ownMinutes, m_ownMetres / kMile,
++                               m_ownDegrees, m_aisMinutes, m_aisMiles, m_aisDegrees);
++#endif
+   m_ships.clear();
+   if (m_ais) {
+     ArrayOfPlugIn_AIS_Targets* all = GetAISTargetArray();
+-- 
+2.54.0 (Apple Git-157)
+

@@ -37,6 +37,9 @@ BUNDLE_ARG=()
 [ -n "${OCPNIOS_APP_NAME:-}" ] && BUNDLE_ARG+=(-DOCPNIOS_APP_NAME="$OCPNIOS_APP_NAME")
 # OCPNIOS_BUILD_NUMBER: CFBundleVersion, per TestFlight-upload hoger (standaard 1).
 [ -n "${OCPNIOS_BUILD_NUMBER:-}" ] && BUNDLE_ARG+=(-DOCPNIOS_BUILD_NUMBER="$OCPNIOS_BUILD_NUMBER")
+# OCPNIOS_CRASH_CONTAINER: iCloud-container voor automatische crashrapporten (docs/crashrapporten.md),
+# of "geen" om hem weer leeg te maken. De handtekening moet dan het iCloud-recht hebben.
+[ -n "${OCPNIOS_CRASH_CONTAINER:-}" ] && BUNDLE_ARG+=(-DOCPNIOS_CRASH_CONTAINER="${OCPNIOS_CRASH_CONTAINER/#geen/}")
 
 # OCPNIOS_OCPN_SRC: andere OpenCPN-bron (bijv. upstream/OpenCPN-master voor de hoofdreeks);
 # OCPNIOS_BUILD_SUFFIX: achtervoegsel voor bron- en bouwmap (bijv. "-master"), zodat die

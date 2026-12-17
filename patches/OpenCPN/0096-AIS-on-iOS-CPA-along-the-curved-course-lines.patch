@@ -1,0 +1,186 @@
+From b6bb5bf586e7ca34f0d5a9e0372cf17c30fe99b3 Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 13:04:04 +0100
+Subject: [PATCH] AIS on iOS: CPA along the curved course lines
+
+On iOS the built-in Course Predictor draws curved course lines from the
+rate of turn. Five hooks let the iOS layer use them for the CPA:
+
+- UpdateOneCPA asks ocpnios_CurvedCPA() first. Where a target or the own
+  ship has a curved line, CPA and TCPA come from the curves; otherwise
+  the straight calculation runs unchanged.
+- UpdateAllAlarms takes the CPA limit from ocpnios_CPAWarnLimit(), so a
+  target in alarm on a curved CPA ends it only a margin above the limit.
+- The CPA intercept bar is drawn where the ships are on the curves
+  (ocpnios_CPAPoints()).
+- The straight COG line of a target, and of the own ship, is not drawn
+  where the curved line takes its place.
+
+All of it is behind __OCPN__IOS__; other platforms calculate and draw as
+before.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/src/ais.cpp                 | 20 +++++++++++++++++++-
+ gui/src/chcanv.cpp              |  6 +++++-
+ model/include/model/ios_hooks.h | 16 ++++++++++++++++
+ model/src/ais_decoder.cpp       | 16 ++++++++++++++--
+ 4 files changed, 54 insertions(+), 4 deletions(-)
+
+diff --git a/gui/src/ais.cpp b/gui/src/ais.cpp
+index 13ce4c63a..4a35ffb5f 100644
+--- a/gui/src/ais.cpp
++++ b/gui/src/ais.cpp
+@@ -45,6 +45,9 @@
+ #include "model/ais_decoder.h"
+ #include "model/ais_state_vars.h"
+ #include "model/ais_target_data.h"
++#ifdef __OCPN__IOS__
++#include "model/ios_hooks.h"
++#endif
+ #include "model/cutil.h"
+ #include "model/georef.h"
+ #include "model/gui_vars.h"
+@@ -1075,6 +1078,11 @@ static void AISDrawTarget(AisTargetData *td, ocpnDC &dc, ViewPort &vp,
+     double tcpa_lat, tcpa_lon;
+     ll_gc_ll(td->Lat, td->Lon, td->COG, target_sog * td->TCPA / 60., &tcpa_lat,
+              &tcpa_lon);
++#ifdef __OCPN__IOS__
++    double curved_own_lat, curved_own_lon;
++    const bool curved_cpa = ocpnios_CPAPoints(td, &tcpa_lat, &tcpa_lon,
++                                              &curved_own_lat, &curved_own_lon);
++#endif
+     wxPoint tCPAPoint;
+     wxPoint TPoint = TargetPoint;
+     GetCanvasPointPix(vp, cp, tcpa_lat, tcpa_lon, &tCPAPoint);
+@@ -1102,6 +1110,12 @@ static void AISDrawTarget(AisTargetData *td, ocpnDC &dc, ViewPort &vp,
+     } else {
+       ll_gc_ll(gLat, gLon, gCog, gSog * td->TCPA / 60., &ocpa_lat, &ocpa_lon);
+     }
++#ifdef __OCPN__IOS__
++    if (curved_cpa) {
++      ocpa_lat = curved_own_lat;
++      ocpa_lon = curved_own_lon;
++    }
++#endif
+ 
+     wxPoint oCPAPoint;
+ 
+@@ -1181,7 +1195,11 @@ static void AISDrawTarget(AisTargetData *td, ocpnDC &dc, ViewPort &vp,
+ 
+   //       Render the COG line if the speed is greater than moored speed defined
+   //       by ais options dialog
+-  if ((g_bShowCOG) && (target_sog > g_SOGminCOG_kts) && td->b_active) {
++  bool draw_cog_line = g_bShowCOG;
++#ifdef __OCPN__IOS__
++  if (ocpnios_CurveReplacesCourseLine(td)) draw_cog_line = false;
++#endif
++  if ((draw_cog_line) && (target_sog > g_SOGminCOG_kts) && td->b_active) {
+     int pixx = TargetPoint.x;
+     int pixy = TargetPoint.y;
+     int pixx1 = PredPoint.x;
+diff --git a/gui/src/chcanv.cpp b/gui/src/chcanv.cpp
+index e2bfda58c..93ab4f1de 100644
+--- a/gui/src/chcanv.cpp
++++ b/gui/src/chcanv.cpp
+@@ -6152,7 +6152,11 @@ void ChartCanvas::ShipIndicatorsDraw(ocpnDC &dc, int img_height,
+   float lpp = sqrtf(powf((float)(lPredPoint.x - lShipMidPoint.x), 2) +
+                     powf((float)(lPredPoint.y - lShipMidPoint.y), 2));
+ 
+-  if (lpp >= img_height / 2) {
++  bool draw_cog_line = lpp >= img_height / 2;
++#ifdef __OCPN__IOS__
++  if (ocpnios_OwnCurveReplacesCourseLine()) draw_cog_line = false;
++#endif
++  if (draw_cog_line) {
+     box.SetFromSegment(gLat, gLon, pred_lat, pred_lon);
+     if (!GetVP().GetBBox().IntersectOut(box) && !std::isnan(gCog) &&
+         !std::isnan(gSog)) {
+diff --git a/model/include/model/ios_hooks.h b/model/include/model/ios_hooks.h
+index 4217f95db..f5a453e85 100644
+--- a/model/include/model/ios_hooks.h
++++ b/model/include/model/ios_hooks.h
+@@ -31,6 +31,7 @@
+ 
+ #include <vector>
+ 
++class AisTargetData;
+ class ChartCanvas;
+ class EventVar;
+ class LLRegion;
+@@ -122,6 +123,21 @@ void ocpnios_RmdFitButtons(wxWindow* dlg, int margin, wxScrolledWindow* winr,
+ /** True for the route autopilot_route_pi follows: OpenCPN itself has no active
+  * route then. ocpnios_DeactivateRoute() ends it. */
+ bool ocpnios_RouteIsFollowed(const Route* route);
++
++// CPA with the rate of turn, as the built-in Course Predictor draws the curved
++// course lines (app/ios/cpa_turn.cpp).
++/** CPA and TCPA of \a target along the curved courses; false when neither
++ * ship has a curved line, and the straight calculation applies. */
++bool ocpnios_CurvedCPA(AisTargetData* target);
++/** The CPA alarm limit for \a target: a little more while it is in alarm on a
++ * curved CPA, so that a rate of turn about the limit does not make it flash. */
++double ocpnios_CPAWarnLimit(const AisTargetData* target, double limit);
++/** Where the two ships are at the CPA, when it was found along the curves. */
++bool ocpnios_CPAPoints(const AisTargetData* target, double* target_lat,
++                       double* target_lon, double* own_lat, double* own_lon);
++/** The curved line takes the place of the straight course line. */
++bool ocpnios_CurveReplacesCourseLine(const AisTargetData* target);
++bool ocpnios_OwnCurveReplacesCourseLine();
+ void ocpnios_DeactivateRoute();
+ /** Colour of the scale bar: UBLCK, which is black in every colour scheme, is
+  * changed for dusk and night; otherwise it is returned as it is. */
+diff --git a/model/src/ais_decoder.cpp b/model/src/ais_decoder.cpp
+index 697fa877c..f946d4e68 100644
+--- a/model/src/ais_decoder.cpp
++++ b/model/src/ais_decoder.cpp
+@@ -54,6 +54,9 @@
+ 
+ #include "model/ais_decoder.h"
+ #include "model/ais_state_vars.h"
++#ifdef __OCPN__IOS__
++#include "model/ios_hooks.h"
++#endif
+ #include "model/meteo_points.h"
+ #include "model/ais_target_data.h"
+ #include "model/comm_navmsg_bus.h"
+@@ -3900,10 +3903,15 @@ void AisDecoder::UpdateAllAlarms() {
+     std::shared_ptr<AisTargetData> td = it.second;
+ 
+     if (td) {
++#ifdef __OCPN__IOS__
++      const double cpa_warn_nm = ocpnios_CPAWarnLimit(td.get(), g_CPAWarn_NM);
++#else
++      const double cpa_warn_nm = g_CPAWarn_NM;
++#endif
+       //  Maintain General Alert
+       if (!m_bGeneralAlert) {
+         //    Quick check on basic condition
+-        if ((td->CPA < g_CPAWarn_NM) && (td->TCPA > 0) &&
++        if ((td->CPA < cpa_warn_nm) && (td->TCPA > 0) &&
+             (td->Class != AIS_ATON) && (td->Class != AIS_BASE))
+           m_bGeneralAlert = true;
+ 
+@@ -3964,7 +3972,7 @@ void AisDecoder::UpdateAllAlarms() {
+           }
+         }
+ 
+-        if ((td->CPA < g_CPAWarn_NM) && (td->TCPA > 0) &&
++        if ((td->CPA < cpa_warn_nm) && (td->TCPA > 0) &&
+             (td->Class != AIS_ATON) && (td->Class != AIS_BASE) &&
+             (td->Class != AIS_METEO)) {
+           if (g_bTCPA_Max) {
+@@ -4086,6 +4094,10 @@ void AisDecoder::UpdateOneCPA(AisTargetData *ptarget) {
+     }
+   }
+ 
++#ifdef __OCPN__IOS__
++  if (ocpnios_CurvedCPA(ptarget)) return;
++#endif
++
+   //    Express the SOGs as meters per hour
+   double v0 = gSog * 1852.;
+   double v1 = ptarget->SOG * 1852.;
+-- 
+2.54.0 (Apple Git-157)
+

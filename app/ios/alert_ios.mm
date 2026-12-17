@@ -152,6 +152,41 @@ void Present(UIAlertController* alert, QPointer<DialogGone> gone, int tries) {
 }
 }  // namespace
 
+// The colours of an iOS alert (also crash_report.mm).
+void ocpnios_StyleAlert(UIAlertController* alert) {
+  // Buttons in the label colour, not the blue tint (Xander, 28 Nov 2026: no blue
+  // buttons); a destructive action stays red. At dusk and night the dimmed red.
+  alert.view.tintColor = ocpnios_UiNight()
+                             ? [UIColor colorWithRed:0xd0 / 255.0 green:0x60 / 255.0
+                                                blue:0x60 / 255.0 alpha:1]
+                             : UIColor.labelColor;
+
+  // Dusk and night: title and message in the red too (they are white in the dark
+  // alert; design review 28 Nov 2026). UIAlertController takes attributed texts by key.
+  if (ocpnios_UiNight()) {
+    UIColor* red = [UIColor colorWithRed:0xd0 / 255.0 green:0x60 / 255.0 blue:0x60 / 255.0 alpha:1];
+    if (alert.title.length) {
+      NSAttributedString* t = [[NSAttributedString alloc]
+          initWithString:alert.title
+              attributes:@{NSForegroundColorAttributeName : red,
+                           NSFontAttributeName : [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline]}];
+      [alert setValue:t forKey:@"attributedTitle"];
+    }
+    if (alert.message.length) {
+      NSAttributedString* m = [[NSAttributedString alloc]
+          initWithString:alert.message
+              attributes:@{NSForegroundColorAttributeName : red,
+                           NSFontAttributeName : [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote]}];
+      [alert setValue:m forKey:@"attributedMessage"];
+    }
+    // The buttons do not always follow the view's tint (a single OK stayed white on
+    // iOS 26/27, OCI-73): each action gets the red itself; a destructive one stays as
+    // it is.
+    for (UIAlertAction* a in alert.actions)
+      if (a.style != UIAlertActionStyleDestructive) [a setValue:red forKey:@"titleTextColor"];
+  }
+}
+
 // window_fit.cpp: true when the dialog is now shown as an iOS alert.
 bool ocpnios_PresentNativeAlert(QWidget* dialog) {
   if (!dialog || dialog->property("ocpnios_nativealert").toBool()) return false;
@@ -297,37 +332,7 @@ bool ocpnios_PresentNativeAlert(QWidget* dialog) {
     if (c.preferred && !preferred) preferred = a;
   }
   if (preferred && choices.size() > 1) alert.preferredAction = preferred;
-  // Buttons in the label colour, not the blue tint (Xander, 28 Nov 2026: no blue
-  // buttons); a destructive action stays red. At dusk and night the dimmed red.
-  alert.view.tintColor = ocpnios_UiNight()
-                             ? [UIColor colorWithRed:0xd0 / 255.0 green:0x60 / 255.0
-                                                blue:0x60 / 255.0 alpha:1]
-                             : UIColor.labelColor;
-
-  // Dusk and night: title and message in the red too (they are white in the dark
-  // alert; design review 28 Nov 2026). UIAlertController takes attributed texts by key.
-  if (ocpnios_UiNight()) {
-    UIColor* red = [UIColor colorWithRed:0xd0 / 255.0 green:0x60 / 255.0 blue:0x60 / 255.0 alpha:1];
-    if (alert.title.length) {
-      NSAttributedString* t = [[NSAttributedString alloc]
-          initWithString:alert.title
-              attributes:@{NSForegroundColorAttributeName : red,
-                           NSFontAttributeName : [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline]}];
-      [alert setValue:t forKey:@"attributedTitle"];
-    }
-    if (alert.message.length) {
-      NSAttributedString* m = [[NSAttributedString alloc]
-          initWithString:alert.message
-              attributes:@{NSForegroundColorAttributeName : red,
-                           NSFontAttributeName : [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote]}];
-      [alert setValue:m forKey:@"attributedMessage"];
-    }
-    // The buttons do not always follow the view's tint (a single OK stayed white on
-    // iOS 26/27, OCI-73): each action gets the red itself; a destructive one stays as
-    // it is.
-    for (UIAlertAction* a in alert.actions)
-      if (a.style != UIAlertActionStyleDestructive) [a setValue:red forKey:@"titleTextColor"];
-  }
+  ocpnios_StyleAlert(alert);
 
   // The dialog out of sight, still open and modal.
   dialog->setProperty("ocpnios_nativealert", true);

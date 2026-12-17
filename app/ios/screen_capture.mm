@@ -19,6 +19,7 @@
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QEvent>
+#include <QGuiApplication>
 #include <QTimer>
 #include <QWidget>
 
@@ -109,6 +110,8 @@ class CaptureFilter : public QObject {
   explicit CaptureFilter(QObject* parent) : QObject(parent) {
     m_timer.setSingleShot(true);
     QObject::connect(&m_timer, &QTimer::timeout, this, [this]() {
+      // Not with a finger on the screen: a drag would stop for it (OCI-203).
+      if (QGuiApplication::mouseButtons() != Qt::NoButton) return m_timer.start(800);
       // It holds up the app while it draws all windows: how long, for the sheet times in
       // the log (OCI-124).
       QElapsedTimer t;

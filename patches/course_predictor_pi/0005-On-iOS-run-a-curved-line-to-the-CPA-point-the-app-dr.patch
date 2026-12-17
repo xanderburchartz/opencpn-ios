@@ -1,0 +1,156 @@
+From 5f22930e5092da29da69a7c1fd0308700788f310 Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 15:43:36 +0100
+Subject: [PATCH 5/5] On iOS: run a curved line to the CPA point the app draws
+
+Where the iOS app draws a curved CPA (a target in alarm, or one whose
+CPA is shown), the curved line of that target now runs to its CPA
+point: the turn up to the turn limit, then straight on, the same way
+the app calculates it. The own ship's line runs to the farthest of its
+own CPA points of the targets in alarm. Elsewhere the usual limits
+apply. Other platforms are unchanged: there the app gives no CPA time
+and nothing changes.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/turn_curve.cpp | 48 +++++++++++++++++++++++++++++++++++-----------
+ src/turn_curve.h   | 10 ++++++++--
+ 2 files changed, 45 insertions(+), 13 deletions(-)
+
+diff --git a/src/turn_curve.cpp b/src/turn_curve.cpp
+index 8d51794..552b267 100644
+--- a/src/turn_curve.cpp
++++ b/src/turn_curve.cpp
+@@ -130,6 +130,10 @@ void ocpnios_CoursePredictorState(bool own, bool ais, double ownTurn, bool ownMe
+ // The rate of turn of an AIS target as the app's CPA takes it (averaged), so that the line
+ // and the alarm agree; `reported` where the app has none.
+ double ocpnios_AisTurn(int mmsi, double reported);
++// Minutes to the CPA point where the app draws a curved CPA, NAN elsewhere: the line runs to
++// it, along the way the app calculates.
++double ocpnios_AisCurveMinutes(int mmsi);
++double ocpnios_OwnCurveMinutes();
+ #endif
+ 
+ bool TurnCurve::Tick(const OwnShip& own) {
+@@ -137,6 +141,7 @@ bool TurnCurve::Tick(const OwnShip& own) {
+ #ifdef __OCPN__IOS__
+   ocpnios_CoursePredictorState(m_own, m_ais, own.turn, own.measured, own.sog, own.target, m_ownMinutes,
+                                m_ownMetres / kMile, m_ownDegrees, m_aisMinutes, m_aisMiles, m_aisDegrees);
++  m_ownCpa = ocpnios_OwnCurveMinutes();
+ #endif
+   m_ships.clear();
+   if (m_ais) {
+@@ -152,6 +157,9 @@ bool TurnCurve::Tick(const OwnShip& own) {
+       // Not available in an AIS message: course 360, speed 102.3.
+       if (t->COG < 0 || t->COG >= 360 || t->SOG <= kMinAisSog || t->SOG > 102.2) continue;
+       m_ships.push_back({t->Lat, t->Lon, t->COG, t->SOG, turn, t->alarm_state == PI_AIS_ALARM_SET, Named(t->ShipName)});
++#ifdef __OCPN__IOS__
++      m_ships.back().cpa = ocpnios_AisCurveMinutes(t->MMSI);
++#endif
+     }
+     if (all) {
+       WX_CLEAR_ARRAY(*all);
+@@ -220,31 +228,49 @@ void TurnCurve::Draw(piDC& dc, PlugIn_ViewPort& vp, const OwnShip& own) {
+   const LineLimits ais{m_aisMinutes, m_aisMiles, m_aisDegrees};
+   if (m_ais)
+     for (const Ship& s : m_ships)
+-      DrawWay(dc, vp, Way(s.lat, s.lon, s.cog, s.sog, s.turn, ais.Reach(s.sog, s.turn).minutes),
++      DrawWay(dc, vp,
++              Ok(s.cpa) ? Along(s.lat, s.lon, s.cog, s.sog, ToCpa(s.turn, m_aisDegrees, s.cpa))
++                        : Way(s.lat, s.lon, s.cog, s.sog, s.turn, ais.Reach(s.sog, s.turn).minutes),
+               s.alarm ? alarm : s.named ? target : noName, m_ownWidth);
+   if (!m_own || !Ok(own.turn) || !Ok(own.sog) || own.sog < kMinSog) return;
+   wxColour c = m_ownColour.IsOk() ? m_ownColour : alarm;
+   if (dark) c.Set(c.Red() * 3 / 5, c.Green() * 3 / 5, c.Blue() * 3 / 5);
+   const OwnPath path = OwnWay(own);
+-  if (std::fabs(path.turn * path.curve) < kMinTurn) return;
+-  std::vector<Point> way = Way(own.lat, own.lon, own.cog, own.sog, path.turn, path.curve);
+-  if (path.straight > 0 && !way.empty()) {
+-    // On the autopilot's heading to steer after the turn.
++  if (!Ok(m_ownCpa) && std::fabs(path.turn * path.curve) < kMinTurn) return;
++  DrawWay(dc, vp, Along(own.lat, own.lon, own.cog, own.sog, path), c, m_ownWidth);
++}
++
++std::vector<TurnCurve::Point> TurnCurve::Along(double lat, double lon, double cog, double sog, const OwnPath& path) {
++  std::vector<Point> way = Way(lat, lon, cog, sog, path.turn, path.curve);
++  double straight = path.straight;
++  if (way.empty() && straight > 0 && Ok(lat) && Ok(lon)) {  // too little turn for a curve
++    way.push_back({lat, lon});
++    straight += std::max(0.0, path.curve);
++  }
++  if (straight > 0 && !way.empty()) {
+     double la, lo;
+-    PositionBearingDistanceMercator_Plugin(way.back().lat, way.back().lon, own.target, own.sog * path.straight / 60, &la,
+-                                           &lo);
++    PositionBearingDistanceMercator_Plugin(way.back().lat, way.back().lon, cog + path.turn * path.curve,
++                                           sog * straight / 60, &la, &lo);
+     way.push_back({la, lo});
+   }
+-  DrawWay(dc, vp, way, c, m_ownWidth);
++  return way;
++}
++
++TurnCurve::OwnPath TurnCurve::ToCpa(double turn, double degrees, double minutes) {
++  const double curve = std::fabs(turn) > 0 ? std::min(minutes, degrees / std::fabs(turn)) : 0;
++  return {turn, curve, minutes - curve};
+ }
+ 
+ TurnCurve::OwnPath TurnCurve::OwnWay(const OwnShip& own) const {
+   const LineLimits limits{m_ownMinutes, m_ownMetres / kMile, m_ownDegrees};
+-  if (!Ok(own.target) || !Ok(own.cog) || !Ok(own.turn)) return {own.turn, limits.Reach(own.sog, own.turn).minutes, 0};
++  const bool pilot = Ok(own.target) && Ok(own.cog) && Ok(own.turn);
+   // In AUTO: turn the short way to the heading to steer, as fast as the ship turns now, and
+   // straight on from there to the end of the line (time or distance).
+-  const double left = ShortestTurn(own.cog, own.target);
+-  const double turn = std::copysign(std::fabs(own.turn), left);
++  const double left = pilot ? ShortestTurn(own.cog, own.target) : 0;
++  const double turn = pilot ? std::copysign(std::fabs(own.turn), left) : own.turn;
++  // On iOS, with a curved CPA in alarm: to the own ship's farthest CPA point of those.
++  if (Ok(m_ownCpa)) return ToCpa(turn, pilot ? std::fabs(left) : m_ownDegrees, m_ownCpa);
++  if (!pilot) return {own.turn, limits.Reach(own.sog, own.turn).minutes, 0};
+   const double total = LineLimits{m_ownMinutes, m_ownMetres / kMile, HUGE_VAL}.Reach(own.sog, turn).minutes;
+   const double curve = std::fabs(turn) > 0 ? std::min(total, std::fabs(left) / std::fabs(turn)) : 0;
+   return {turn, curve, total - curve};
+diff --git a/src/turn_curve.h b/src/turn_curve.h
+index e5bca77..403c960 100644
+--- a/src/turn_curve.h
++++ b/src/turn_curve.h
+@@ -6,6 +6,7 @@
+ #ifndef COURSE_PREDICTOR_TURN_CURVE_H
+ #define COURSE_PREDICTOR_TURN_CURVE_H
+ 
++#include <cmath>
+ #include <map>
+ #include <vector>
+ 
+@@ -39,13 +40,17 @@ private:
+   struct Ship {
+     double lat, lon, cog, sog, turn;
+     bool alarm, named;
++    double cpa = NAN;  // minutes to its CPA point, where the iOS app draws a curved CPA
+   };
+-  /** The own ship's line: a turn of `curve` minutes, then `straight` minutes on the
+-   *  autopilot's heading to steer (none without one). */
++  /** A line: a turn of `curve` minutes, then `straight` minutes on the course the turn ends
++   *  on (the autopilot's heading to steer, or the course at the turn limit). */
+   struct OwnPath {
+     double turn, curve, straight;
+   };
+   OwnPath OwnWay(const OwnShip& own) const;
++  /** The turn up to `degrees`, then straight on, `minutes` in all. */
++  static OwnPath ToCpa(double turn, double degrees, double minutes);
++  static std::vector<Point> Along(double lat, double lon, double cog, double sog, const OwnPath& path);
+   void ReadCore();
+   void DrawWay(piDC& dc, PlugIn_ViewPort& vp, const std::vector<Point>& way, const wxColour& colour, int width);
+ 
+@@ -66,6 +71,7 @@ private:
+   wxColour m_ownColour;
+   int m_ownWidth = 3;
+   std::vector<Ship> m_ships;
++  double m_ownCpa = NAN;  // minutes to the own ship's farthest CPA point of the targets in alarm (iOS)
+   std::map<int, bool> m_active;  // MMSI: heard of lately, from OpenCPN's "AIS" message
+   bool m_drawn = false;
+ };
+-- 
+2.54.0 (Apple Git-157)
+

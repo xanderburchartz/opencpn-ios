@@ -82,6 +82,7 @@ void ocpnios_AskText(const QString& title, const QString& message, const QString
                      const QString& cancel, std::function<void(QString)> done, const QString& unit = {},
                      const QString& clear = {});  // action_sheet.mm
 wxString ocpnios_Tr(const char* en, const char* nl);              // ios_tr.cpp
+wxString ocpnios_DoneText();  // ios_tr.cpp
 wxString ocpnios_TrC(const char* ctx, const char* en, const char* nl);
 int ocpnios_WrState(const QString& v, int* pct, QString* label);  // wr_progress_ios.cpp
 bool ocpnios_OnLand(double lat, double lon);  // coast_ios.cpp
@@ -1357,11 +1358,14 @@ struct ocpnios_WrSheet : public QObject {
     if (NeedsGrib(ends, a, b, c, d)) out.push_back(GribRow([this] { ForGrib(edit); }, ends));
     if (!formError.isEmpty()) {
       Section s;
-      Row e;
-      e.kind = wrform::kNote;
-      e.destructive = true;
-      e.title = formError;
-      s.rows = {e};
+      s.rows = FixRows(edit.boatFileName);
+      if (s.rows.empty()) {
+        Row e;
+        e.kind = wrform::kNote;
+        e.destructive = true;
+        e.title = formError;
+        s.rows = {e};
+      }
       out.push_back(s);
     }
     {
@@ -1605,19 +1609,126 @@ struct ocpnios_WrSheet : public QObject {
     }
     SaveDoc(doc, file);
   }
+  // ---- a polar a boat file names that is not there: a boat from another device (OCI-206)
+  // Where the plugin finds it (Boat.cpp, FIXUP): the path itself, or its place in the folder
+  // of polars. Empty: not there.
+  static QString Found(const QString& f) {
+    if (f.isEmpty()) return QString();
+    if (QFileInfo::exists(f)) return f;
+    const QString in = PolarDir() + "/" + Rel(f);
+    return QFileInfo::exists(in) ? in : QString();
+  }
+  // The polars of a boat that are not there, by their place in the file.
+  static std::vector<int> Missing(const wxString& file) {
+    std::vector<int> out;
+    if (file.empty()) return out;
+    const QStringList l = BoatPolars(file);
+    for (int i = 0; i < l.size(); i++)
+      if (Found(l[i]).isEmpty()) out.push_back(i);
+    return out;
+  }
+  // The file name of a polar, also of one with a Windows path.
+  static QString FileOf(const QString& f) { return f.mid(std::max(f.lastIndexOf('/'), f.lastIndexOf('\\')) + 1); }
+  // A polar in the app with the same file name; it is offered, not taken.
+  static QString SameName(const QString& f) {
+    const QString name = FileOf(f);
+    QStringList l;
+    ListPolars(PolarDir(), &l);
+    for (const QString& x : l)
+      if (FileOf(x).compare(name, Qt::CaseInsensitive) == 0) return x;
+    return QString();
+  }
+  // Polar `i` of the boat becomes `path`.
+  void ReplacePolar(const wxString& file, int i, const QString& path) {
+    TiXmlDocument doc;
+    if (!doc.LoadFile(file.utf8_str().data()) || !doc.RootElement()) return;
+    int k = 0;
+    for (TiXmlElement* e = doc.RootElement()->FirstChildElement("Polar"); e; e = e->NextSiblingElement("Polar"), k++) {
+      // Its crossover areas were made with the other one, or on the other device.
+      e->RemoveAttribute("CrossOverContours");
+      e->RemoveAttribute("StandaloneContours");
+      if (k == i) e->SetAttribute("FileName", Rel(path).toUtf8().constData());
+    }
+    SaveDoc(doc, file);
+    wxLogMessage("ocpnios wr: polar %d of %s is now %s", i, file.utf8_str().data(), Rel(path).toUtf8().constData());
+    BoatSaved(file);
+    formError.clear();
+  }
+  // What to do about the missing polars of a boat: which one, and how to replace it.
+  std::vector<Row> FixRows(const wxString& file) {
+    std::vector<Row> out;
+    const QStringList polars = BoatPolars(file);
+    for (int i : Missing(file)) {
+      Row n;
+      n.kind = wrform::kNote;
+      n.destructive = true;
+      n.title = T("Polar missing", "Polair ontbreekt") + ": " + FileOf(polars[i]);
+      out.push_back(n);
+      if (const QString same = SameName(polars[i]); !same.isEmpty())
+        out.push_back(Act(T("Use the One in the App", "Gebruik die in de app"), "checkmark.circle", [this, file, i, same] {
+          ReplacePolar(file, i, same);
+          Show();
+        }));
+      out.push_back(Act(T("Choose Polar...", "Kies polair..."), "list.bullet", [this, file, i] { ChooseFor(file, i); }));
+    }
+    return out;
+  }
+  void ChooseFor(const wxString& file, int i) {
+    PolarsPage(T("Choose Polar", "Kies polair"), {ocpnios_OpenFromFilesRow([this, file, i] {
+                 const QStringList l = CopyPolars(false);
+                 if (l.isEmpty()) return;
+                 ReplacePolar(file, i, l[0]);
+                 Back();
+               })},
+               [this, file, i](const QString& f) {
+                 ReplacePolar(file, i, f);
+                 Back();
+               });
+  }
+  // A page with only that, where the plugin's own page cannot be shown without the polar.
+  void FixPage(const wxString& file, const QString& title) {
+    Page p;
+    p.title = title;
+    p.right = Page::kChoice;
+    p.build = [this, file] {
+      Section s;
+      s.rows = FixRows(file);
+      if (s.rows.empty()) {
+        Row r;
+        r.kind = wrform::kNote;
+        r.title = T("All polars are there", "Alle polairs zijn er");
+        s.rows.push_back(r);
+      }
+      return std::vector<Section>{s};
+    };
+    Push(p);
+  }
   void BoatPage(const wxString& file) {
     Page p;
     p.title = BoatName(file);
     p.right = Page::kChoice;
     p.build = [this, file] {
       const QStringList polars = BoatPolars(file);
+      const std::vector<int> missing = Missing(file);
+      std::vector<Section> out;
+      if (!missing.empty()) {
+        Section f;
+        f.rows = FixRows(file);
+        out.push_back(f);
+      }
       Section s;
       s.head = T("Polars of This Boat", "Polairs van deze boot");
       for (int i = 0; i < polars.size(); i++) {
         Row r;
         r.kind = wrform::kNav;
         r.title = QFileInfo(polars[i]).completeBaseName().replace('_', ' ');
-        r.tap = [this, file, i] { PolarPage(file, i); };
+        // Without it the plugin has no polar to show; the rows above say what to do.
+        if (std::find(missing.begin(), missing.end(), i) != missing.end()) {
+          r.value = T("Missing", "Ontbreekt");
+          r.tap = [this, file, i] { ChooseFor(file, i); };
+        } else {
+          r.tap = [this, file, i] { PolarPage(file, i); };
+        }
         if (polars.size() > 1)
           r.swipe = {{Q(wxGetTranslation("Delete", "opencpn")), true, [this, file, i] {
                         ChangeBoat(file, i, QString());
@@ -1638,7 +1749,9 @@ struct ocpnios_WrSheet : public QObject {
       e.rows = {Nav(T("Crossover Chart", "Crossover-kaart"), QString(), [this, file] { CrossPage(file); }),
                 Act(T("Save Boat as", "Bewaar boot als"), "plus.square.on.square", [this, file] { CopyBoat(file); }),
                 Act(T("Share Boat", "Deel boot"), "square.and.arrow.up", [file] { ocpnios_ShareFile(file.utf8_str().data()); })};
-      return std::vector<Section>{s, e};
+      out.push_back(s);
+      out.push_back(e);
+      return out;
     };
     Push(p);
   }
@@ -2003,7 +2116,7 @@ struct ocpnios_WrSheet : public QObject {
     Page p;
     p.title = T("Enter Position", "Positie invoeren");
     p.right = Page::kAct;
-    p.act = Q(wxGetTranslation("Done", "opencpn"));
+    p.act = Q(ocpnios_DoneText());
     p.run = [this, take] {
       if (!entry) return;
       if (!entry->Valid()) return entry->FocusFault();
@@ -2332,11 +2445,13 @@ struct ocpnios_WrSheet : public QObject {
     }
     if (!r->Finished() || !r->ReachedDestination()) {
       if (r->Finished() || state == kWrFailed) {
+        const std::vector<Row> fix = FixRows(r->GetConfiguration().boatFileName);
         Row e;
         e.kind = wrform::kNote;
         e.destructive = true;
         e.title = Why(r, w);
-        top.rows.push_back(e);
+        if (fix.empty()) top.rows.push_back(e);
+        else top.rows.insert(top.rows.end(), fix.begin(), fix.end());
       } else {
         Row e;
         e.kind = wrform::kNote;
@@ -3646,6 +3761,7 @@ struct ocpnios_WrSheet : public QObject {
   int crossAt = 0;
   void CrossPage(const wxString& file) {
     crossAt = 0;
+    if (!Missing(file).empty()) return FixPage(file, T("Crossover Chart", "Crossover-kaart"));
     if (!LoadBoat(file, 0)) return;
     Ed().GenerateCrossOverChart();
     Page p;
@@ -3989,6 +4105,34 @@ struct ocpnios_WrSheet : public QObject {
       for (RouteMapOverlay* r : all) Compute(r);
     }
     else if (what == "departures") { if (current) Departures(current); }
+    // OCI-206: the boat of the form and its pages; a file pick needs OCPNIOS_TEST_PICK.
+    else if (what == "boat-from-file") BoatFromFile();
+    else if (what == "boat-page") BoatPage(edit.boatFileName);
+    else if (what.startsWith("polar-page:")) PolarPage(edit.boatFileName, what.mid(11).toInt());
+    else if (what == "cross-page") CrossPage(edit.boatFileName);
+    else if (what == "missing") {
+      QStringList m;
+      for (int i : Missing(edit.boatFileName)) m << QString::number(i);
+      wxLogMessage("ocpnios wr: boat %s, polars %s, missing [%s]", edit.boatFileName.utf8_str().data(),
+                   BoatPolars(edit.boatFileName).join(" | ").toUtf8().constData(), m.join(',').toUtf8().constData());
+    }
+    else if (what.startsWith("routing:")) {  // a new routing with the form's boat between two points: Compute
+      const QStringList v = what.mid(8).split(',');
+      if (v.size() != 4) return false;
+      const wxString boat = edit.boatFileName;
+      New();  // the form of a new routing, with the boat chosen before
+      edit.boatFileName = boat;
+      edit.StartType = Config::START_FROM_POSITION;
+      edit.Start = Keep(wxString("Test A"), v[0].toDouble(), v[1].toDouble(), wxString());
+      edit.End = Keep(wxString("Test B"), v[2].toDouble(), v[3].toDouble(), wxString());
+      editing = nullptr;
+      if (edit.DeltaTime <= 0) edit.DeltaTime = 3600;
+      if (s_grib.start) {  // at the start of the open GRIB
+        edit.UseCurrentTime = false;
+        edit.StartTime = Plugin(s_grib.start);
+      }
+      Save(true);
+    }
     else if (what == "duplicate") { if (current) Duplicate(current); }
     else if (what == "advanced") PushAdvanced();
     else if (what.startsWith("find:")) find->setText(what.mid(5));

@@ -1,5 +1,5 @@
 From 329cb93157e7988bb3e33dadf72549ac848687b7 Mon Sep 17 00:00:00 2001
-From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 13:35:17 +0100
 Subject: [PATCH] chartdbs: on iOS, keep the chart database after an update of
  the app

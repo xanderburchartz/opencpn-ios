@@ -1,5 +1,5 @@
 From 2c7e40555a2b2da280c3f5a0ae71ff5102639a7b Mon Sep 17 00:00:00 2001
-From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
 Date: Sun, 13 Dec 2026 12:12:59 +0100
 Subject: [PATCH] ios: the toolbar button shows whether a radar window or
  overlay is open

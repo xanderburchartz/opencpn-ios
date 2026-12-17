@@ -38,6 +38,9 @@ bool ocpnios_SystemDark() {
 // Dusk and night: no iOS status bar. Its clock and battery are white and cannot be
 // tinted; at night every pixel must be dimmed red (design review 28 Nov 2026). Qt's view
 // controller decides whether the bar shows; its answer is extended once here.
+// On a Mac the iPad status bar is never shown, but while Qt thought it there it kept 16 pt
+// for it on one display and not on another, until a window opened (OCI-208): report it hidden.
+bool ocpnios_AppIsOnMac();  // app_window.mm
 static void HideStatusBarAtNight() {
   static bool done = false;
   if (done) return;
@@ -50,7 +53,7 @@ static void HideStatusBarAtNight() {
   using Fn = BOOL (*)(id, SEL);
   static Fn original = (Fn)method_getImplementation(m);
   IMP mine = imp_implementationWithBlock(^BOOL(id self_) {
-    return ocpnios_UiNight() || original(self_, sel);
+    return ocpnios_UiNight() || ocpnios_AppIsOnMac() || original(self_, sel);
   });
   method_setImplementation(m, mine);
 }
@@ -64,7 +67,7 @@ static void HideStatusBarAtNight() {
 
 @implementation OcpnIosOverlayViewController
 - (BOOL)prefersStatusBarHidden {
-  return ocpnios_UiNight();
+  return ocpnios_UiNight() || ocpnios_AppIsOnMac();
 }
 @end
 

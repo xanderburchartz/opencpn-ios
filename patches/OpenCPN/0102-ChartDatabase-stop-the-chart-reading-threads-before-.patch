@@ -1,0 +1,293 @@
+From a5e87f7812e19b2aa0ce6390fcda5bc954867c79 Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 17:35:35 +0100
+Subject: [PATCH 102/103] ChartDatabase: stop the chart reading threads before
+ the database goes away
+
+The pool worker threads that read charts for a chart database update
+held a reference to the database's job queue. When the database was
+deleted while they still ran (the app quit during or just after a
+rebuild), a worker used the deleted queue and posted events to the
+deleted database: a crash in PoolWorkerThread::Entry.
+
+The queues are now shared with the workers. When the database goes away
+it closes them: waiting jobs are dropped, no more events are posted, and
+it waits up to 3 s for a running job to finish, since a job uses the
+global ChartData.
+
+This is not specific to iOS and affects all platforms. Tested on iOS
+only (quitting during and right after a rebuild); the desktop platforms
+have not been built with it yet.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/include/gui/chartdb_thread.h | 66 ++++++++++++++++++++++++++++----
+ gui/include/gui/chartdbs.h       | 10 +++--
+ gui/src/chartdb.cpp              |  1 +
+ gui/src/chartdbs.cpp             | 34 ++++++++++------
+ 4 files changed, 89 insertions(+), 22 deletions(-)
+
+diff --git a/gui/include/gui/chartdb_thread.h b/gui/include/gui/chartdb_thread.h
+index 62dd1ae4b..d1bbbc047 100644
+--- a/gui/include/gui/chartdb_thread.h
++++ b/gui/include/gui/chartdb_thread.h
+@@ -28,6 +28,8 @@
+ #include <queue>
+ #include <mutex>
+ #include <condition_variable>
++#include <atomic>
++#include <chrono>
+ 
+ // #include <wx/xml/xml.h>
+ 
+@@ -146,6 +148,7 @@ public:
+   JobQueueCTE() {}
+   void Push(std::shared_ptr<ChartTableEntryJobTicket> job) {
+     std::lock_guard<std::mutex> lock(m_mutex);
++    if (m_closed) return;
+     m_queue.push(job);
+     m_cv.notify_one();
+   }
+@@ -170,16 +173,59 @@ public:
+     pending_events = 0;
+   }
+ 
++  /**
++   * Close the queue for good when its chart database goes away: drop the
++   * waiting jobs and post no more events. Then wait up to timeout_ms for the
++   * running workers to finish their job. Returns false on a timeout.
++   */
++  bool Close(int timeout_ms) {
++    std::unique_lock<std::mutex> lock(m_mutex);
++    m_closed = true;
++    m_shutdown = true;
++    std::queue<std::shared_ptr<ChartTableEntryJobTicket>>().swap(m_queue);
++    m_cv.notify_all();
++    return m_cv.wait_for(lock, std::chrono::milliseconds(timeout_ms),
++                         [&] { return m_live_workers == 0; });
++  }
++  bool IsClosed() {
++    std::lock_guard<std::mutex> lock(m_mutex);
++    return m_closed;
++  }
++
++  /** Queue the event of a finished job, unless the queue was closed. */
++  void PostEvent(wxEvtHandler* target, wxEvent* evt) {
++    std::lock_guard<std::mutex> lock(m_mutex);
++    if (m_closed) {
++      delete evt;
++      return;
++    }
++    wxQueueEvent(target, evt);
++    pending_events++;
++  }
++
+   void AddWorker() { n_workers++; }
+   int GetWorkerCount() { return n_workers; }
+   std::atomic<int> pending_events{0};
+ 
++  /** Count the worker threads that are alive, for Close(). */
++  void WorkerStarted() {
++    std::lock_guard<std::mutex> lock(m_mutex);
++    m_live_workers++;
++  }
++  void WorkerDone() {
++    std::lock_guard<std::mutex> lock(m_mutex);
++    m_live_workers--;
++    m_cv.notify_all();
++  }
++
+ private:
+   std::queue<std::shared_ptr<ChartTableEntryJobTicket>> m_queue;
+   std::mutex m_mutex;
+   std::condition_variable m_cv;
+   bool m_shutdown = false;
++  bool m_closed = false;
+   int n_workers = 0;
++  int m_live_workers = 0;
+ };
+ 
+ #ifndef __ANDROID__
+@@ -190,8 +236,11 @@ private:
+ 
+ class PoolWorkerThread : public wxThread {
+ public:
+-  PoolWorkerThread(JobQueueCTE& queue, wxEvtHandler* target)
++  // The thread shares the queue, so the queue outlives a chart database that
++  // is deleted while the thread still runs.
++  PoolWorkerThread(std::shared_ptr<JobQueueCTE> queue, wxEvtHandler* target)
+       : wxThread(wxTHREAD_DETACHED), m_queue(queue), m_target(target) {
++    m_queue->WorkerStarted();
+     printf("New thread\n");
+   }
+ 
+@@ -199,12 +248,14 @@ protected:
+   ExitCode Entry() override {
+     std::shared_ptr<ChartTableEntryJobTicket> job;
+ 
+-    while (m_queue.Pop(job)) {
++    while (m_queue->Pop(job)) {
+       // Throttle event generation
+-      while (m_queue.pending_events.load(std::memory_order_relaxed) >
+-             kMAX_EVENT_THROTTLE) {
++      while (m_queue->pending_events.load(std::memory_order_relaxed) >
++                 kMAX_EVENT_THROTTLE &&
++             !m_queue->IsClosed()) {
+         wxMilliSleep(1);
+       }
++      if (m_queue->IsClosed()) break;
+ 
+       if (!job->DoJob()) {
+         job->b_isaborted = true;
+@@ -215,15 +266,16 @@ protected:
+       auto* evt =
+           new OCPN_ChartTableEntryThreadEvent(wxEVT_OCPN_CHARTTABLEENTRYTHREAD);
+       evt->SetTicket(job);
+-      wxQueueEvent(m_target, evt);
+-      m_queue.pending_events++;
++      m_queue->PostEvent(m_target, evt);
+     }
+ 
++    job.reset();
++    m_queue->WorkerDone();
+     return 0;
+   }
+ 
+ private:
+-  JobQueueCTE& m_queue;
++  std::shared_ptr<JobQueueCTE> m_queue;
+   wxEvtHandler* m_target;
+ };
+ 
+diff --git a/gui/include/gui/chartdbs.h b/gui/include/gui/chartdbs.h
+index b92639cdc..f80a74629 100644
+--- a/gui/include/gui/chartdbs.h
++++ b/gui/include/gui/chartdbs.h
+@@ -307,10 +307,12 @@ WX_DECLARE_OBJARRAY(ChartTableEntry, ChartTable);
+ class ChartDatabase : public wxEvtHandler {
+ public:
+   ChartDatabase();
+-  virtual ~ChartDatabase() {};
++  virtual ~ChartDatabase();
+ 
+   void OnEvtThread(OCPN_ChartTableEntryThreadEvent &event);
+   void OnAnyEvent(wxEvent &event);
++  /** Stop the chart reading threads before the database goes away. */
++  void StopWorkerThreads();
+ 
+   /**
+    * Creates a new chart database from a list of directories.
+@@ -442,8 +444,10 @@ private:
+ 
+   LLBBox m_dummy_bbox;
+   std::atomic<int> m_jobsRemaining{0};
+-  JobQueueCTE m_pool;
+-  JobQueueCTE m_pool_deferred;
++  // Shared with the worker threads, see PoolWorkerThread.
++  std::shared_ptr<JobQueueCTE> m_pool = std::make_shared<JobQueueCTE>();
++  std::shared_ptr<JobQueueCTE> m_pool_deferred =
++      std::make_shared<JobQueueCTE>();
+ 
+   std::vector<std::shared_ptr<ChartTableEntryJobTicket>> m_ticket_vector;
+   std::vector<std::shared_ptr<ChartTableEntryJobTicket>>
+diff --git a/gui/src/chartdb.cpp b/gui/src/chartdb.cpp
+index 8ea8f7979..ab062e116 100644
+--- a/gui/src/chartdb.cpp
++++ b/gui/src/chartdb.cpp
+@@ -233,6 +233,7 @@ ChartDB::ChartDB() {
+ }
+ 
+ ChartDB::~ChartDB() {
++  StopWorkerThreads();
+   //    Empty the cache
+   PurgeCache();
+ 
+diff --git a/gui/src/chartdbs.cpp b/gui/src/chartdbs.cpp
+index 6750520ac..052fb9735 100644
+--- a/gui/src/chartdbs.cpp
++++ b/gui/src/chartdbs.cpp
+@@ -1097,6 +1097,16 @@ ChartDatabase::ChartDatabase() {
+   UpdateChartClassDescriptorArray();
+ }
+ 
++ChartDatabase::~ChartDatabase() { StopWorkerThreads(); }
++
++void ChartDatabase::StopWorkerThreads() {
++  // Worker threads may still be reading charts. Let them post nothing more to
++  // this database, and wait a while for a running job to end: the job uses
++  // the global ChartData.
++  m_pool->Close(3000);
++  m_pool_deferred->Close(3000);
++}
++
+ void ChartDatabase::OnDBSProgressUpdate(wxCommandEvent &evt) {}
+ 
+ void ChartDatabase::OnUpdateComplete(wxTimerEvent &event) {
+@@ -1127,7 +1137,7 @@ void ChartDatabase::ProcessThreadQueueEmpty() {
+     // Enqueue jobs
+     for (auto &ticket_d : m_deferred_ticket_vector) {
+       ticket_d->m_ticket_type = 0;
+-      m_pool_deferred.Push(ticket_d);
++      m_pool_deferred->Push(ticket_d);
+       m_jobsRemaining++;
+     }
+     m_deferred_ticket_vector.clear();
+@@ -1143,11 +1153,11 @@ void ChartDatabase::ProcessThreadQueueEmpty() {
+     // Start up the queued thread, if necessary
+     if (m_jobsRemaining) {
+       const int workerCount = 1;
+-      if (m_pool_deferred.GetWorkerCount() < workerCount) {
+-        int threads_needed = workerCount - m_pool_deferred.GetWorkerCount();
++      if (m_pool_deferred->GetWorkerCount() < workerCount) {
++        int threads_needed = workerCount - m_pool_deferred->GetWorkerCount();
+         for (int i = 0; i < threads_needed; ++i) {
+           (new PoolWorkerThread(m_pool_deferred, this))->Run();
+-          m_pool_deferred.AddWorker();
++          m_pool_deferred->AddWorker();
+         }
+       }
+     }
+@@ -1230,12 +1240,12 @@ void ChartDatabase::OnEvtThread(OCPN_ChartTableEntryThreadEvent &event) {
+   int remaining = --m_jobsRemaining;
+ 
+   // Update throttle.
+-  m_pool.pending_events--;
+-  m_pool_deferred.pending_events--;
++  m_pool->pending_events--;
++  m_pool_deferred->pending_events--;
+ 
+   if (remaining == 0) {
+-    m_pool.Shutdown();
+-    m_pool_deferred.Shutdown();
++    m_pool->Shutdown();
++    m_pool_deferred->Shutdown();
+     m_progress_timer.Stop();
+ 
+ #ifdef __ANDROID__
+@@ -1963,11 +1973,11 @@ bool ChartDatabase::Update(ArrayOfCDI &dir_array, bool bForce,
+ #ifdef __ANDROID__
+     workerCount = 1;  // A little less stress on busy phones.
+ #endif
+-    if (m_pool.GetWorkerCount() < workerCount) {
+-      int threads_needed = workerCount - m_pool.GetWorkerCount();
++    if (m_pool->GetWorkerCount() < workerCount) {
++      int threads_needed = workerCount - m_pool->GetWorkerCount();
+       for (int i = 0; i < threads_needed; ++i) {
+         (new PoolWorkerThread(m_pool, this))->Run();
+-        m_pool.AddWorker();
++        m_pool->AddWorker();
+       }
+     }
+   }
+@@ -2590,7 +2600,7 @@ int ChartDatabase::SearchDirAndAddCharts(wxString &dir_name_base,
+   // load the thread pool from the prepared array
+   // Enqueue jobs
+   for (auto &ticket : ticket_vector) {
+-    m_pool.Push(ticket);
++    m_pool->Push(ticket);
+     m_jobsRemaining++;
+   }
+ 
+-- 
+2.54.0 (Apple Git-157)
+

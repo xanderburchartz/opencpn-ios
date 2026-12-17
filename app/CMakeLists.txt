@@ -242,6 +242,7 @@ qt_add_executable(opencpn MACOSX_BUNDLE ${GUI_SRC}
   "${OCPNIOS_ROOT}/app/ios/panel_resize_ios.cpp"
   "${OCPNIOS_ROOT}/app/ios/alert_ios.mm"
   "${OCPNIOS_ROOT}/app/ios/crash_report.mm"
+  "${OCPNIOS_ROOT}/app/ios/crash_send.mm"
   "${OCPNIOS_ROOT}/app/ios/file_picker.mm"
   "${OCPNIOS_ROOT}/app/ios/open_in.mm"
   "${OCPNIOS_ROOT}/app/ios/open_in_ios.cpp"
@@ -267,7 +268,12 @@ qt_add_executable(opencpn MACOSX_BUNDLE ${GUI_SRC}
   "${OCPNIOS_ROOT}/app/ios/aui_panes_ios.cpp"
   "${OCPNIOS_ROOT}/app/ios/datetime_hook_ios.cpp"
   "${OCPNIOS_ROOT}/app/ios/icon_combo_ios.cpp"
+  "${OCPNIOS_ROOT}/app/ios/night_icons_ios.cpp"
+  "${OCPNIOS_ROOT}/app/ios/ships_ios.cpp"
+  "${OCPNIOS_ROOT}/app/ios/ships_card.mm"
+  "${OCPNIOS_ROOT}/app/ios/chart_folder_ios.cpp"
   "${OCPNIOS_ROOT}/app/ios/status_panel.cpp"
+  "${OCPNIOS_ROOT}/app/ios/cpa_turn.cpp"
   "${OCPNIOS_ROOT}/app/ios/chart_bar_ios.cpp"
   "${OCPNIOS_ROOT}/app/ios/chart_info_ios.cpp"
   "${OCPNIOS_ROOT}/app/ios/chart_info_sheet.mm"
@@ -362,7 +368,7 @@ target_link_libraries(opencpn PRIVATE
   Qt6::Widgets Qt6::OpenGLWidgets Qt6::PrintSupport Qt6::Test
   "-framework OpenGLES" "-framework QuartzCore"
   "-framework CoreLocation" "-framework CoreMotion" "-framework AVFoundation"
-  "-framework UniformTypeIdentifiers" "-framework MetricKit" z bz2 iconv)
+  "-framework UniformTypeIdentifiers" "-framework MetricKit" "-framework CloudKit" z bz2 iconv)
 
 include("${OCPNIOS_ROOT}/app/cmake/ios-bundle-data.cmake")
 ocpnios_bundle_data(opencpn)
@@ -398,6 +404,9 @@ set(OCPNIOS_APP_ID "opencpn" CACHE STRING "Laatste deel van de bundel-ID")
 set(OCPNIOS_APP_NAME "OpenCPN" CACHE STRING "Naam op het beginscherm")
 # Buildnummer (CFBundleVersion); per TestFlight-upload hoger.
 set(OCPNIOS_BUILD_NUMBER "1" CACHE STRING "CFBundleVersion")
+# iCloud-container voor automatische crashrapporten (docs/crashrapporten.md). Leeg: de app
+# vraagt en verstuurt niets. Alleen invullen als de handtekening het iCloud-recht heeft.
+set(OCPNIOS_CRASH_CONTAINER "" CACHE STRING "iCloud-container voor crashrapporten")
 set_target_properties(opencpn PROPERTIES
   MACOSX_BUNDLE_GUI_IDENTIFIER "${OCPNIOS_BUNDLE_PREFIX}.${OCPNIOS_APP_ID}"
   XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "${OCPNIOS_BUNDLE_PREFIX}.${OCPNIOS_APP_ID}"
@@ -423,6 +432,10 @@ add_custom_command(TARGET opencpn POST_BUILD
           "$<TARGET_BUNDLE_CONTENT_DIR:opencpn>/Info.plist"
   COMMAND /usr/libexec/PlistBuddy -c
           "Add :NSLocalNetworkUsageDescription string 'OpenCPN leest NMEA- en AIS-gegevens van instrumenten op het lokale netwerk.'"
+          "$<TARGET_BUNDLE_CONTENT_DIR:opencpn>/Info.plist"
+  COMMAND sh -c "/usr/libexec/PlistBuddy -c 'Delete :OCPNiOSCrashContainer' \"$1\" 2>/dev/null || true" sh
+          "$<TARGET_BUNDLE_CONTENT_DIR:opencpn>/Info.plist"
+  COMMAND /usr/libexec/PlistBuddy -c "Add :OCPNiOSCrashContainer string '${OCPNIOS_CRASH_CONTAINER}'"
           "$<TARGET_BUNDLE_CONTENT_DIR:opencpn>/Info.plist"
   # Documents-map van de app zichtbaar in Finder (iPhone aangesloten) en in de
   # Bestanden-app, zodat kaarten (ENC, CM93) zonder devicectl erin kunnen.

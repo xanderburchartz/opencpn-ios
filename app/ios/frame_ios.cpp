@@ -198,11 +198,13 @@ static void ocpnios_FixedSettings() {
   g_GLOptions.m_bUseAcceleratedPanning = true;
 }
 
-// Chart downloader: new catalogues go to OpenCPN's chart folder "Kaarten" in the app's
-// documents (Files: On My iPad > OpenCPN > Kaarten) instead of "Charts" next to it
+// Chart downloader: new catalogues go to the app's own chart folder in its documents
+// (ocpnios_ChartFolder: "Charts", "Kaarten" in an older installation) instead of a
+// folder next to it
 // (Xander, 27 Nov 2026). Only while the user has not chosen a folder; catalogues keep
 // their own folder, so charts already downloaded stay where they are and stay listed.
 bool ocpnios_NewInstall();  // data_safety.mm
+std::string ocpnios_ChartFolder(const std::string& documents);  // chart_folder_ios.cpp
 void ocpnios_SetChartOutlines(bool show);  // chart_bar_ios.cpp
 
 static void ocpnios_NewInstallDefaults() {
@@ -274,10 +276,11 @@ static void ocpnios_NewInstallDefaults() {
   }
   ocpnios_RememberContainer();  // after the mapping: this container is the own one
   if (!pConfig->HasEntry("BaseChartDir")) {
-    wxFileName dir(g_Platform->GetWritableDocumentsDir(), wxEmptyString);
-    dir.AppendDir("Kaarten");
-    if (!dir.DirExists()) dir.Mkdir(wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL);
-    pConfig->Write("BaseChartDir", dir.GetPath());
+    const wxString docs = g_Platform->GetWritableDocumentsDir();
+    const wxString path =
+        wxString::FromUTF8(ocpnios_ChartFolder(std::string(docs.utf8_str())).c_str());
+    if (!wxFileName::DirExists(path)) wxFileName::Mkdir(path, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL);
+    pConfig->Write("BaseChartDir", path);
   }
   pConfig->SetPath(old);
 }

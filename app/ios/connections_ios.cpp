@@ -103,6 +103,7 @@ using obs::EventVar;
 #include "options.h"
 
 wxString ocpnios_Tr(const char* en, const char* nl);  // ios_tr.cpp
+wxString ocpnios_DoneText();  // ios_tr.cpp
 
 #ifdef __OCPN__IOS__
 
@@ -1882,7 +1883,7 @@ void ocpnios_ListButtons(wxWindow* top) {
             bf.setBold(true);
             bf.setPixelSize(17);
             auto qs = [](const wxString& t) { return QString::fromUtf8(t.utf8_str().data()); };
-            const QString done = qs(wxGetTranslation("Done", "opencpn"));
+            const QString done = qs(ocpnios_DoneText());
             const int w = std::max(QFontMetrics(bf).horizontalAdvance(done),
                                    QFontMetrics(bf).horizontalAdvance(qs(_("Reorder")))) + 36;
             edit->SetMinSize(wxSize(w, 40));
@@ -1901,7 +1902,7 @@ void ocpnios_ListButtons(wxWindow* top) {
           edit->Bind(wxEVT_BUTTON, [edit, drag, guard](wxCommandEvent&) {
             if (!guard) return;
             drag->SetEdit(!drag->Edit());
-            edit->SetLabel(drag->Edit() ? wxGetTranslation("Done", "opencpn") : _("Reorder"));
+            edit->SetLabel(drag->Edit() ? ocpnios_DoneText() : _("Reorder"));
             QFont f = edit->GetHandle()->font();
             f.setBold(drag->Edit());
             edit->GetHandle()->setFont(f);
@@ -2435,7 +2436,7 @@ void ConnectionEditDialog::IosAddNavButtons() {
     m_btnSizerBox = new wxBoxSizer(wxHORIZONTAL);
 #endif
     m_btnCancel = new wxButton(this, wxID_CANCEL, wxGetTranslation("Cancel", "opencpn"));
-    m_btnOK = new wxButton(this, wxID_OK, wxGetTranslation("Done", "opencpn"));
+    m_btnOK = new wxButton(this, wxID_OK, ocpnios_DoneText());
     wxFont bf = m_btnOK->GetFont();
     bf.SetWeight(wxFONTWEIGHT_BOLD);
     m_btnOK->SetFont(bf);
@@ -3150,7 +3151,7 @@ void ocpnios_ConnEditLayout(wxWindow* dlg) {
       box->SetLabel(wxEmptyString);
       break;
     }
-  ok->SetLabel(wxGetTranslation("Done", "opencpn"));
+  ok->SetLabel(ocpnios_DoneText());
   wxFont bf = ok->GetFont();
   bf.SetWeight(wxFONTWEIGHT_BOLD);
   ok->SetFont(bf);

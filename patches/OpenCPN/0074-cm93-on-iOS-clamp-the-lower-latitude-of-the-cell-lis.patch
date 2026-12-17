@@ -1,5 +1,5 @@
 From b4f461251d245a0cbd7bbf1891c142e304f8cc97 Mon Sep 17 00:00:00 2001
-From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 09:04:19 +0100
 Subject: [PATCH] cm93: on iOS, clamp the lower latitude of the cell list at
  S80

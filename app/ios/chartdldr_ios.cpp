@@ -32,6 +32,7 @@
 #include <QTabWidget>
 #include <QAbstractScrollArea>
 #include <QTimer>
+#include <QScrollBar>
 #include <QScroller>
 #include <QTreeView>
 #include <wx/config.h>
@@ -39,6 +40,7 @@
 #include "navutil.h"  // pConfig
 #include <wx/filename.h>
 #include <QHeaderView>
+#include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QWidget>
@@ -46,8 +48,11 @@
 #ifdef __OCPN__IOS__
 
 #include "color_scheme.h"  // ocpnios_Accent
+#include "ocpn_plugin.h"   // OCPN_downloadFileBackground (catalogue fetch)
 
 wxString ocpnios_Tr(const char* en, const char* nl);  // ios_tr.cpp
+void ocpnios_ShowBusyHudText(const QString& text, QWidget* under);  // startup_busy.mm
+void ocpnios_HideBusyHud();                         // startup_busy.mm
 
 int ocpnios_TextPx(int px);                           // ios_look.mm
 QImage ocpnios_SymbolImage(const char* name, int pt);  // ios_look.mm
@@ -123,7 +128,10 @@ bool Find(wxWindow* page, Parts& p) {
         if ((!head.isEmpty() && l.startsWith(head)) || l == Tr("Charts")) p.chartsLabel = st;
       }
       if (auto* sw = dynamic_cast<wxScrolledWindow*>(c))
-        if (p.nb && p.nb->GetPageCount() == 2 && sw->GetParent() == p.nb->GetPage(1)) p.charts = sw;
+        if (p.nb && p.nb->GetPageCount() == 2 && sw->GetParent() == p.nb->GetPage(1)) {
+          p.charts = sw;
+          continue;  // only chart rows in it, thousands with a large catalogue (OCI-220)
+        }
       walk(c);
     }
   };
@@ -138,10 +146,22 @@ bool Find(wxWindow* page, Parts& p) {
           if (Q(st->GetLabel()).contains("%u")) p.summary = st;
           else p.info = st;
         }
+  // The chart list sizes its own rows (StyleRows); the page code leaves it out
+  // (fit_width.cpp, ocpnios_FitRowHeights). It laid the list out once per row: minutes
+  // with a large catalogue (OCI-220).
+  if (p.charts && p.charts->GetHandle()) p.charts->GetHandle()->setProperty("ocpnios_dllist", true);
   return p.nb && p.catalogues && p.charts && p.download;
 }
 
 wxWindow* s_page = nullptr;
+// The catalogue being fetched (OCI-220): its row, how far (0..1, -1 unknown), a tap asked to
+// stop, and the plugin reading its charts after the fetch.
+int s_fetchRow = -1;
+double s_fetchFrac = -1;
+bool s_fetchCancel = false;
+// How the last fetch ended.
+_OCPN_DLStatus s_fetchResult = OCPN_DL_NO_ERROR;
+bool s_fetchReading = false;
 wxString s_catalogue;  // name of the catalogue shown, empty: the list of catalogues
 wxString s_busy;       // the chart that downloads, by its name
 bool s_fresh = true;   // the page was opened anew: the catalogues
@@ -650,7 +670,12 @@ void FitChartsHeight(const Parts& p) {
 
 bool StyleRows(const Parts& p) {
   const int h1 = std::max(56, ocpnios_TextPx(17) + ocpnios_TextPx(13) + 22);
-  const int listW = p.charts->GetClientSize().x;
+  // The width a row gets: the list's (it is as high as its rows, so without a scroll bar)
+  // less the plugin's margins (2 on both sides of a row, 4 on both sides of its switch).
+  // Measured at the row's width of the moment, the heights changed while the list was laid
+  // out (with and without a scroll bar), and a large catalogue (NOAA, 7280 charts) was laid
+  // out again for each change, a second each (OCI-220).
+  const int rowW = p.charts->GetSize().x - 12;
   bool changed = false;
   for (wxWindow* c : p.charts->GetChildren())
     for (wxWindow* k : c->GetChildren())
@@ -680,11 +705,19 @@ bool StyleRows(const Parts& p) {
         // again (it does so when it lays the list out); a name on two lines one line
         // higher (B-48).
         int h = h1;
-        // Measured at the row's own width, as Paint draws it (the poll below corrects it
-        // after a turn of the device).
-        if (const int w = cb->GetSize().x > 100 ? cb->GetSize().x : listW; w > 100) {
-          const QFontMetrics fm(NameFont(q));
-          if (NameLines(Split(cb).name, fm, NameRoom(w)).size() > 1) h += fm.height();
+        // Measured at the row's width, as Paint draws it (the poll below corrects it after
+        // a turn of the device). Once per width: measured on every poll, the names of a
+        // large catalogue kept the app busy (OCI-220).
+        if (const int w = rowW; w > 100) {
+          if (q->property("ocpnios_dlw").toInt() == w && q->property("ocpnios_dlh1").toInt() == h1) {
+            h = q->property("ocpnios_dlh").toInt();
+          } else {
+            const QFontMetrics fm(NameFont(q));
+            if (NameLines(Split(cb).name, fm, NameRoom(w)).size() > 1) h += fm.height();
+            q->setProperty("ocpnios_dlw", w);
+            q->setProperty("ocpnios_dlh1", h1);
+            q->setProperty("ocpnios_dlh", h);
+          }
         }
         for (wxWindow* w : std::initializer_list<wxWindow*>{cb, c})
           if (w->GetMinSize().y != h || w->GetMaxSize().y != h) {
@@ -697,6 +730,141 @@ bool StyleRows(const Parts& p) {
   return changed;
 }
 
+// The search field stays at the top of the page while the charts scroll under it (OCI-242):
+// it moves down in its tab as far as the page is scrolled past it, over a strip in the
+// page's colour, and never past the end of the charts, so that "Update Catalogue" under
+// them can still be reached. The tab is as high as all its rows (the page scrolls, not
+// the list), so the field can move inside it.
+// The strip behind the field: it paints itself, because a style sheet of the page painted a
+// filled background transparent in dark mode and the rows showed through.
+class SearchStrip : public QWidget {
+ public:
+  using QWidget::QWidget;
+  QColor colour = Qt::white;
+
+ protected:
+  void paintEvent(QPaintEvent*) override { QPainter(this).fillRect(rect(), colour); }
+};
+
+class StickySearch : public QObject {
+ public:
+  StickySearch(QLineEdit* le, QWidget* charts) : QObject(le), le_(le), charts_(charts) {
+    le->installEventFilter(this);
+    nat_ = le->y();
+    // Again twice a second while it is on screen: a change of colour scheme restyles the page
+    // without scrolling it, and left the strip in the old colour or under the rows.
+    auto* t = new QTimer(this);
+    connect(t, &QTimer::timeout, this, [this]() {
+      if (le_->isVisible()) Place();
+    });
+    t->start(500);
+  }
+
+  bool eventFilter(QObject* o, QEvent* e) override {
+    if (o != le_) return false;
+    if (e->type() == QEvent::Move && !self_) {
+      nat_ = le_->y();  // laid out again by the sizer
+      Queue();
+    } else if (e->type() == QEvent::Show || e->type() == QEvent::StyleChange ||
+               e->type() == QEvent::PaletteChange) {
+      Queue();
+    } else if (e->type() == QEvent::Hide) {
+      MoveTo(nat_);
+      if (strip_) strip_->hide();
+    }
+    return false;
+  }
+
+ private:
+  void Hook() {
+    if (area_) return;
+    for (QWidget* w = le_->parentWidget(); w; w = w->parentWidget())
+      if (auto* sa = qobject_cast<QAbstractScrollArea*>(w)) {
+        area_ = sa;
+        break;
+      }
+    if (area_)
+      connect(area_->verticalScrollBar(), &QScrollBar::valueChanged, this, [this]() {
+        Place();
+        Queue();  // again once the page has moved its children
+      });
+  }
+  void Queue() {
+    if (queued_) return;
+    queued_ = true;
+    QTimer::singleShot(0, this, [this]() {
+      queued_ = false;
+      Place();
+    });
+  }
+  void MoveTo(int y) {
+    if (le_->y() == y) return;
+    self_ = true;
+    le_->move(le_->x(), y);
+    self_ = false;
+  }
+  // The colour the page is painted in, taken from the page itself: its left edge, beside the
+  // cards and away from the strip. The palettes of the widgets around the page did not give
+  // it (night: a red one, while the page is black).
+  QColor PageColour(int stripTop, int stripBottom) {
+    QWidget* vp = area_->viewport();
+    const int y = stripBottom + 4 < vp->height() ? stripBottom + 4 : std::max(0, stripTop - 4);
+    const bool shown = strip_ && strip_->isVisible();
+    if (shown) strip_->hide();  // not measured in its own colour
+    const QImage img = vp->grab(QRect(1, y, 1, 1)).toImage();
+    if (shown) strip_->show();
+    if (!img.isNull()) {
+      // Opaque: in dark mode the page is transparent over the black sheet, and a transparent
+      // strip let the rows show through.
+      colour_ = img.pixelColor(0, 0);
+      colour_.setAlpha(255);
+    }
+    return colour_;
+  }
+  void Place() {
+    Hook();
+    QWidget* parent = le_->parentWidget();
+    if (!area_ || !parent || !charts_ || !le_->isVisible()) {
+      if (strip_) strip_->hide();
+      return;
+    }
+    QWidget* vp = area_->viewport();
+    const int gap = 8;
+    const int parentTop = parent->mapTo(vp, QPoint(0, 0)).y();
+    const int chartsEnd = charts_->mapTo(vp, QPoint(0, charts_->height())).y();
+    int top = std::max(parentTop + nat_, gap);              // in the page's view
+    top = std::min(top, chartsEnd - le_->height());         // not past the charts
+    const int y = std::max(nat_, top - parentTop);
+    MoveTo(y);
+    if (y <= nat_) {
+      if (strip_) strip_->hide();
+      return;
+    }
+    if (!strip_) {
+      strip_ = new SearchStrip(parent);
+      strip_->setAttribute(Qt::WA_TransparentForMouseEvents);
+    }
+    const int stripTop = parent->mapTo(area_->viewport(), QPoint(0, y - gap)).y();
+    const QColor c = PageColour(stripTop, stripTop + le_->height() + 2 * gap);
+    if (strip_->colour != c) {
+      strip_->colour = c;
+      strip_->update();
+    }
+    strip_->setGeometry(0, y - gap, parent->width(), le_->height() + 2 * gap);
+    strip_->show();
+    strip_->raise();
+    le_->raise();
+  }
+
+  QLineEdit* le_;
+  QPointer<QWidget> charts_;
+  QPointer<QAbstractScrollArea> area_;
+  QPointer<SearchStrip> strip_;
+  QColor colour_ = Qt::white;
+  int nat_ = 0;
+  bool self_ = false, queued_ = false;
+};
+
 // The search field above the charts: only the charts whose name holds what is typed.
 void ApplyFilter(const Parts& p) {
   if (!p.nb || p.nb->GetPageCount() < 2) return;
@@ -706,15 +874,38 @@ void ApplyFilter(const Parts& p) {
   for (wxWindow* c : p.charts->GetChildren())
     for (wxWindow* k : c->GetChildren())
       if (auto* cb = dynamic_cast<wxCheckBox*>(k)) {
-        const bool show = q.isEmpty() || Split(cb).name.contains(q, Qt::CaseInsensitive);
+        // The name once per row: split on every key, a large catalogue (NOAA, 7280 charts)
+        // made typing slow (OCI-220).
+        QString name;
+        if (QWidget* w = cb->GetHandle()) {
+          const QVariant v = w->property("ocpnios_dlname");
+          if (v.isValid()) {
+            name = v.toString();
+          } else {
+            name = Split(cb).name;
+            w->setProperty("ocpnios_dlname", name);
+          }
+        } else {
+          name = Split(cb).name;
+        }
+        const bool show = q.isEmpty() || name.contains(q, Qt::CaseInsensitive);
         if (c->IsShown() != show) {
           c->Show(show);
           changed = true;
         }
       }
   if (changed) {
-    p.charts->Layout();
+    // The new height first and then one layout of the list: the other way round a large
+    // list was laid out twice per key.
+    p.charts->SetAutoLayout(false);
     FitChartsHeight(p);
+    p.charts->SetAutoLayout(true);
+    p.charts->Layout();
+    // The list's own scroll area as high as the rows left (OCI-242): it kept the height of
+    // the whole catalogue, scrolled itself instead of the page and showed empty space under
+    // the last row, with the buttons under it out of reach.
+    p.charts->FitInside();
+    p.charts->Scroll(0, 0);
   }
 }
 
@@ -731,6 +922,12 @@ class CatalogueTap : public QObject {
       if ((up - m_down).manhattanLength() >= 12) return false;
       const int row = m_tv->indexAt(QPoint(5, up.y())).row();  // the column is narrower
       if (row < 0) return false;
+      // A catalogue is being fetched (the plugin waits in its own loop): a tap on its row
+      // stops it, other rows wait (OCI-220).
+      if (s_fetchRow >= 0) {
+        if (row == s_fetchRow && !s_fetchReading) s_fetchCancel = true;
+        return true;
+      }
       wxTheApp->CallAfter([row]() { Open(row); });
     }
     return false;
@@ -740,13 +937,30 @@ class CatalogueTap : public QObject {
     if (!s_page || !Find(s_page, p)) return;
     wxListCtrl* lc = p.catalogues;
     if (row >= lc->GetItemCount()) return;
-    for (long i = 0; i < lc->GetItemCount(); i++)
-      lc->SetItemState(i, i == row ? wxLIST_STATE_SELECTED : 0, wxLIST_STATE_SELECTED);
-    // The plugin loads the catalogue on its selection event.
-    wxListEvent sel(wxEVT_LIST_ITEM_SELECTED, lc->GetId());
-    sel.SetEventObject(lc);
-    sel.m_itemIndex = row;
-    lc->GetEventHandler()->ProcessEvent(sel);
+    {
+      // Selected without the plugin's selection event: on it the plugin reads the catalogue
+      // and fills the chart list, which took seconds for a large catalogue (NOAA) before the
+      // fetch below began, and was done again after it (OCI-220).
+      auto* view = qobject_cast<QAbstractItemView*>(lc->GetHandle());
+      QSignalBlocker quiet(view ? view->selectionModel() : nullptr);
+      for (long i = 0; i < lc->GetItemCount(); i++)
+        lc->SetItemState(i, i == row ? wxLIST_STATE_SELECTED : 0, wxLIST_STATE_SELECTED);
+    }
+    // The chart list laid out once, when the plugin has filled it and the page is styled: a
+    // layout of the list of a large catalogue (NOAA, 7280 charts) took about a second, and
+    // on the way the list got a new size a dozen times (the room of its tab while the page
+    // grew), each laying it out again (OCI-220).
+    wxWindow* list = p.charts;
+    list->SetAutoLayout(false);
+    struct Relayout {
+      wxWindow* list;
+      ~Relayout() {
+        Parts q;
+        if (!s_page || !Find(s_page, q) || q.charts != list) return;
+        list->SetAutoLayout(true);
+        list->Layout();
+      }
+    } relayout{list};
     s_catalogue = lc->GetItemText(row, 0);
     if (auto* field = dynamic_cast<wxTextCtrl*>(p.nb->GetPage(1)->FindWindowByName("ocpnios_dlsearch")))
       field->ChangeValue("");
@@ -755,7 +969,18 @@ class CatalogueTap : public QObject {
     // shows its message and then the charts of the catalogue on the device (B-16).
     const wxString released = lc->GetItemText(row, 1);
     const bool first = released.StartsWith("(");
-    if ((first || CatalogueStale(row)) && p.update) PressButton(p.update);
+    const bool fetch = (first || CatalogueStale(row)) && p.update;
+    if (fetch) {
+      s_fetchResult = OCPN_DL_FAILED;
+      PressButton(p.update);
+    }
+    // The plugin loads the catalogue on its selection event; after a fetch it has done so.
+    if ((!fetch || s_fetchResult != OCPN_DL_NO_ERROR) && Find(s_page, p) && p.catalogues == lc) {
+      wxListEvent sel(wxEVT_LIST_ITEM_SELECTED, lc->GetId());
+      sel.SetEventObject(lc);
+      sel.m_itemIndex = row;
+      lc->GetEventHandler()->ProcessEvent(sel);
+    }
     if (Find(s_page, p) && !first && p.nb->GetSelection() != 1) p.nb->SetSelection(1);
     if (Find(s_page, p)) UncheckAll(p);
     if (Find(s_page, p) && p.nb->GetSelection() == 1) {
@@ -850,6 +1075,7 @@ void ocpnios_ChartDldrLook(wxWindow* page) {
                         " background: rgba(118,118,128,0.12); }");
       le->setClearButtonEnabled(true);
       le->setPlaceholderText(QString::fromUtf8(ocpnios_Tr("Search", "Zoeken").utf8_str().data()));
+      if (QWidget* list = p.charts->GetHandle()) new StickySearch(le, list);
     }
     field->Bind(wxEVT_TEXT, [](wxCommandEvent& e) {
       e.Skip();
@@ -1214,6 +1440,134 @@ bool ocpnios_TestDownloadFirst() {
         }
     }
   return false;
+}
+
+// The plugin's "Update" (chartdldr_pi.cpp, UpdateChartList): the catalogue fetched without
+// the download window of the desktop. The catalogue's row shows a ring that fills (painted
+// by CatalogDelegate, plugin_list_ios.cpp); a tap on it stops the fetch. Then "Reading
+// charts" in the row while the plugin fills its list. Input elsewhere waits: the plugin
+// waits here and the page must not go away under it (the window it had was modal).
+namespace {
+struct FetchEvents : wxEvtHandler {
+  bool done = false, ok = false;
+  long long total = -1, got = 0;
+  void OnEvent(OCPN_downloadEvent& ev) {
+    if (ev.getDLEventCondition() == OCPN_DL_EVENT_TYPE_END) {
+      done = true;
+      ok = ev.getDLEventStatus() == OCPN_DL_NO_ERROR;
+    } else if (ev.getDLEventCondition() == OCPN_DL_EVENT_TYPE_PROGRESS) {
+      total = ev.getTotal();
+      got = ev.getTransferred();
+    }
+  }
+};
+// Taps, keys and the wheel go only to the catalogue list while it fetches. Touch events
+// pass: blocked on a parent of the list, the parent took the touch over, its end went
+// there and the list never got the tap that stops the fetch (OCI-220). A tap still reaches
+// other controls as the mouse events made from it, and those are blocked.
+class FetchInputGate : public QObject {
+ public:
+  QPointer<QWidget> list;
+  bool eventFilter(QObject* o, QEvent* ev) override {
+    switch (ev->type()) {
+      case QEvent::MouseButtonPress:
+      case QEvent::MouseButtonRelease:
+      case QEvent::MouseButtonDblClick:
+      case QEvent::KeyPress:
+      case QEvent::Wheel:
+        break;
+      default:
+        return false;
+    }
+    // Only widgets: the window passes the event on to them. The catalogue list itself
+    // (its tap stops the fetch) gets it.
+    if (!o->isWidgetType()) return false;
+    auto* w = static_cast<QWidget*>(o);
+    return !(list && (w == list || list->isAncestorOf(w)));
+  }
+};
+void RepaintCatalogues() {
+  Parts p;
+  if (s_page && Find(s_page, p))
+    if (auto* tv = qobject_cast<QTreeView*>(p.catalogues->GetHandle())) tv->viewport()->repaint();
+}
+}  // namespace
+
+_OCPN_DLStatus ocpnios_FetchCatalogue(const wxString& url, const wxString& path) {
+  static FetchEvents* events = [] {
+    auto* e = new FetchEvents;  // kept: a late event of a stopped fetch still finds it
+    e->Connect(wxEVT_DOWNLOAD_EVENT,
+               (wxObjectEventFunction)(wxEventFunction)&FetchEvents::OnEvent);
+    return e;
+  }();
+  events->done = events->ok = false;
+  events->total = -1;
+  events->got = 0;
+  Parts p;
+  QTreeView* tv = nullptr;
+  if (s_page && Find(s_page, p)) {
+    s_fetchRow = int(SelectedCatalogue(p));
+    tv = qobject_cast<QTreeView*>(p.catalogues->GetHandle());
+  }
+  if (s_fetchRow < 0) s_fetchRow = 0;
+  s_fetchFrac = -1;
+  s_fetchCancel = false;
+  s_fetchReading = false;
+  FetchInputGate gate;
+  if (tv) gate.list = tv->viewport();
+  qApp->installEventFilter(&gate);
+  long handle = 0;
+  OCPN_downloadFileBackground(url, path, events, &handle);
+  while (!events->done && !s_fetchCancel) {
+    s_fetchFrac = events->total > 0 ? double(events->got) / double(events->total) : -1;
+    RepaintCatalogues();
+    wxTheApp->ProcessPendingEvents();
+    wxYield();
+    wxMilliSleep(20);
+  }
+  qApp->removeEventFilter(&gate);
+  _OCPN_DLStatus ret = OCPN_DL_ABORTED;
+  if (s_fetchCancel) {
+    OCPN_cancelDownloadFileBackground(handle);
+  } else {
+    ret = events->ok ? OCPN_DL_NO_ERROR : OCPN_DL_FAILED;
+  }
+  // `path` is the plugin's temporary file, which it copies over the catalogue whatever
+  // the outcome: stopped or failed, the copy would leave a part of the file, or none, as
+  // the catalogue. Without the file the copy fails and the catalogue stays (OCI-220).
+  if (ret != OCPN_DL_NO_ERROR && wxFileExists(path)) wxRemoveFile(path);
+  s_fetchResult = ret;
+  if (ret == OCPN_DL_NO_ERROR) {
+    // The plugin reads the catalogue and fills its list now, without returning to the
+    // event loop: the text is painted before that, and goes once the loop runs again.
+    s_fetchReading = true;
+    RepaintCatalogues();
+    // Reading a large one takes seconds (NOAA, 7280 charts: 8 to 14 s in the simulator).
+    // The app's busy box shows it, under the catalogues and their buttons: its spinner is a
+    // Core Animation animation and turns on while the main thread reads (OCI-220).
+    Parts q;  // again: the page may have changed during the download
+    QWidget* under = s_page && Find(s_page, q) && q.add ? q.add->GetHandle() : nullptr;
+    ocpnios_ShowBusyHudText(QString::fromUtf8(ocpnios_Tr("Loading Catalog…", "Catalogus laden…").utf8_str().data()),
+                            under);
+  }
+  QTimer::singleShot(0, qApp, [] {
+    ocpnios_HideBusyHud();
+    s_fetchRow = -1;
+    s_fetchReading = false;
+    s_fetchCancel = false;
+    RepaintCatalogues();
+  });
+  if (ret != OCPN_DL_NO_ERROR) {
+    s_fetchRow = -1;
+    RepaintCatalogues();
+  }
+  return ret;
+}
+// For CatalogDelegate (plugin_list_ios.cpp): the row being fetched and how far, -1 none.
+int ocpnios_CatalogueFetchRow(double* frac, bool* reading) {
+  if (frac) *frac = s_fetchFrac;
+  if (reading) *reading = s_fetchReading;
+  return s_fetchRow;
 }
 
 // Settings opens the page anew: the list of catalogues.

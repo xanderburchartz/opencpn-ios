@@ -1,0 +1,71 @@
+From 549d1db1532b6589e9a471a20010b4cc3e9a34bf Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 19:19:38 +0100
+Subject: [PATCH 103/103] ChartCanvas: on iOS, keep the chart scale when
+ Options closes
+
+Options calls SetGroupIndex with the unchanged group after every Done. On
+iOS, Quilt::GetBestStartScale then returned another scale even when
+nothing was clamped: chart_scale there comes from the true scale
+(ChartCanvas::SetViewPoint), not from view_scale_ppm, so the canvas
+scale factor does not convert it. The chart zoomed in after each Done.
+
+Only a real group change may now set a new scale, and the conversion
+uses the ratio of view_scale_ppm and chart_scale. Both changes are behind
+__OCPN__IOS__; other platforms are not affected.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/src/chcanv.cpp | 9 +++++++++
+ gui/src/quilt.cpp  | 7 +++++++
+ 2 files changed, 16 insertions(+)
+
+diff --git a/gui/src/chcanv.cpp b/gui/src/chcanv.cpp
+index e20eebfd2..e2a94cc09 100644
+--- a/gui/src/chcanv.cpp
++++ b/gui/src/chcanv.cpp
+@@ -1382,6 +1382,11 @@ void ChartCanvas::SetGroupIndex(int index, bool autoSwitch) {
+   int current_chart_native_scale = GetCanvasChartNativeScale();
+   ViewPort vp = GetVP();
+ 
++#ifdef __OCPN__IOS__
++  // iOS: Options calls this with the same group after every Done; only a real
++  // group change may give the chart a new scale.
++  const bool group_changed = new_index != m_groupIndex;
++#endif
+   m_groupIndex = new_index;
+ 
+   // Are there  ENCs in this group
+@@ -1408,7 +1413,11 @@ void ChartCanvas::SetGroupIndex(int index, bool autoSwitch) {
+   int dbi_hint = FindClosestCanvasChartdbIndex(current_chart_native_scale);
+ 
+   // If a new reference chart is indicated, set a good scale for it.
++#ifdef __OCPN__IOS__
++  if (group_changed && ((dbi_now != dbi_hint) || !GetQuiltMode())) {
++#else
+   if ((dbi_now != dbi_hint) || !GetQuiltMode()) {
++#endif
+     double best_scale = GetBestStartScale(dbi_hint, vp);
+     SetVPScale(best_scale);
+   }
+diff --git a/gui/src/quilt.cpp b/gui/src/quilt.cpp
+index d92bfbeb9..4673b8bee 100644
+--- a/gui/src/quilt.cpp
++++ b/gui/src/quilt.cpp
+@@ -1843,6 +1843,13 @@ double Quilt::GetBestStartScale(int dbi_ref_hint, const ViewPort &vp_in) {
+       }
+     }
+   }
++#ifdef __OCPN__IOS__
++  // iOS: chart_scale comes from the true scale (ChartCanvas::SetViewPoint),
++  // not from view_scale_ppm, so convert by the ratio; dividing the canvas
++  // scale factor by it gave another scale even when nothing was clamped.
++  if (proposed_scale_onscreen > 0 && vp_in.chart_scale > 0)
++    return vp_in.view_scale_ppm * vp_in.chart_scale / proposed_scale_onscreen;
++#endif
+   return m_parent->GetCanvasScaleFactor() / proposed_scale_onscreen;
+ }
+ 
+-- 
+2.54.0 (Apple Git-157)
+

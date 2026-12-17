@@ -1,0 +1,12 @@
+diff --git a/po/nl_NL.po b/po/nl_NL.po
+--- a/po/nl_NL.po
++++ b/po/nl_NL.po
+@@ -537,7 +537,7 @@
+ 
+ #: src\tactics_pi.cpp:3414
+ msgid "fixed/max Leeway [°]:"
+-msgstr "Vaste (keuzeveld aan) of Max. waarde drifthoek [°]:"
++msgstr "Vaste of maximale drifthoek [°]:"
+ 
+ #: src\tactics_pi.cpp:3417
+ msgid "Dual purpose !\n"

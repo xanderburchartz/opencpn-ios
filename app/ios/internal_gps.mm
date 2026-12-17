@@ -25,6 +25,7 @@
 #include <QFile>
 
 #include <cmath>
+#include <cstring>
 #include <ctime>
 #include <memory>
 #include <string>
@@ -51,7 +52,7 @@ static void WatchPriorities();
 // ---- the compass
 // Not in 14.0.1224 (OCI-178, Xander 13 Dec 2026: on his iPhone "het kompas werkt niet goed"):
 // no switch, and a setting saved by an earlier build does nothing. true: OCI-154 goes on.
-static constexpr bool kCompassInApp = false;
+static constexpr bool kCompassInApp = true;
 static const char* const kCompassKey = "/Settings/IOSInternalHeading";
 // Own tests only (the simulator has no compass): the heading in Documents/ocpnios_test_heading,
 // "true,magnetic"; "-" is one iOS does not trust.
@@ -129,6 +130,25 @@ static void SendFix(CLLocation* loc) {
   SendSentence(std::string("GPGGA,") + hms + "," + pos + rest);
 }
 
+// The heading again every second while it does not change (OCI-154). OpenCPN takes a heading
+// that has not come for about 10 s as gone, and with speed it turns the ship on with the last
+// rate of turn until the next heading comes (MyFrame::OnFrameTenHzTimer); the same heading again
+// sets that rate to 0. iOS is asked for every change (kCLHeadingFilterNone); a change of 1 degree
+// is sent at once, and the last heading of iOS is sent again when nothing was sent for
+// kHeadingQuiet, as long as it is no older than kHeadingRepeatAge and iOS trusts it. Older: iOS
+// gives no heading any more, and OpenCPN lets it go after its own 10 s.
+// kHeadingQuiet is short because the ship turns on with the rate of the turn until the same
+// heading comes again: with the timer of one second it went up to 47 degrees past the end of a
+// quarter turn in 2 s (simulator, 15 Dec 2026).
+static constexpr double kHeadingRepeatAge = 5.0;  // s
+static constexpr double kHeadingQuiet = 0.5;      // s
+static constexpr double kHeadingStep = 1.0;       // degrees, a change sent at once
+static struct {
+  double mag = NAN, tru = -1, acc = -1;
+  double at = 0;  // NSDate time of the reading
+} s_ios;          // the last heading of iOS
+static double s_sentMag = NAN, s_sentAt = 0;  // the last heading sent
+
 static void SendHeading(double magnetic, double trueHeading, double accuracy) {
   if (accuracy < 0 || BoatHasHeading()) return;
   char var[24] = ",";
@@ -139,6 +159,33 @@ static void SendHeading(double magnetic, double trueHeading, double accuracy) {
   char b[64];
   snprintf(b, sizeof(b), "HCHDG,%.1f,,,%s", magnetic, var);
   SendSentence(b);
+  s_sentMag = magnetic;
+  s_sentAt = NSDate.date.timeIntervalSince1970;
+}
+
+// A heading of iOS (or of the test file): kept for the repeat, sent when it changed 1 degree.
+static void IosHeading(double magnetic, double trueHeading, double accuracy) {
+  s_ios.mag = magnetic;
+  s_ios.tru = trueHeading;
+  s_ios.acc = accuracy;
+  s_ios.at = NSDate.date.timeIntervalSince1970;
+  if (accuracy >= 0 && !std::isnan(s_sentMag) &&
+      std::fabs(std::remainder(magnetic - s_sentMag, 360.0)) < kHeadingStep)
+    return;
+  SendHeading(magnetic, trueHeading, accuracy);
+}
+
+// Called four times a second: the last heading again if none was sent for kHeadingQuiet.
+static void RepeatHeading() {
+  const double now = NSDate.date.timeIntervalSince1970;
+  if (now - s_sentAt < kHeadingQuiet || s_ios.acc < 0 || std::isnan(s_ios.mag)) return;
+  if (now - s_ios.at > kHeadingRepeatAge) return;
+  SendHeading(s_ios.mag, s_ios.tru, s_ios.acc);
+}
+static void ForgetHeading() {
+  s_ios = {};
+  s_sentMag = NAN;
+  s_sentAt = 0;
 }
 
 @interface OcpnIosGps : NSObject <CLLocationManagerDelegate>
@@ -148,12 +195,20 @@ static void SendHeading(double magnetic, double trueHeading, double accuracy) {
 @property(nonatomic, strong) NSDate* lastSent;
 @property(nonatomic, strong) NSTimer* timer;
 @property(nonatomic) BOOL heading;
+@property(nonatomic, strong) NSTimer* testTimer;
+@property(nonatomic, strong) NSTimer* headingTimer;
 @end
 
 @implementation OcpnIosGps
 - (void)startHeading {
+  if (self.heading && !self.headingTimer) {
+    self.headingTimer = [NSTimer timerWithTimeInterval:0.25 repeats:YES block:^(NSTimer* t) {
+      RepeatHeading();
+    }];
+    [NSRunLoop.mainRunLoop addTimer:self.headingTimer forMode:NSRunLoopCommonModes];
+  }
   if (!self.heading || ![CLLocationManager headingAvailable]) return;
-  self.manager.headingFilter = 1.0;
+  self.manager.headingFilter = kCLHeadingFilterNone;  // IosHeading sends a change of 1 degree
   [self followScreen];
   [self.manager startUpdatingHeading];
 }
@@ -171,12 +226,34 @@ static void SendHeading(double magnetic, double trueHeading, double accuracy) {
   self.manager.headingOrientation = d;
   wxLogMessage("iOS compass: the top of the screen is ahead (orientation %d)", int(d));
 }
+- (void)startTestCompass {
+  if (!self.heading || self.testTimer) return;
+  // Own tests: the heading of the test file at this rate, passed on as iOS does. No file: iOS
+  // gives no heading.
+  const char* hz = getenv("OCPNIOS_TEST_COMPASS_HZ");
+  if (TestCompass() && hz && atof(hz) > 0)
+    self.testTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 / atof(hz) repeats:YES block:^(NSTimer* t) {
+      QFile f(QDir::homePath() + "/Documents/ocpnios_test_heading");
+      if (!f.open(QIODevice::ReadOnly)) return;
+      const QList<QByteArray> v = f.readAll().trimmed().split(',');
+      if (v.size() != 2) return;
+      IosHeading(v[1].toDouble(), v[0].toDouble(), v[1] == "-" ? -1 : 5);
+    }];
+}
+- (void)stopTestCompass {
+  [self.testTimer invalidate];
+  self.testTimer = nil;
+}
 - (void)useHeading:(BOOL)on {
   self.heading = on;
+  on ? [self startTestCompass] : [self stopTestCompass];
   if (on) {
     [self startHeading];
   } else {
     [self.manager stopUpdatingHeading];
+    [self.headingTimer invalidate];
+    self.headingTimer = nil;
+    ForgetHeading();
     HeadingGone();
   }
 }
@@ -199,6 +276,7 @@ static void SendHeading(double magnetic, double trueHeading, double accuracy) {
   }
   [self.manager startUpdatingLocation];
   [self startHeading];
+  [self startTestCompass];
 
   if ([CMAltimeter isRelativeAltitudeAvailable]) {
     self.altimeter = [[CMAltimeter alloc] init];
@@ -218,12 +296,12 @@ static void SendHeading(double magnetic, double trueHeading, double accuracy) {
     if (self.heading) {
       [self followScreen];
       WatchPriorities();  // a compass of the boat goes first
-      if (TestCompass()) {
+      if (TestCompass() && !getenv("OCPNIOS_TEST_COMPASS_HZ")) {
         QFile f(QDir::homePath() + "/Documents/ocpnios_test_heading");
         if (f.open(QIODevice::ReadOnly)) {
           const QList<QByteArray> v = f.readAll().trimmed().split(',');
-          const bool ok = v.size() == 2;
-          SendHeading(ok ? v[1].toDouble() : 0, ok ? v[0].toDouble() : -1, ok ? 5 : -1);
+          const bool ok = v.size() == 2 && v[1] != "-";
+          IosHeading(ok ? v[1].toDouble() : 0, ok ? v[0].toDouble() : -1, ok ? 5 : -1);
         }
       }
     }
@@ -241,12 +319,16 @@ static void SendHeading(double magnetic, double trueHeading, double accuracy) {
 }
 
 - (void)stop {
+  [self stopTestCompass];
   [self.timer invalidate];
   self.timer = nil;
   [self.manager stopUpdatingLocation];
   [self.manager stopUpdatingHeading];
   self.manager.delegate = nil;
   self.manager = nil;
+  [self.headingTimer invalidate];
+  self.headingTimer = nil;
+  ForgetHeading();
   if (self.heading) HeadingGone();
   [self.altimeter stopRelativeAltitudeUpdates];
   self.altimeter = nil;
@@ -261,7 +343,7 @@ static void SendHeading(double magnetic, double trueHeading, double accuracy) {
 }
 
 - (void)locationManager:(CLLocationManager*)m didUpdateHeading:(CLHeading*)h {
-  if (self.heading) SendHeading(h.magneticHeading, h.trueHeading, h.headingAccuracy);
+  if (self.heading) IosHeading(h.magneticHeading, h.trueHeading, h.headingAccuracy);
 }
 
 - (void)locationManager:(CLLocationManager*)m didFailWithError:(NSError*)e {

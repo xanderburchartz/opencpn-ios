@@ -1,0 +1,48 @@
+From c53d88b2c1f4f1486e2b22d74fa0e0cd2503f067 Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 19:34:27 +0100
+Subject: [PATCH] AIS target list on iOS: hook for a native list
+
+On iOS the wxWidgets AIS target list is a desktop table that does not fit a
+phone or tablet. ShowAISTargetList() now first asks the iOS layer, which shows
+the targets as a small card with the closest approach per ship. When the hook
+returns false OpenCPN's own list opens as before.
+
+Only builds with __OCPN__IOS__ are affected; other platforms are unchanged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/src/chcanv.cpp              | 3 +++
+ model/include/model/ios_hooks.h | 2 ++
+ 2 files changed, 5 insertions(+)
+
+diff --git a/gui/src/chcanv.cpp b/gui/src/chcanv.cpp
+index 93ab4f1de..33418013e 100644
+--- a/gui/src/chcanv.cpp
++++ b/gui/src/chcanv.cpp
+@@ -11534,6 +11534,9 @@ void ChartCanvas::ShowGlobalToolbar() {
+ }
+ 
+ void ChartCanvas::ShowAISTargetList() {
++#ifdef __OCPN__IOS__
++  if (ocpnios_ShowShipsList(this)) return;
++#endif
+   if (NULL == g_pAISTargetList) {  // There is one global instance of the Dialog
+     g_pAISTargetList = new AISTargetListDialog(parent_frame, g_pauimgr, g_pAIS);
+   }
+diff --git a/model/include/model/ios_hooks.h b/model/include/model/ios_hooks.h
+index d86687d71..baca29cb3 100644
+--- a/model/include/model/ios_hooks.h
++++ b/model/include/model/ios_hooks.h
+@@ -151,6 +151,8 @@ void ocpnios_DeactivateRoute();
+  * changed for dusk and night; otherwise it is returned as it is. */
+ wxColour ocpnios_ScaleBarColour(const wxColour& colour);
+ void ocpnios_ShowBusyHud();
++/** The AIS target list as an iOS card; false: OpenCPN's own list. */
++bool ocpnios_ShowShipsList(ChartCanvas* cc);
+ void ocpnios_ShowStartupBusy();
+ /** \a path without the part that changes when the app is updated. Only for use
+  * in the name of a cached file. */
+-- 
+2.54.0 (Apple Git-157)
+

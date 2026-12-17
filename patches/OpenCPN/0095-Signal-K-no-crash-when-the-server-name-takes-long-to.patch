@@ -1,0 +1,53 @@
+From f51c687e6fb6971f4d94d161b73af6d0fdecd5f5 Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 10:04:05 +0100
+Subject: [PATCH] Signal K: no crash when the server name takes long to look up
+
+The constructor of CommDriverSignalKNet starts m_stats_timer before
+m_wsThread has a value, and then looks up the host name. If that takes
+longer than the period of the timer (2 s; a .local name that does not
+exist takes 5 s on macOS), GetDriverStats() reads an uninitialised
+pointer. Initialise the pointer before the timer and do the lookup last,
+when m_driver_stats is filled in. This is common code; the other
+platforms get the same change. The driver on master was rewritten and
+does not have this problem.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ model/src/comm_drv_signalk_net.cpp | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/model/src/comm_drv_signalk_net.cpp b/model/src/comm_drv_signalk_net.cpp
+index 36596a294..12f2d138e 100644
+--- a/model/src/comm_drv_signalk_net.cpp
++++ b/model/src/comm_drv_signalk_net.cpp
+@@ -251,16 +251,14 @@ CommDriverSignalKNet::CommDriverSignalKNet(const ConnectionParams* params,
+       m_Thread_run_flag(-1),
+       m_params(*params),
+       m_listener(listener),
++      m_wsThread(nullptr),
+       m_stats_timer(*this, 2s) {
+   // Prepare the wxEventHandler to accept events from the actual hardware thread
+   Bind(wxEVT_COMMDRIVER_SIGNALK_NET, &CommDriverSignalKNet::handle_SK_sentence,
+        this);
+ 
+-  m_addr.Hostname(params->NetworkAddress);
+-  m_addr.Service(params->NetworkPort);
+   m_token = params->AuthToken;
+   m_socketread_watchdog_timer.SetOwner(this, kTimerSocket);
+-  m_wsThread = NULL;
+   m_threadActive = false;
+ 
+   // Dummy Driver Stats, may be polled before worker thread is active
+@@ -268,6 +266,11 @@ CommDriverSignalKNet::CommDriverSignalKNet(const ConnectionParams* params,
+   m_driver_stats.driver_iface = m_params.GetStrippedDSPort();
+   m_driver_stats.available = false;
+ 
++  // Last: looking up the host name may take longer than the first period of
++  // m_stats_timer, which by then reads m_wsThread and m_driver_stats.
++  m_addr.Hostname(params->NetworkAddress);
++  m_addr.Service(params->NetworkPort);
++
+   Open();
+ }
+ 

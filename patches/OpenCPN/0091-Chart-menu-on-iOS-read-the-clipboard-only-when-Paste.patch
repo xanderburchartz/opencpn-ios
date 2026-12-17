@@ -1,5 +1,5 @@
 From 98a4c24ef6079bfa68c50dd1316321391c4bb8db Mon Sep 17 00:00:00 2001
-From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
 Date: Sun, 13 Dec 2026 09:43:42 +0100
 Subject: [PATCH] Chart menu: on iOS, read the clipboard only when Paste is
  chosen

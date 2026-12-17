@@ -1,5 +1,5 @@
 From 266e214e3bff178c212ba251c680a290cc86737d Mon Sep 17 00:00:00 2001
-From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 13:25:03 +0100
 Subject: [PATCH] route map: on iOS, do not hold the lock while propagating to
  the destination

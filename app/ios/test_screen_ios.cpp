@@ -129,6 +129,7 @@ bool ocpnios_TestPopoverEscape();  // popover_ios.mm
 void ocpnios_NoteTap();  // window_fit.cpp
 void ocpnios_CopyText(const QString& text);  // app_version.mm
 void ocpnios_TestKeys(const char* keys);  // number_pad.mm
+void ocpnios_TestHidePad();
 void ocpnios_NextPickIs(const QString& path);  // file_picker.mm
 bool ocpnios_TestAnswer(const QString& text);  // action_sheet.mm
 void ocpnios_PositionStep(int by);        // position_field_ios.cpp
@@ -169,8 +170,13 @@ void Dump() {
                    .arg(sa->viewport()->autoFillBackground())
                    .arg(sa->viewport()->palette().color(sa->viewport()->backgroundRole()).name(QColor::HexArgb));
       text.replace('\n', ' ');
-      wxLogMessage("ocpnios dump: %s %d,%d %dx%d [%s]", w->metaObject()->className(), p.x(),
-                   p.y(), w->width(), w->height(), wxString::FromUTF8(text.toUtf8().constData()));
+      // The widths that hold it: Qt's minimum and size hint, and wx's minimum and best size.
+      wxWindow* ww = wxWindow::QtRetrieveWindowPointer(w);
+      wxLogMessage("ocpnios dump: %s %d,%d %dx%d [%s] min %d hint %d wxmin %d wxbest %d",
+                   w->metaObject()->className(), p.x(), p.y(), w->width(), w->height(),
+                   wxString::FromUTF8(text.toUtf8().constData()), w->minimumWidth(),
+                   w->sizeHint().width(), ww ? ww->GetMinSize().x : -2,
+                   ww ? ww->GetBestSize().x : -2);
     }
   }
 }
@@ -1047,10 +1053,11 @@ void ocpnios_TestScreenStart() {
         return;
       }
       // "keys:<digits>": those keys of the number pad, "<" for delete; "stap:-1", "stap:1" and
-      // "plak": the bar above it.
+      // "plak" and "omlaag": the bar above it.
       if (text.startsWith("keys:")) return ocpnios_TestKeys(text.mid(5).toUtf8().constData());
       if (text.startsWith("stap:")) return ocpnios_PositionStep(text.mid(5).toInt());
       if (text == "plak") return ocpnios_PositionPaste();
+      if (text == "omlaag") return ocpnios_TestHidePad();
       // "answer:<text>": that text in the open question, and OK.
       if (text.startsWith("answer:")) {
         ocpnios_TestAnswer(text.mid(7));

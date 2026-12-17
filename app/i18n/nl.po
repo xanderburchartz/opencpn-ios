@@ -21,9 +21,17 @@ msgstr "%d kaarten"
 msgid "%d of %d"
 msgstr "%d van %d"
 
+#: ships_ios.cpp
+msgid "%d ships"
+msgstr "%d schepen"
+
 #: options_ios.cpp, plugin_list_ios.cpp
 msgid "1 chart"
 msgstr "1 kaart"
+
+#: ships_ios.cpp
+msgid "1 ship"
+msgstr "1 schip"
 
 #: wr_sheet_ios.cpp
 msgid "A line for each wind angle, against the wind speed at the top. Pink and light blue: the best angles."
@@ -40,6 +48,11 @@ msgstr "Een kleinere stap rekent langer en volgt de kust nauwkeuriger."
 #: options_ios.cpp
 msgid "AIS Display"
 msgstr "AIS-weergave"
+
+#: ships_ios.cpp
+msgctxt "AIS target list"
+msgid "Ships"
+msgstr "Schepen"
 
 #: options_ios.cpp
 msgid "About and Repair"
@@ -73,6 +86,10 @@ msgstr "Toevoegen en berekenen"
 msgid "Add without Computing"
 msgstr "Toevoegen zonder berekenen"
 
+#: options_ios.cpp
+msgid "After an unexpected stop a report goes to the developer at the next start. Your position, routes and charts are not sent."
+msgstr "Na een onverwachte stop gaat bij de volgende start een rapport naar de ontwikkelaar. Je positie, routes en kaarten worden niet meegestuurd."
+
 #: wr_sheet_ios.cpp
 msgid "Air Pressure"
 msgstr "Luchtdruk"
@@ -96,6 +113,10 @@ msgstr "Alle alternatieven"
 #: wr_sheet_ios.cpp
 msgid "All departures"
 msgstr "Alle vertrektijden"
+
+#: wr_sheet_ios.cpp
+msgid "All polars are there"
+msgstr "Alle polairs zijn er"
 
 #: wr_sheet_ios.cpp
 msgid "All positions"
@@ -152,6 +173,10 @@ msgstr "Hooguit uit elkaar (0: alle)"
 #: wr_sheet_ios.cpp
 msgid "At the Finger"
 msgstr "Bij de vinger"
+
+#: ships_ios.cpp
+msgid "Auto sort"
+msgstr "Automatisch sorteren"
 
 #: toolbar_ios.cpp
 msgid "Automatically"
@@ -277,6 +302,14 @@ msgstr "Onrustig"
 msgid "COG predictor (min)"
 msgstr "GrK-vector (min)"
 
+#: ships_ios.cpp
+msgid "Call sign"
+msgstr "Roepnaam"
+
+#: ships_ios.cpp
+msgid "Centre"
+msgstr "Centreer"
+
 #: ais_list_ios.cpp
 msgid "Centre and close"
 msgstr "Centreer en sluit"
@@ -338,6 +371,10 @@ msgid "Choose From and To"
 msgstr "Kies Van en Naar"
 
 #: wr_sheet_ios.cpp
+msgid "Choose Polar"
+msgstr "Kies polair"
+
+#: wr_sheet_ios.cpp
 msgid "Choose Polar..."
 msgstr "Kies polair..."
 
@@ -384,6 +421,10 @@ msgstr "Klimatologie vanaf"
 #: wr_sheet_ios.cpp
 msgid "Climatology: the usual wind of the month, where the GRIB ends."
 msgstr "Klimatologie: de gebruikelijke wind van de maand, waar de GRIB ophoudt."
+
+#: ships_ios.cpp
+msgid "Closest approach"
+msgstr "Dichtste nadering"
 
 #: wr_sheet_ios.cpp
 msgid "Clouds"
@@ -449,7 +490,7 @@ msgstr "Bevat"
 msgid "Continue without Data"
 msgstr "Doorgaan zonder gegevens"
 
-#: options_ios.cpp
+#: options_ios.cpp, ships_ios.cpp
 msgid "Copied"
 msgstr "Gekopieerd"
 
@@ -465,6 +506,10 @@ msgstr "Koersstap"
 msgid "Course averaged over this time"
 msgstr "Koers gemiddeld over deze tijd"
 
+#: ships_ios.cpp
+msgid "Course over ground"
+msgstr "Koers over grond"
+
 #: status_panel.cpp
 msgid "Course over ground (COG)"
 msgstr "Koers over grond (COG)"
@@ -472,6 +517,10 @@ msgstr "Koers over grond (COG)"
 #: options_ios.cpp
 msgid "Course-up damping"
 msgstr "Demping bij koers-boven"
+
+#: options_ios.cpp
+msgid "Crash Reports"
+msgstr "Crashrapporten"
 
 #: crash_report.mm
 msgid "Crash report"
@@ -624,6 +673,10 @@ msgstr "Afstand tot land"
 #: status_panel.cpp
 msgid "Distance to destination"
 msgstr "Afstand tot bestemming"
+
+#: crash_report.mm
+msgid "Don't Send"
+msgstr "Niet sturen"
 
 #: chartdldr_ios.cpp
 msgid "Download All"
@@ -845,6 +898,10 @@ msgstr "Verberg route"
 msgid "Hide after (seconds)"
 msgstr "Verbergen na (seconden)"
 
+#: ships_ios.cpp
+msgid "Hide all tracks"
+msgstr "Verberg alle tracks"
+
 #: wr_sheet_ios.cpp
 msgid "Highest SOG"
 msgstr "Hoogste SOG"
@@ -861,6 +918,10 @@ msgstr "Uren ertussen"
 msgid "Humidity"
 msgstr "Luchtvochtigheid"
 
+#: crash_report.mm
+msgid "If OpenCPN stops unexpectedly, the app sends a report to the developer at the next start: what went wrong, the type of device and the last buttons and menus used."
+msgstr "Stopt OpenCPN onverwacht, dan stuurt de app bij de volgende start een rapport naar de ontwikkelaar: wat er misging, het type toestel en de laatste knoppen en menu's."
+
 #: wr_sheet_ios.cpp
 msgid "Included Example Boats"
 msgstr "Meegeleverde voorbeeldboten"
@@ -868,6 +929,10 @@ msgstr "Meegeleverde voorbeeldboten"
 #: polar_ios.cpp
 msgid "Included Polars"
 msgstr "Meegeleverde polairs"
+
+#: ships_ios.cpp
+msgid "Info"
+msgstr "Info"
 
 #: wr_sheet_ios.cpp
 msgid "Information"
@@ -901,6 +966,10 @@ msgstr "Gemiddelde STW daarvan"
 msgid "Land in the way"
 msgstr "Land in de weg"
 
+#: ships_ios.cpp
+msgid "Limit range"
+msgstr "Beperk afstand"
+
 #: wr_sheet_ios.cpp
 msgid "Limits"
 msgstr "Grenzen"
@@ -912,6 +981,10 @@ msgstr "Lijn in de grafiek"
 #: wr_sheet_ios.cpp
 msgid "Lines"
 msgstr "Lijnen"
+
+#: chartdldr_ios.cpp
+msgid "Loading Catalog…"
+msgstr "Catalogus laden…"
 
 #: wr_sheet_ios.cpp
 msgid "Longer than the Great Circle"
@@ -981,6 +1054,10 @@ msgstr "Mayara"
 msgid "Measurements"
 msgstr "Metingen"
 
+#: wr_sheet_ios.cpp
+msgid "Missing"
+msgstr "Ontbreekt"
+
 #: plugin_rows_ios.cpp
 msgid "Monthly climate data"
 msgstr "Klimaatgegevens per maand"
@@ -1016,6 +1093,10 @@ msgstr "Mijn kaarten"
 #: plugin_rows_ios.cpp
 msgid "Navico Autopilot"
 msgstr "Navico-stuurautomaat"
+
+#: ships_ios.cpp
+msgid "Navigation status"
+msgstr "Navigatiestatus"
 
 #: options_ios.cpp
 msgid "New"
@@ -1053,7 +1134,7 @@ msgstr "Nacht"
 msgid "No %s"
 msgstr "Geen %s"
 
-#: ais_list_ios.cpp
+#: ais_list_ios.cpp, ships_ios.cpp
 msgid "No AIS targets"
 msgstr "Geen AIS-doelen"
 
@@ -1298,6 +1379,10 @@ msgid "Polar diagrams"
 msgstr "Polardiagrammen"
 
 #: wr_sheet_ios.cpp
+msgid "Polar missing"
+msgstr "Polair ontbreekt"
+
+#: wr_sheet_ios.cpp
 msgid "Polar of the New Boat"
 msgstr "Polair van de nieuwe boot"
 
@@ -1357,6 +1442,10 @@ msgstr "Rasterkaart"
 msgid "Raymarine Autopilot"
 msgstr "Raymarine-stuurautomaat"
 
+#: plugin_list_ios.cpp
+msgid "Reading charts"
+msgstr "Kaarten inlezen"
+
 #: connections_ios.cpp
 msgid "Receiving"
 msgstr "Ontvangt"
@@ -1404,6 +1493,10 @@ msgstr "Rapport"
 #: status_panel.cpp
 msgid "Reverse"
 msgstr "Omdraaien"
+
+#: ships_ios.cpp
+msgid "Reverse order"
+msgstr "Omgekeerde volgorde"
 
 #: status_panel.cpp
 msgid "Reverse the route or choose another one."
@@ -1521,6 +1614,10 @@ msgstr "Zoek boten"
 msgid "Search Polars"
 msgstr "Zoek polairs"
 
+#: ships_ios.cpp
+msgid "Search by name"
+msgstr "Zoek op naam"
+
 #: wr_sheet_ios.cpp
 msgid "Search for"
 msgstr "Zoek"
@@ -1532,6 +1629,14 @@ msgstr "Zoeken"
 #: source_scan.cpp
 msgid "Select the sources to add (receive only):"
 msgstr "Toevoegen, alleen ontvangen:"
+
+#: options_ios.cpp
+msgid "Send Automatically"
+msgstr "Automatisch sturen"
+
+#: crash_report.mm
+msgid "Send crash reports automatically?"
+msgstr "Crashrapporten automatisch sturen?"
 
 #: wr_sheet_ios.cpp
 msgid "Settings"
@@ -1600,6 +1705,10 @@ msgstr "Overgeslagen posities"
 #: plugin_rows_ios.cpp
 msgid "Smartpilot and EVO"
 msgstr "Smartpilot en EVO"
+
+#: ships_ios.cpp
+msgid "Sort by"
+msgstr "Sorteer op"
 
 #: file_picker.mm, options_ios.cpp
 msgid "Sound"
@@ -1713,6 +1822,10 @@ msgstr "De polair is gewijzigd"
 msgid "The saved polar stays."
 msgstr "De bewaarde polair blijft bestaan."
 
+#: crash_report.mm
+msgid "This helps me a lot and I really appreciate it!"
+msgstr "Je helpt me hier erg mee en ik waardeer het enorm!"
+
 #: plugin_rows_ios.cpp
 msgid "This plugin has no button on the toolbar."
 msgstr "Deze plugin heeft geen knop in de werkbalk."
@@ -1744,6 +1857,10 @@ msgstr "Tijd per zeilwissel"
 #: wr_sheet_ios.cpp
 msgid "Time per Tack"
 msgstr "Tijd per overstag"
+
+#: ships_ios.cpp
+msgid "Time to approach"
+msgstr "Tijd tot nadering"
 
 #: status_panel.cpp
 msgid "Time to destination"
@@ -1840,6 +1957,10 @@ msgstr "Gebruik voor boot"
 #: polar_ios.cpp
 msgid "Use for Boat..."
 msgstr "Gebruik voor boot..."
+
+#: wr_sheet_ios.cpp
+msgid "Use the One in the App"
+msgstr "Gebruik die in de app"
 
 #: polar_ios.cpp
 msgid "Used by: %1"
@@ -1993,6 +2114,10 @@ msgstr "Je boten"
 msgid "Your Other Polars"
 msgstr "Je andere polairs"
 
+#: crash_report.mm
+msgid "Your position, routes and charts are not sent."
+msgstr "Je positie, routes en kaarten worden niet meegestuurd."
+
 #: map_controls_ios.cpp
 msgid "Zoom in"
 msgstr "Inzoomen"
@@ -2008,6 +2133,11 @@ msgstr "Uitzoomen"
 #: wr_sheet_ios.cpp
 msgid "at sea"
 msgstr "op zee"
+
+#: ios_tr.cpp
+msgctxt "button"
+msgid "Done"
+msgstr "Gereed"
 
 #: wr_sheet_ios.cpp
 msgid "climatology"

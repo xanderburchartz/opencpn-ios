@@ -1,0 +1,16 @@
+DEFINE SCHEMA
+
+    // Automatic crash reports of OpenCPN for iOS (app/ios/crash_send.mm), public database.
+    // Everyone signed in to iCloud may create a report; only our own role may read or delete
+    // one. No grant to _world or _creator: a sender cannot read a report back either.
+    CREATE ROLE Developer;
+
+    RECORD TYPE CrashReport (
+        "___createTime" TIMESTAMP QUERYABLE SORTABLE,
+        "___recordID"   REFERENCE QUERYABLE,
+        title           STRING,
+        build           STRING QUERYABLE,
+        text            STRING,
+        GRANT CREATE TO "_icloud",
+        GRANT READ, WRITE TO Developer
+    );

@@ -20,7 +20,8 @@
 #   mayara_pi     radarbeeld van een mayara-server (REST/WebSocket), opencpn-radar-pi
 #   navico_autopilot_pi  eigen Navico-autopilotplugin (aparte repo, standaard de map
 #                 ../navico_autopilot_pi naast deze repo; ander pad met NAVICO_PI_REPO)
-#   course_predictor_pi  eigen plugin, gebogen koerslijn (aparte repo)
+#   course_predictor_pi  eigen plugin, gebogen koerslijn (aparte repo), daarna
+#                 scripts/apply-patches.sh course_predictor_pi: wat nog niet gepusht is
 #   o-charts_pi   o-charts-plugin (GPL-2.0), daarna scripts/apply-patches.sh o-charts_pi;
 #                 de meegeleverde oexserverd-binaries (andere platforms) worden niet gebruikt,
 #                 zie docs/o-charts-ios.md (Engels: docs/o-charts.md)

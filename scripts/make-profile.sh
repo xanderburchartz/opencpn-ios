@@ -17,8 +17,15 @@ BUNDLE_ID="$PREFIX.opencpn"
 
 STUB="$ROOT/build/device/profiel-stub"
 OUT="$ROOT/build/device/profielen"
-mkdir -p "$STUB/src" "$OUT"
+mkdir -p "$STUB/src" "$OUT" "$ROOT/build/logs"
 cp "$ROOT/scripts/tools/profiel-stub/src/main.m" "$STUB/src/main.m"
+# OCPNIOS_PROFILE_ENTITLEMENTS=1: een profiel met de rechten van app/ios/opencpn.entitlements
+# (multicast, iCloud). Dat kan alleen voor de App ID waar die aan staan; zonder: zonder rechten.
+ENTLINE=""
+if [ "${OCPNIOS_PROFILE_ENTITLEMENTS:-0}" = 1 ]; then
+  cp "$ROOT/app/ios/opencpn.entitlements" "$STUB/stub.entitlements"
+  ENTLINE="CODE_SIGN_ENTITLEMENTS: stub.entitlements"
+fi
 cat > "$STUB/project.yml" <<YML
 name: ProfielStub
 options:
@@ -33,6 +40,7 @@ targets:
       DEVELOPMENT_TEAM: $OCPNIOS_TEAM_ID
       CODE_SIGN_STYLE: Automatic
       GENERATE_INFOPLIST_FILE: YES
+      $ENTLINE
 YML
 (cd "$STUB" && xcodegen generate >/dev/null && xcodebuild -project ProfielStub.xcodeproj \
   -scheme ProfielStub -destination 'generic/platform=iOS' -allowProvisioningUpdates \

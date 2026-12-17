@@ -135,6 +135,8 @@ cat > "$OUT/ExportOptions.plist" <<EOF
 	<string>automatic</string>
 	<key>teamID</key>
 	<string>$OCPNIOS_TEAM_ID</string>
+	<key>iCloudContainerEnvironment</key>
+	<string>Production</string>
 	<key>uploadSymbols</key>
 	<true/>
 	<key>manageAppVersionAndBuildNumber</key>

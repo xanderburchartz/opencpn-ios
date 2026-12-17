@@ -20,6 +20,18 @@
 //                             database update is over (logs "Done after download")
 //   knopuitleg                the tooltip of the first toolbar button, as when a pointer stays on it (OCI-98)
 //   enc-voorbereiden          prepares all ENC charts, as after a chart database update; logs when done
+//   centreren                 jumps as "Centre view on position" does (MyFrame::JumpToPosition),
+//                             far to the N, S, E, W and diagonally at 52 N and at the equator,
+//                             and one short jump; logs the centre 0.3 s and 2 s after each jump
+//                             and how far it is from the target (OCI-204); the last two as the
+//                             Route & Mark Manager centres a mark
+//   kaartdb-herbouwen         rebuilds the chart database OCPNIOS_TEST_REPEAT times (default 20),
+//                             each time while the previous rebuild still reads charts, so the old
+//                             database is deleted under its worker threads (OCI-216); logs
+//                             whether it was busy each time and "opened" when the app is still there
+//   kaartdb-afsluiten         rebuilds the chart database and quits the app after
+//                             OCPNIOS_TEST_DELAY_MS (default 500), as iOS does when the app is
+//                             swiped away; logs whether the database was still reading (OCI-216)
 //   route-aanmaken            New route, two points tapped: the chart while making it
 //   route-aangemaakt          the same, finished: the Route Manager with the new route
 //   route-actief              the same, finished and activated: the chart with the route box
@@ -64,6 +76,12 @@
 //                             times, then Cancel twice): per time the milliseconds of the tap itself,
 //                             until Settings is painted, of Done/Cancel itself and until the chart is
 //                             painted again (OCI-124)
+//   instellingen-schaal       the same five times with Done only, logging the chart scale before and
+//                             after each; first the scale 1:OCPNIOS_TEST_SCALE when set (OCI-208)
+//   kaartgroep                over the middle of the first chart at 1:OCPNIOS_TEST_SCALE (default
+//                             1:500000): adds a group with its directory and one with another
+//                             directory, switches to each for 4 s and back as the chart menu does,
+//                             logging the scale and reference chart (OCI-208)
 //   grib-openen, grib-kapot   the GRIB panel, Documents/GRIB/noordzee_gfs.grb2 or kapot.grb2
 //   grib-ophalen              the same file, then "Get forecast..."
 //                             (the panel names a broken file in its title; no message)
@@ -119,16 +137,20 @@
 #include "send_to_gps_dlg.h"  // naar-gps
 #include "gl_chart_canvas.h"  // glChartCanvas (instellingen-meten)
 #include "connection_edit.h"
+#include "model/geodesic.h"  // centreren
 #include "model/idents.h"  // ID_ROUTE, ID_ROUTEMANAGER
 #include "model/plugin_loader.h"  // PluginLoader
 #include "model/route.h"
 #include "model/route_point.h"
 #include "model/routeman.h"  // g_pRouteMan, pRouteList
+#include "model/own_ship.h"  // gLat, gLon
 #include "model/select.h"
 #include "ocpn_frame.h"
 #include "ocpn_platform.h"  // g_Platform
 #include "pluginmanager.h"  // g_pi_manager
 #include "toolbar_ios.h"   // ocpnios_ToolbarPlugins (plugins-ronde)
+
+wxString ocpnios_DoneText();  // ios_tr.cpp
 
 bool ocpnios_TestToolbar(const wxString& what);              // toolbar_ios.cpp
 bool ocpnios_TestOpenCatalogue(const wxString& name);         // chartdldr_ios.cpp
@@ -492,32 +514,33 @@ void WhenShown(std::shared_ptr<QElapsedTimer> clock, int tries, std::function<vo
 }
 
 // One opening and closing of Settings for instellingen-meten, then the next (n left).
-void MeasureSettings(int i, int n, Done log) {
+void MeasureSettings(int i, int n, Done log, bool doneOnly = false) {
   if (i >= n) return log(true);
-  QTimer::singleShot(2500, qApp, [i, n, log]() {
+  QTimer::singleShot(2500, qApp, [i, n, log, doneOnly]() {
     auto clock = std::make_shared<QElapsedTimer>();
     clock->start();
     // The toolbar posts the tap as an event (toolbar_ios.cpp Activate): the time until
     // Settings is shown is the work of opening it.
     ocpnios_NoteTap();
     ocpnios_TestToolbar(wxString::Format("id:%d", ID_SETTINGS));
-    WhenShown(clock, 0, [i, n, log, clock](qint64 tapMs) {
+    WhenShown(clock, 0, [i, n, log, clock, doneOnly](qint64 tapMs) {
     QWidget* sw = g_options ? static_cast<QWidget*>(g_options->GetHandle()) : nullptr;
     if (tapMs < 0 || !sw) {
       wxLogMessage("ocpnios test: instellingen-meten %d: Settings did not open", i + 1);
       return log(false);
     }
-    new FirstPaint(sw, clock, [i, n, log, tapMs](qint64 paintMs) {
-      QTimer::singleShot(1500, qApp, [i, n, log, tapMs, paintMs]() {
+    new FirstPaint(sw, clock, [i, n, log, tapMs, doneOnly](qint64 paintMs) {
+      QTimer::singleShot(1500, qApp, [i, n, log, tapMs, paintMs, doneOnly]() {
         // Cancel when the header has one (it is "Back" on a section page), otherwise Done.
-        const bool cancel = i >= 3 && ButtonLabelled("Cancel") != nullptr;
-        wxButton* b = cancel ? ButtonLabelled("Cancel") : ButtonLabelled("Done", "opencpn");
+        const bool cancel = !doneOnly && i >= 3 && ButtonLabelled("Cancel") != nullptr;
+        wxButton* b = cancel ? ButtonLabelled("Cancel") : ButtonLabelled(ocpnios_DoneText());
         if (!b) {
           wxLogMessage("ocpnios test: instellingen-meten %d: no %s button", i + 1,
                        cancel ? "Cancel" : "Done");
           return log(false);
         }
         ChartCanvas* cc = gFrame ? gFrame->GetPrimaryCanvas() : nullptr;
+        const double before = cc ? cc->GetVPScale() : 0;
         // The chart is drawn by its GL canvas when there is one.
         wxWindow* chart = cc && cc->GetglCanvas() ? static_cast<wxWindow*>(cc->GetglCanvas())
                                                   : static_cast<wxWindow*>(cc);
@@ -530,13 +553,20 @@ void MeasureSettings(int i, int n, Done log) {
         while (g_options && g_options->IsShown() && clock2->elapsed() < 10000)
           QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
         const qint64 closeMs = clock2->elapsed();
-        auto report = [i, n, log, tapMs, paintMs, closeMs, cancel](qint64 freeMs, qint64 chartMs) {
+        auto report = [i, n, log, tapMs, paintMs, closeMs, cancel, doneOnly, before](qint64 freeMs,
+                                                                                  qint64 chartMs) {
+          ChartCanvas* c = gFrame ? gFrame->GetPrimaryCanvas() : nullptr;
+          if (c && before > 0)
+            wxLogMessage("ocpnios test: instellingen-schaal %d: scale 1:%.0f before, 1:%.0f after, %+.3f %%",
+                         i + 1, c->GetCanvasScaleFactor() / before,
+                         c->GetCanvasScaleFactor() / c->GetVPScale(),
+                         (c->GetVPScale() / before - 1) * 100);
           wxLogMessage(
               "ocpnios test: instellingen-meten %d open tap %lld ms, painted %lld ms; %s %lld ms, "
               "free %lld ms, chart painted %lld ms",
               i + 1, (long long)tapMs, (long long)paintMs, cancel ? "Cancel" : "Done",
               (long long)closeMs, (long long)freeMs, (long long)chartMs);
-          MeasureSettings(i + 1, n, log);
+          MeasureSettings(i + 1, n, log, doneOnly);
         };
         auto freeMs = std::make_shared<qint64>(-1);
         QTimer::singleShot(0, qApp, [clock2, freeMs]() { *freeMs = clock2->elapsed(); });
@@ -691,6 +721,88 @@ bool ocpnios_TestAction(const wxString& name, Done log, OpenSettingsFn openSetti
       ParseAllENC(gFrame);
       log(true);
     });
+  } else if (name == "centreren") {
+    struct Jump { const char* what; double lat0, lon0, dlat, dlon; bool mark = false; };
+    // Far: more than half a canvas width at a canvas of about 20 km wide.
+    static const Jump kJumps[] = {
+        {"52N far N", 52, 3.5, 0.75, 0},     {"52N far S", 52, 3.5, -0.75, 0},
+        {"52N far E", 52, 3.5, 0, 1.2},      {"52N far W", 52, 3.5, 0, -1.2},
+        {"52N far NE", 52, 3.5, 0.5, 0.8},   {"52N far SW", 52, 3.5, -0.5, -0.8},
+        {"52N far NNW", 52, 3.5, 0.7, -0.2}, {"0N far N", 0, 3.5, 0.75, 0},
+        {"0N far S", 0, 3.5, -0.75, 0},      {"0N far E", 0, 3.5, 0, 0.75},
+        {"0N far W", 0, 3.5, 0, -0.75},      {"0N far NE", 0, 3.5, 0.5, 0.5},
+        {"52N short N", 52, 3.5, 0.02, 0},   {"60N far N", 60, 5, 0.75, 0},
+        // As the Route & Mark Manager and the route and track windows centre a mark.
+        {"52N far N (mark)", 52, 3.5, 0.75, 0, true}, {"0N far E (mark)", 0, 3.5, 0, 0.75, true}};
+    const int n = sizeof(kJumps) / sizeof(kJumps[0]);
+    auto step = std::make_shared<std::function<void(int)>>();
+    *step = [log, step, n](int k) {
+      ChartCanvas* cc = gFrame ? gFrame->GetPrimaryCanvas() : nullptr;
+      if (!cc || k == n) {
+        auto done = log;  // the closure, and its copy of log, goes with *step
+        *step = nullptr;
+        done(cc != nullptr);
+        return;
+      }
+      const Jump& j = kJumps[k];
+      const double ppm = cc->GetCanvasWidth() / 20000.;
+      cc->SetViewPoint(j.lat0, j.lon0, ppm, 0, cc->GetVPRotation());
+      cc->ReloadVP();
+      QTimer::singleShot(500, qApp, [k, j, ppm, step] {
+        ChartCanvas* cc = gFrame->GetPrimaryCanvas();
+        const double lat = j.lat0 + j.dlat, lon = j.lon0 + j.dlon;
+        if (j.mark)
+          gFrame->JumpToPosition(lat, lon);
+        else
+          gFrame->JumpToPosition(cc, lat, lon, ppm);
+        QTimer::singleShot(300, qApp, [cc, k, j, lat, lon, step] {
+          double d0;
+          Geodesic::GreatCircleDistBear(cc->GetVP().clon, cc->GetVP().clat, lon, lat, &d0);
+          QTimer::singleShot(1700, qApp, [cc, k, j, lat, lon, d0, step] {
+            double d;
+            Geodesic::GreatCircleDistBear(cc->GetVP().clon, cc->GetVP().clat, lon, lat, &d);
+            wxLogMessage("ocpnios test: centreren %s: target %.4f %.4f, centre %.5f %.5f, "
+                         "off %.0f m (after 0.3 s %.0f m), canvas %d px, %.0f m wide",
+                         j.what, lat, lon, cc->GetVP().clat, cc->GetVP().clon, d, d0,
+                         cc->GetCanvasWidth(), cc->GetCanvasWidth() / cc->GetVPScale());
+            (*step)(k + 1);
+          });
+        });
+      });
+    };
+    QTimer::singleShot(3000, qApp, [step] { (*step)(0); });
+  } else if (name == "kaartdb-herbouwen" || name == "kaartdb-afsluiten") {
+    const bool quit = name == "kaartdb-afsluiten";
+    const char* r = std::getenv("OCPNIOS_TEST_REPEAT");
+    const char* d = std::getenv("OCPNIOS_TEST_DELAY_MS");
+    const int rounds = quit ? 1 : (r ? std::max(1, atoi(r)) : 20);
+    const int delay = d ? std::max(0, atoi(d)) : 500;
+    auto round = std::make_shared<std::function<void(int)>>();
+    *round = [log, quit, rounds, delay, round](int k) {
+      if (k == rounds) {
+        QTimer::singleShot(3000, qApp, [log, round] {
+          wxLogMessage("ocpnios test: kaartdb rounds done, busy %d", ChartData && ChartData->IsBusy());
+          *round = nullptr;
+          log(true);
+        });
+        return;
+      }
+      MyFrame::StartRebuildChartDatabase();
+      // Vary the moment: early in the reading, in the middle and near its end.
+      static const int kWait[] = {50, 150, 300, 600, 1000};
+      const int wait = quit ? delay : kWait[k % 5];
+      QTimer::singleShot(wait, qApp, [quit, k, wait, round] {
+        wxLogMessage("ocpnios test: kaartdb round %d after %d ms, busy %d", k + 1, wait,
+                     ChartData && ChartData->IsBusy());
+        if (quit) {
+          extern void ocpnios_TestTerminate();
+          ocpnios_TestTerminate();
+          return;
+        }
+        (*round)(k + 1);
+      });
+    };
+    QTimer::singleShot(3000, qApp, [round] { (*round)(0); });
   } else if (name == "route-aanmaken") {
     MakeRoute([log](bool ok) { Settle(log, ok); });
   } else if (name == "route-aangemaakt") {
@@ -1051,6 +1163,22 @@ bool ocpnios_TestAction(const wxString& name, Done log, OpenSettingsFn openSetti
             Settle(log, true);
           });
         });
+  } else if (name == "alle-pictogrammen") {
+    // Every waypoint icon as a loose mark named after it, in a grid north-east of the own
+    // ship, in memory only (OCI-182: all icons at night in one view).
+    if (!pWayPointMan || !pSelect) return log(false), true;
+    const int n = pWayPointMan->GetNumIcons();
+    const double step = 0.0025;
+    for (int i = 0; i < n; i++) {
+      const wxString* key = pWayPointMan->GetIconKey(i);
+      if (!key) continue;
+      const double lat = gLat + step * (1 + i / 6), lon = gLon + step * 1.6 * (i % 6);
+      auto* wp = new RoutePoint(lat, lon, *key, *key, wxEmptyString);
+      wp->m_bIsolatedMark = true;
+      pSelect->AddSelectableRoutePoint(lat, lon, wp);
+    }
+    if (gFrame && gFrame->GetPrimaryCanvas()) gFrame->GetPrimaryCanvas()->Refresh(false);
+    Settle(log, n > 0);
   } else if (name == "tactics-merkpunt") {
     // Tactics' "Set Tactics Mark" from the chart menu, three times, 1 s apart (review of
     // 6e2079e: each time the previous mark is freed). In the log: the TacticsWP marks.
@@ -1130,20 +1258,25 @@ bool ocpnios_TestAction(const wxString& name, Done log, OpenSettingsFn openSetti
     wxTheApp->CallAfter([pi]() { pi->ShowPreferencesDialog(GetOCPNCanvasWindow()); });
     QTimer::singleShot(3000, qApp, [log]() { log(true); });
   } else if (name == "tactics-rij" || name == "tactics-kolom") {
+    // OCPNIOS_TEST_PLUGIN=dashboard: the same for another panel plugin (OCI-236).
+    const char* other = std::getenv("OCPNIOS_TEST_PLUGIN");
+    const wxString want = other ? wxString(other).Lower() : wxString("tactics");
     opencpn_plugin* tactics = nullptr;
     if (const ArrayOfPlugIns* arr = PluginLoader::GetInstance()->GetPlugInArray())
       for (unsigned k = 0; k < arr->GetCount(); k++)
-        if ((*arr)[k]->m_pplugin && (*arr)[k]->m_common_name.Lower().Contains("tactics"))
+        if ((*arr)[k]->m_pplugin && (*arr)[k]->m_common_name.Lower().Contains(want))
           tactics = (*arr)[k]->m_pplugin;
     if (!tactics) return log(false), true;
     const int style = name == "tactics-rij" ? 1 : 0;
     // OCPNIOS_TEST_TACTICS_TOOL=1: first the panel shown with its toolbar button.
     const bool tool = std::getenv("OCPNIOS_TEST_TACTICS_TOOL") != nullptr;
-    if (tool) wxLogMessage("ocpnios test: tactics tool %d", ocpnios_TestToolbar("tactics_pi") ? 1 : 0);
-    QTimer::singleShot(tool ? 5000 : 0, qApp, [tactics]() {
+    if (tool) wxLogMessage("ocpnios test: tactics tool %d", ocpnios_TestToolbar((want + "_pi").ToStdString().c_str()) ? 1 : 0);
+    // OCPNIOS_TEST_DELAY=<ms>: that much later, e.g. once position data come in.
+    const int later = std::getenv("OCPNIOS_TEST_DELAY") ? std::atoi(std::getenv("OCPNIOS_TEST_DELAY")) : 0;
+    QTimer::singleShot(later + (tool ? 5000 : 0), qApp, [tactics]() {
       wxTheApp->CallAfter([tactics]() { tactics->ShowPreferencesDialog(GetOCPNCanvasWindow()); });
     });
-    QTimer::singleShot(tool ? 9000 : 4000, qApp, [log, style]() {
+    QTimer::singleShot(later + (tool ? 9000 : 4000), qApp, [log, style]() {
       const bool ok = ocpnios_TestQuickLayout(style);
       wxLogMessage("ocpnios test: tactics layout %d %s", style, ok ? "done" : "no quick screen");
       QTimer::singleShot(3000, qApp, [log, ok]() { log(ok); });
@@ -1274,7 +1407,7 @@ bool ocpnios_TestAction(const wxString& name, Done log, OpenSettingsFn openSetti
       const bool on = !std::getenv("OCPNIOS_TEST_PLUGIN_OFF");
       TogglePlugin(part, on, [log, part, before](bool ok) {
         if (!ok) return log(false);
-        Press(ButtonLabelled("Done", "opencpn"));
+        Press(ButtonLabelled(ocpnios_DoneText()));
         QTimer::singleShot(4000, qApp, [log, part, before]() {
           QStringList opened;
           for (QWidget* top : QApplication::topLevelWidgets())
@@ -1294,6 +1427,70 @@ bool ocpnios_TestAction(const wxString& name, Done log, OpenSettingsFn openSetti
     });
   } else if (name == "instellingen-meten") {
     MeasureSettings(0, 5, log);
+  } else if (name == "kaartgroep") {
+    ChartCanvas* cc = gFrame ? gFrame->GetPrimaryCanvas() : nullptr;
+    if (!cc || !ChartData || !g_pGroupArray || ChartData->GetChartTableEntries() < 2)
+      return log(false), true;
+    // Chart A, and chart B from another directory.
+    const int a = 0;
+    const wxString dirA = wxPathOnly(ChartData->GetDBChartFileName(a));
+    int b = -1;
+    for (int i = 1; i < ChartData->GetChartTableEntries() && b < 0; i++)
+      if (wxPathOnly(ChartData->GetDBChartFileName(i)) != dirA) b = i;
+    if (b < 0) return log(false), true;
+    const wxString dirB = wxPathOnly(ChartData->GetDBChartFileName(b));
+    for (const wxString& dir : {dirA, dirB}) {
+      auto* group = new ChartGroup;
+      group->m_group_name = dir.AfterLast('/');
+      ChartGroupElement element{dir};
+      group->m_element_array.push_back(std::move(element));
+      g_pGroupArray->Add(group);
+    }
+    ChartData->ApplyGroupArray(g_pGroupArray);
+    const int groupA = (int)g_pGroupArray->GetCount() - 1, groupB = groupA + 1;
+    // Over the middle of chart A, zoomed out to 1:OCPNIOS_TEST_SCALE (default 1:500000).
+    const ChartTableEntry& e = ChartData->GetChartTableEntry(a);
+    const double lat = (e.GetLatMax() + e.GetLatMin()) / 2, lon = (e.GetLonMax() + e.GetLonMin()) / 2;
+    const char* v = std::getenv("OCPNIOS_TEST_SCALE");
+    const double start = v && std::atof(v) > 0 ? std::atof(v) : 500000;
+    gFrame->JumpToPosition(cc, lat, lon, cc->GetCanvasScaleFactor() / start);
+    auto state = [cc](const char* what) {
+      const int ref = cc->GetQuiltReferenceChartIndex();
+      wxLogMessage("ocpnios test: kaartgroep %s: 1:%.0f, reference chart %d (1:%d)", what,
+                   cc->GetCanvasScaleFactor() / cc->GetVPScale(), ref,
+                   ref >= 0 ? ChartData->GetDBChartScale(ref) : 0);
+    };
+    wxLogMessage("ocpnios test: kaartgroep A %s (chart %d, 1:%d), B %s (chart %d, 1:%d)",
+                 dirA.AfterLast('/'), a, ChartData->GetDBChartScale(a), dirB.AfterLast('/'), b,
+                 ChartData->GetDBChartScale(b));
+    // As the chart menu does (canvas_menu.cpp): SetGroupIndex, then redraw.
+    auto to = [cc](int index) {
+      cc->SetGroupIndex(index);
+      cc->InvalidateGL();
+      cc->Refresh(false);
+    };
+    QTimer::singleShot(2000, qApp, [=]() {
+      state("start, all charts");
+      to(groupA);
+      state("group A");
+      QTimer::singleShot(4000, qApp, [=]() {
+        to(groupB);
+        state("group B");
+        QTimer::singleShot(4000, qApp, [=]() {
+          to(0);
+          state("all charts again");
+          log(true);
+        });
+      });
+    });
+  } else if (name == "instellingen-schaal") {
+    ChartCanvas* cc = gFrame ? gFrame->GetPrimaryCanvas() : nullptr;
+    if (const char* v = std::getenv("OCPNIOS_TEST_SCALE"); v && cc && std::atof(v) > 0) {
+      cc->SetVPScale(cc->GetCanvasScaleFactor() / std::atof(v));
+      wxLogMessage("ocpnios test: instellingen-schaal start at 1:%.0f",
+                   cc->GetCanvasScaleFactor() / cc->GetVPScale());
+    }
+    MeasureSettings(0, 5, log, true);
   } else if (name == "grib-openen") {
     OpenGribFile("noordzee_gfs.grb2", log);
   } else if (name == "grib-ophalen") {

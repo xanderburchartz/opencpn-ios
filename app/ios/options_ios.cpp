@@ -1031,6 +1031,11 @@ void IosVersionCopy(wxStaticText* ver, wxStaticText* port) {
 }
 
 static void IosChartDisplayForm(options* o);  // below
+static void IosCrashCard(wxWindow* page, wxBoxSizer* col);
+static wxWeakRef<wxCheckBox> s_crashAuto;
+bool ocpnios_CrashAutoAvailable();  // crash_report.mm
+bool ocpnios_CrashAuto();
+void ocpnios_SetCrashAuto(bool on);
 static void IosScreenForm(options* o);
 static void IosMovedSettings(options* o, wxListbook* lb);
 static void IosOwnShipAisForm(wxListbook* lb);
@@ -1095,6 +1100,7 @@ void options::IosApplyLook() {
       repair->Add(rebuild, 0, wxEXPAND | wxALL, 4);
       repair->GetStaticBox()->Lower();
       col->Add(repair, 0, wxEXPAND | wxTOP, 16);
+      if (ocpnios_CrashAutoAvailable()) IosCrashCard(pg, col);
       // The text in the middle of its card, as in an iOS cell: wx keeps a heading line
       // free at the top of the box (also without a heading), the style sheet a fixed
       // 30 pt; the card starts as far above the button as it ends below it.
@@ -1234,6 +1240,7 @@ void ocpnios_SheetLook(wxWindow* root);  // app/ios/fit_width.cpp
 
 void options::IosApplyLayout() {
   if (!m_pListbook) return;
+  if (s_crashAuto) s_crashAuto->SetValue(ocpnios_CrashAuto());
   {
     // Colour scheme changed while Options was closed: reapply the style.
     // The look (light, dark, dusk, night), not only dark or not: dusk and dark differ in
@@ -1744,6 +1751,7 @@ static wxSizer* IosParentSizer(wxSizer* root, wxSizer* target) {
 }
 
 wxString ocpnios_Tr(const char* en, const char* nl);  // ios_tr.cpp
+wxString ocpnios_DoneText();  // ios_tr.cpp
 static wxString IosText(const char* en, const char* nl) { return ocpnios_Tr(en, nl); }
 
 // While it lives: a quit (QEvent::Quit, or a close of a window) is held, and the ENC
@@ -2910,6 +2918,23 @@ struct IosForm {
   }
 };
 }  // namespace
+
+// "Crash Reports" on About and Repair: the answer to the question at the first start
+// (crash_report.mm), to be changed here. Counts at once, as every setting.
+static void IosCrashCard(wxWindow* page, wxBoxSizer* col) {
+  auto* box = new wxStaticBoxSizer(wxVERTICAL, page, IosText("Crash Reports", "Crashrapporten"));
+  auto* sw = new wxCheckBox(page, wxID_ANY, IosText("Send Automatically", "Automatisch sturen"));
+  sw->SetValue(ocpnios_CrashAuto());
+  sw->Bind(wxEVT_CHECKBOX, [](wxCommandEvent& e) { ocpnios_SetCrashAuto(e.IsChecked()); });
+  s_crashAuto = sw;
+  box->Add(sw, 0, wxEXPAND | wxALL, 4);
+  box->GetStaticBox()->Lower();
+  col->Add(box, 0, wxEXPAND | wxTOP, 16);
+  // In the page's own column: in a sizer of its own the note got a card around it.
+  IosForm f{nullptr, page, col, {}};
+  f.Note(IosText("After an unexpected stop a report goes to the developer at the next start. Your position, routes and charts are not sent.",
+                 "Na een onverwachte stop gaat bij de volgende start een rapport naar de ontwikkelaar. Je positie, routes en kaarten worden niet meegestuurd."));
+}
 
 void ocpnios_OpenCm93Offset();  // dialogs_ios.cpp
 
@@ -4448,6 +4473,7 @@ static void IosChartsHub(options* o, wxWindow* page) {
 }
 
 void ocpnios_FitRowHeights(wxWindow* root);  // fit_width.cpp
+bool ocpnios_IsChartList(wxWindow* w);       // fit_width.cpp
 
 // Every one-line row of a card 44 pt high, as in the iOS Settings app (Xander, iPhone 17
 // Pro Max, 28 Nov 2026: "rijhoogtes"). The rows were laid out with a 4 to 6 pt border
@@ -4720,6 +4746,7 @@ void options::IosFitPage(wxWindow* page) {
   };
   std::function<void(wxWindow*)> visit = [&](wxWindow* w) {
     for (wxWindow* c : w->GetChildren()) {
+      if (ocpnios_IsChartList(c)) continue;  // its rows wrap themselves (OCI-220)
       // Inputs next to a text no wider than ~28% (choices: see above).
       if ((dynamic_cast<wxTextCtrl*>(c) || dynamic_cast<wxSpinCtrl*>(c)) &&
           !dynamic_cast<wxComboBox*>(c) && inSharedRow(c) && c->GetSize().x > fieldW &&
@@ -5376,7 +5403,7 @@ void options::IosMoveButtonsToHeader(int border_size) {
   m_OK_Cancel_Apply_buttons->Detach(m_OKButton);
   m_OK_Cancel_Apply_buttons->Detach(m_CancelButton);
   m_OK_Cancel_Apply_buttons->Detach(m_ApplyButton);
-  m_OKButton->SetLabel(wxGetTranslation("Done", "opencpn"));
+  m_OKButton->SetLabel(ocpnios_DoneText());
   {
     wxFont bf = m_OKButton->GetFont();
     bf.SetWeight(wxFONTWEIGHT_BOLD);

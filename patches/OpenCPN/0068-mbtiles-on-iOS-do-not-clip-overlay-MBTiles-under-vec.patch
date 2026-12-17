@@ -1,5 +1,5 @@
 From 0cbe9f671b94cd57eeeb747b46692099d5cf207f Mon Sep 17 00:00:00 2001
-From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 04:35:28 +0100
 Subject: [PATCH] mbtiles: on iOS, do not clip overlay MBTiles under vector
  charts

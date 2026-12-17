@@ -4,8 +4,10 @@
 // the user did. So the app keeps, on disk, the last 50 actions (menu, toolbar, button,
 // window opened or closed, colour scheme, foreground and background, text size,
 // orientation, memory warning), and at the next start after an unexpected stop it offers
-// a report in an iOS sheet: Share, Open as GitHub issue, Not now. Nothing is sent without
-// the user's tap; there is no server and no third party.
+// a report in an iOS sheet: Share, Open as GitHub issue, Not now. Or, after one question at
+// the start (OCI-215), reports go to the developer by themselves (crash_send.mm): only in a
+// build that can send, and only after OK; the switch is in Settings > About and Repair.
+// Without that consent nothing is sent without the user's tap.
 //
 // How a stop is known:
 //  - a signal (SIGSEGV, SIGABRT, ...): our handler writes the signal and the raw return
@@ -37,7 +39,8 @@
 //
 // Test (own tests only, OCPNIOS_TEST_CONFIG=1): write segv, segv2, raise, kill, abort, exception,
 // mx or mxlate into Documents/ocpnios_test_crash; mx reads Documents/ocpnios_test_mx.json as a MetricKit
-// payload. OCPNIOS_NO_CRASHREPORT=1 or OCPNIOS_TEST_SCREEN: no sheet (the report waits).
+// payload. "deliver" tries a waiting report again, "text" writes it to
+// Documents/ocpnios_test_report.txt. OCPNIOS_NO_CRASHREPORT=1 or OCPNIOS_TEST_SCREEN: no sheet (the report waits).
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #import <MetricKit/MetricKit.h>
@@ -79,8 +82,10 @@
 #include <QRegularExpression>
 #include <QScreen>
 #include <QStringList>
+#include <QSet>
 #include <QTimeZone>
 #include <QTimer>
+#include <QUuid>
 #include <QWidget>
 
 #include <wx/app.h>
@@ -88,6 +93,7 @@
 #include <wx/event.h>
 #include <wx/eventfilter.h>
 #include <wx/log.h>
+#include <wx/intl.h>
 #include <wx/menu.h>
 #include <wx/stockitem.h>
 #include <wx/string.h>
@@ -95,12 +101,14 @@
 
 #include "color_scheme.h"
 #include "crash_report.h"
+#include "crash_send.h"
 
 #if __has_feature(objc_arc)
 #error "crash_report.mm assumes manual reference counting (no ARC)"
 #endif
 
 wxString ocpnios_Tr(const char* en, const char* nl);  // ios_tr.cpp
+void ocpnios_StyleAlert(UIAlertController* alert);    // alert_ios.mm
 
 namespace {
 
@@ -245,7 +253,85 @@ void AddCrumb(const QString& text) {
   SaveCrumbs();
 }
 
+// ---- what may be in a report --------------------------------------------------------------
+
+// Every text of the interface in this language, as Sanitize writes it: the originals and the
+// translations of all catalogues in the app. A label that is not one of them can be a name the
+// user gave (a route, a boat, a chart) and stays out of the report.
+const QSet<QString>& InterfaceTexts() {
+  static QSet<QString> texts;
+  static QString forLang;
+  const wxLocale* l = wxGetLocale();
+  const QString lang = l ? QString::fromUtf8(l->GetCanonicalName().utf8_str().data()) : QString("en");
+  if (forLang == lang) return texts;
+  forLang = lang;
+  texts.clear();
+  // Windows named after the app.
+  texts << "opencpn";
+  const QString root = QString::fromNSString(NSBundle.mainBundle.resourcePath) + "/SharedSupport/locale/";
+  // Dutch for the originals, which every catalogue has; English has no catalogue of its own.
+  QStringList langs = {"nl", lang, lang.section('_', 0, 0)};
+  langs.removeDuplicates();
+  for (const QString& lg : langs) {
+    const QString dir = root + lg + "/LC_MESSAGES/";
+    DIR* d = opendir(dir.toUtf8().constData());
+    if (!d) continue;
+    while (dirent* e = readdir(d)) {
+      QByteArray mo;
+      const QString name = QString::fromUtf8(e->d_name);
+      if (!name.endsWith(".mo") || !ReadAll(dir + name, &mo)) continue;
+      // A gettext catalogue: magic, revision, count, offsets of the two tables of
+      // (length, offset). Little endian, as msgfmt writes it here.
+      auto u32 = [&mo](qsizetype at) -> quint32 {
+        if (at < 0 || at + 4 > mo.size()) return 0;
+        quint32 v;
+        std::memcpy(&v, mo.constData() + at, 4);
+        return v;
+      };
+      if (u32(0) != 0x950412de) continue;
+      const quint32 n = u32(8);
+      for (const quint32 table : {u32(12), u32(16)}) {
+        if (table == u32(16) && lg == "nl" && !lang.startsWith("nl")) continue;
+        for (quint32 i = 0; i < n; i++) {
+          const qsizetype len = u32(qsizetype(table) + 8 * qsizetype(i)), off = u32(qsizetype(table) + 8 * qsizetype(i) + 4);
+          if (!len || len > 200 || off + len > mo.size()) continue;
+          QByteArray t = mo.mid(off, len);
+          if (const auto ctx = t.indexOf('\4'); ctx >= 0) t = t.mid(ctx + 1);
+          for (const QByteArray& one : t.split('\0')) texts << Sanitize(QString::fromUtf8(one)).toLower();
+        }
+      }
+    }
+    closedir(d);
+  }
+  texts.remove(QString());
+  return texts;
+}
+
+// "12-05 08:10:02 open: Harbour" -> "12-05 08:10:02 open: (not shown)".
+QString SafeCrumb(const QString& line) {
+  static const QRegularExpression label(
+      QStringLiteral("^(\\S+ \\S+ (?:tool|menu|button|open|close): )(.*?)( \\(x\\d+\\))?$"));
+  static const QRegularExpression byNumber(QStringLiteral("^id -?\\d+$"));
+  const auto m = label.match(line);
+  if (!m.hasMatch() || byNumber.match(m.captured(2)).hasMatch()) return line;
+  if (InterfaceTexts().contains(m.captured(2).toLower())) return line;
+  return m.captured(1) + "(not shown)" + m.captured(3);
+}
+
+// MetricKit's line about the memory at the fault goes on with a table of regions, which can
+// name a mapped file (a chart): only its first sentence, and no path.
+QString SafeMx(QString line) {
+  if (line.startsWith("memory: ") || line.startsWith("termination: ")) {
+    line = line.section('\n', 0, 0);
+    if (const auto i = line.indexOf("REGION TYPE"); i >= 0) line.truncate(i);
+    if (const auto i = line.indexOf('/'); i >= 0) line = line.left(i) + QStringLiteral("\u2026");
+  }
+  return line.trimmed();
+}
+
 // ---- the report -------------------------------------------------------------------------
+
+QString NewId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
 
 // The report in parts, so the GitHub link can leave out stack lines when it gets too long.
 struct Report {
@@ -254,6 +340,7 @@ struct Report {
   QStringList sigStack;  // from our signal handler
   QStringList mx;        // MetricKit: cause and stack, empty when not (yet) delivered
   QString title;         // for the GitHub issue
+  QString id;            // of its own, for the sender
   QString crashTime;     // ISO, UTC
   QStringList mxSeen;    // fingerprints of the MetricKit diagnoses in mx
   QString build;         // CFBundleVersion of the run that stopped
@@ -268,11 +355,13 @@ struct Report {
     return false;
   }
 
+  // The one place that makes the text: for the sheet, GitHub and the sender alike. No
+  // position, route or chart may be in it (InterfaceTexts).
   QString Text(int stackLines = 1000, int crumbLines = 1000) const {
     QStringList out;
     out << head << "" << "Last actions (UTC):";
     const int c0 = std::max(0, static_cast<int>(crumbs.size()) - crumbLines);
-    for (int i = c0; i < crumbs.size(); i++) out << crumbs[i];
+    for (int i = c0; i < crumbs.size(); i++) out << SafeCrumb(crumbs[i]);
     if (crumbs.isEmpty()) out << "(none)";
     if (!sigStack.isEmpty()) {
       out << "" << "Stack (signal handler):";
@@ -284,7 +373,7 @@ struct Report {
     if (mx.isEmpty()) {
       out << "MetricKit: not yet available";
     } else {
-      for (int i = 0; i < mx.size() && i < stackLines + 8; i++) out << mx[i];
+      for (int i = 0; i < mx.size() && i < stackLines + 8; i++) out << SafeMx(mx[i]);
       if (mx.size() > stackLines + 8) out << "(shortened)";
     }
     return out.join('\n');
@@ -296,6 +385,7 @@ struct Report {
             {"sigStack", QJsonArray::fromStringList(sigStack)},
             {"mx", QJsonArray::fromStringList(mx)},
             {"title", title},
+            {"id", id},
             {"crashTime", crashTime},
             {"mxSeen", QJsonArray::fromStringList(mxSeen)},
             {"build", build},
@@ -315,6 +405,8 @@ struct Report {
     r.sigStack = list("sigStack");
     r.mx = list("mx");
     r.title = o.value("title").toString();
+    r.id = o.value("id").toString();
+    if (r.id.isEmpty()) r.id = NewId();  // of a build before OCI-215
     r.crashTime = o.value("crashTime").toString();
     r.mxSeen = list("mxSeen");
     r.build = o.value("build").toString();
@@ -368,6 +460,7 @@ QStringList CrumbsForReport(const QStringList& stored) {
 Report NewReport(const QString& cause, const QString& when, const QString& build) {
   Report r;
   r.valid = true;
+  r.id = NewId();
   r.crashTime = when;
   r.build = build;
   const QString commit = Info(@"OCPNiOSCommit");
@@ -796,23 +889,28 @@ bool Fits(const QString& build, int sig, const QString& appOffset, const QString
   return when >= begin.addSecs(-3600) && when <= end.addSecs(3600);
 }
 
-// The report answered last (answered.txt): start of that run, its time and build.
+// A report answered or sent (answered.txt, the last 20): start of that run, its time and build.
 struct LastAnswer {
   QDateTime at;
   QString crashTime, build, appOffset;
   int sig = 0;
 };
-LastAnswer ReadLastAnswer() {
+// Newest first, five lines each.
+std::vector<LastAnswer> ReadAnswers() {
   QByteArray data;
   ReadAll(g_dir + "answered.txt", &data);
   const QStringList l = QString::fromUtf8(data).split('\n');
-  LastAnswer a;
-  if (l.size() > 0) a.at = QDateTime::fromString(l[0].trimmed(), Qt::ISODate);
-  if (l.size() > 1) a.crashTime = l[1].trimmed();
-  if (l.size() > 2) a.build = l[2].trimmed();
-  if (l.size() > 3) a.sig = l[3].trimmed().toInt();
-  if (l.size() > 4) a.appOffset = l[4].trimmed();
-  return a;
+  std::vector<LastAnswer> all;
+  for (int i = 0; i + 4 < l.size(); i += 5) {
+    LastAnswer a;
+    a.at = QDateTime::fromString(l[i].trimmed(), Qt::ISODate);
+    a.crashTime = l[i + 1].trimmed();
+    a.build = l[i + 2].trimmed();
+    a.sig = l[i + 3].trimmed().toInt();
+    a.appOffset = l[i + 4].trimmed();
+    all.push_back(a);
+  }
+  return all;
 }
 
 void ShowSheetSoon();
@@ -843,7 +941,7 @@ void OnMxPayload(NSDictionary* payload, const QDateTime& begin, const QDateTime&
   wxLogMessage("ocpnios crash report: MetricKit payload %s .. %s, %d crash, %d hang",
                begin.toString(Qt::ISODate).toUtf8().constData(), end.toString(Qt::ISODate).toUtf8().constData(),
                int(crashes.count), int(hangs.count));
-  const LastAnswer last = ReadLastAnswer();
+  const std::vector<LastAnswer> answers = ReadAnswers();
   bool changed = false, added = false, queued = false;
   for (NSDictionary* c in crashes) {
     if (![c isKindOfClass:[NSDictionary class]]) continue;
@@ -865,8 +963,11 @@ void OnMxPayload(NSDictionary* payload, const QDateTime& begin, const QDateTime&
       continue;
     }
     // The stop of a report already answered, or a crash from before that answer.
-    if (Fits(last.build, last.sig, last.appOffset, last.crashTime, c, begin, end)) continue;
-    if (last.at.isValid() && end.isValid() && end < last.at) continue;
+    if (std::any_of(answers.begin(), answers.end(), [&](const LastAnswer& a) {
+          return Fits(a.build, a.sig, a.appOffset, a.crashTime, c, begin, end);
+        }))
+      continue;
+    if (!answers.empty() && answers[0].at.isValid() && end.isValid() && end < answers[0].at) continue;
     // A crash only MetricKit saw (in the background, or not matched): a report of its own.
     Report r = NewReport("crash reported by iOS (MetricKit)", end.toString(Qt::ISODate),
                          Meta(meta, @"appBuildVersion"));
@@ -1151,15 +1252,20 @@ namespace {
 OcpnCrashReportController* g_sheet = nil;  // retained while shown
 
 void ShowSheet();
+void Deliver();
 
 void Answered(const char* how) {
   if (!g_pending.valid) return;
   wxLogMessage("ocpnios crash report: %s", how);
   // This run's start, and the time and build of the stop: a MetricKit diagnosis of the
-  // same stop that comes later is not offered again (OnMxPayload).
+  // same stop that comes later is not offered or sent again (OnMxPayload).
+  QByteArray old;
+  ReadAll(g_dir + "answered.txt", &old);
+  const QStringList lines = QString::fromUtf8(old).split('\n');
   WriteAtomic(g_dir + "answered.txt",
               (g_sessionStart.toString(Qt::ISODate) + '\n' + g_pending.crashTime + '\n' + g_pending.build + '\n' +
-               QString::number(g_pending.sig) + '\n' + g_pending.appOffset + '\n')
+               QString::number(g_pending.sig) + '\n' + g_pending.appOffset + '\n' +
+               (lines.size() > 5 ? lines.mid(0, 19 * 5).join('\n') + (lines.size() > 19 * 5 ? "\n" : "") : QString()))
                   .toUtf8());
   g_pending = Report();
   [g_sheet autorelease];
@@ -1172,7 +1278,7 @@ void Answered(const char* how) {
   g_pending = g_queue.takeFirst();
   SavePending();
   SaveQueue();
-  QTimer::singleShot(1500, qApp, [] { ShowSheet(); });
+  QTimer::singleShot(1500, qApp, [] { Deliver(); });
 }
 
 void SheetGone(OcpnCrashReportController* c) {
@@ -1249,10 +1355,136 @@ void ShowSheet() {
   [top presentViewController:nav animated:YES completion:nil];
 }
 
+// ---- automatic reports (OCI-215) ------------------------------------------------------------
+
+NSString* const kAutoKey = @"ocpnios_crash_auto";  // 1 OK, 2 not; absent: not asked yet
+enum class Auto { kUnasked, kOn, kOff };
+
+Auto AutoState() {
+  switch ([NSUserDefaults.standardUserDefaults integerForKey:kAutoKey]) {
+    case 1: return Auto::kOn;
+    case 2: return Auto::kOff;
+    default: return Auto::kUnasked;
+  }
+}
+
+bool g_sending = false;
+bool g_waited = false;      // MetricKit had its chance in this run
+bool g_askedNow = false;    // answered in this run
+
+void Retry() {
+  static QTimer* t = nullptr;
+  if (!t) {
+    t = new QTimer(qApp);
+    t->setSingleShot(true);
+    QObject::connect(t, &QTimer::timeout, qApp, [] { Deliver(); });
+  }
+  t->start(10 * 60 * 1000);
+}
+
+void SendPending() {
+  if (g_sending) return;
+  g_sending = true;
+  SavePending();  // with its id, so that a second attempt is the same report
+  ocpnios_CrashSender()->Send(
+      {g_pending.id, g_pending.title, g_pending.build, g_pending.Text()}, [](CrashSendResult r) {
+        g_sending = false;
+        switch (r) {
+          case CrashSendResult::kSent: Answered("sent"); break;
+          case CrashSendResult::kNoAccount:
+            wxLogMessage("ocpnios crash report: no iCloud account, the sheet instead");
+            ShowSheet();
+            break;
+          default:
+            wxLogMessage("ocpnios crash report: %s, kept for later",
+                         r == CrashSendResult::kOffline ? "no internet" : "not sent");
+            Retry();
+        }
+      });
+}
+
+// The open report: sent, or offered in the sheet. With three or fewer waiting each comes here
+// in turn (Answered).
+void Deliver() {
+  if (!g_pending.valid || Suppressed()) return;
+  if (!ocpnios_CrashSender()) return ShowSheet();
+  switch (AutoState()) {
+    case Auto::kUnasked: return;  // after the question (AskAuto)
+    case Auto::kOff:
+      // Not right after "Don't Send": at the next start.
+      if (!g_askedNow) ShowSheet();
+      return;
+    case Auto::kOn: break;
+  }
+  // MetricKit's diagnosis comes just after the start and then goes with the report. Not with
+  // more reports waiting: the app may stop again before that.
+  if (!g_waited && !g_pending.HasMxCrash() && g_queue.isEmpty()) {
+    g_waited = true;
+    QTimer::singleShot(5000, qApp, [] { Deliver(); });
+    return;
+  }
+  SendPending();
+}
+
+// Nothing else on screen: no sheet, alert, menu or dialog of OpenCPN (the welcome text with
+// the licence comes first), and nothing coming or going.
+bool ScreenFree() {
+  if (QGuiApplication::applicationState() != Qt::ApplicationActive || QApplication::activePopupWidget()) return false;
+  const QSize screen = QGuiApplication::primaryScreen() ? QGuiApplication::primaryScreen()->size() : QSize();
+  for (QWidget* w : QApplication::topLevelWidgets()) {
+    if (!w->isVisible()) continue;
+    if (w->isModal()) return false;
+    // Not a small panel that stays on the chart (an autopilot's): the question would never come.
+    if ((w->windowType() == Qt::Dialog || w->windowType() == Qt::Sheet) &&
+        4 * w->width() * w->height() > screen.width() * screen.height())
+      return false;
+  }
+  UIViewController* top = TopController();
+  return top && !top.presentingViewController && !top.isBeingPresented && !top.isBeingDismissed;
+}
+
+void AskAuto() {
+  if (!ocpnios_CrashSender() || AutoState() != Auto::kUnasked || Suppressed()) return;
+  static int free = 0;
+  free = ScreenFree() ? free + 1 : 0;
+  if (free < 2) {  // twice in a row: not in the moment between two windows
+    QTimer::singleShot(1000, qApp, [] { AskAuto(); });
+    return;
+  }
+  NSString* message = [@[
+    T("If OpenCPN stops unexpectedly, the app sends a report to the developer at the next start: what went wrong, the type of device and the last buttons and menus used.",
+      "Stopt OpenCPN onverwacht, dan stuurt de app bij de volgende start een rapport naar de ontwikkelaar: wat er misging, het type toestel en de laatste knoppen en menu's."),
+    T("Your position, routes and charts are not sent.", "Je positie, routes en kaarten worden niet meegestuurd."),
+    T("This helps me a lot and I really appreciate it!", "Je helpt me hier erg mee en ik waardeer het enorm!")
+  ] componentsJoinedByString:@"\n\n"];
+  UIAlertController* alert =
+      [UIAlertController alertControllerWithTitle:T("Send crash reports automatically?",
+                                                    "Crashrapporten automatisch sturen?")
+                                          message:message
+                                   preferredStyle:UIAlertControllerStyleAlert];
+  auto answer = [](bool on) {
+    [NSUserDefaults.standardUserDefaults setInteger:on ? 1 : 2 forKey:kAutoKey];
+    wxLogMessage("ocpnios crash report: automatic %s", on ? "on" : "off");
+    g_askedNow = true;
+    Deliver();
+  };
+  [alert addAction:[UIAlertAction actionWithTitle:T("Don't Send", "Niet sturen")
+                                            style:UIAlertActionStyleCancel
+                                          handler:^(UIAlertAction*) { answer(false); }]];
+  UIAlertAction* ok = [UIAlertAction actionWithTitle:@"OK"
+                                               style:UIAlertActionStyleDefault
+                                             handler:^(UIAlertAction*) { answer(true); }];
+  [alert addAction:ok];
+  alert.preferredAction = ok;
+  ocpnios_StyleAlert(alert);
+  wxLogMessage("ocpnios crash report: question shown");
+  [TopController() presentViewController:alert animated:YES completion:nil];
+}
+
 // A moment after the start, so the chart is on screen and MetricKit had its chance.
 void ShowSheetSoon() {
   if (!g_started) return;  // ocpnios_CrashReportStart shows it
-  QTimer::singleShot(1500, qApp, [] { ShowSheet(); });
+  QTimer::singleShot(1500, qApp, [] { Deliver(); });
 }
 
 // ---- the actions --------------------------------------------------------------------------
@@ -1337,6 +1569,8 @@ void ObserveApp() {
               usingBlock:^(NSNotification*) {
                 SetRunning(true);
                 AddCrumb("active");
+                // Back in the app, perhaps with internet now: a report that waits.
+                if (g_started && ocpnios_CrashSender() && AutoState() == Auto::kOn && !g_sheet) ShowSheetSoon();
               }];
   [nc addObserverForName:UIApplicationWillResignActiveNotification object:nil queue:q
               usingBlock:^(NSNotification*) {
@@ -1576,6 +1810,10 @@ void TestHook() {
     } else if (what == "dismiss" && g_sheet) {
       // The sheet closed by someone else, without an answer (another window took over).
       [g_sheet.navigationController.presentingViewController dismissViewControllerAnimated:YES completion:nil];
+    } else if (what == "deliver") {
+      Deliver();
+    } else if (what == "text" && g_pending.valid) {
+      WriteAtomic(HomeDocuments() + "/ocpnios_test_report.txt", g_pending.Text().toUtf8());
     } else if (what == "url" && g_pending.valid) {
       WriteAtomic(HomeDocuments() + "/ocpnios_test_issue_url.txt",
                   QString::fromNSString(IssueUrl()).toUtf8());
@@ -1612,5 +1850,29 @@ void ocpnios_CrashReportStart() {
   if (g_pending.valid) {
     wxLogMessage("ocpnios crash report: pending");
     ShowSheetSoon();
+  }
+  QTimer::singleShot(2000, qApp, [] { AskAuto(); });
+}
+
+// For Settings > About and Repair (options_ios.cpp).
+bool ocpnios_CrashAutoAvailable() { return ocpnios_CrashSender() != nullptr; }
+
+bool ocpnios_CrashAuto() { return AutoState() == Auto::kOn; }
+
+// Off: nothing goes any more, also not the reports that still waited.
+void ocpnios_SetCrashAuto(bool on) {
+  if (!ocpnios_CrashSender() || on == ocpnios_CrashAuto()) return;
+  [NSUserDefaults.standardUserDefaults setInteger:on ? 1 : 2 forKey:kAutoKey];
+  wxLogMessage("ocpnios crash report: automatic %s (Settings)", on ? "on" : "off");
+  if (on) {
+    Deliver();
+    return;
+  }
+  ocpnios_CrashSender()->Cancel();
+  g_sending = false;
+  while (g_pending.valid) {
+    const bool more = !g_queue.isEmpty();
+    Answered("dropped");
+    if (!more) break;
   }
 }

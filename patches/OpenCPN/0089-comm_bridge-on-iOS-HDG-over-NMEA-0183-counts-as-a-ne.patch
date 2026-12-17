@@ -1,5 +1,5 @@
 From 81d920a28873df93434490c70a48d815d2b5e80d Mon Sep 17 00:00:00 2001
-From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
 Date: Sun, 13 Dec 2026 00:04:25 +0100
 Subject: [PATCH] comm_bridge: on iOS, HDG over NMEA 0183 counts as a new true
  heading

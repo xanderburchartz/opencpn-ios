@@ -609,3 +609,35 @@ Replace %1		Sustituir %1	Remplacer %1	%1 ersetzen	Ersätt %1	Sostituisci %1
 Start recording		Iniciar grabación	Démarrer l’enregistrement	Aufzeichnung starten	Starta inspelning	Avvia registrazione
 Stop recording		Detener grabación	Arrêter l’enregistrement	Aufzeichnung stoppen	Stoppa inspelning	Interrompi registrazione
 Hide Keyboard		Ocultar teclado	Masquer le clavier	Tastatur ausblenden	Dölj tangentbord	Nascondi tastiera
+Send crash reports automatically?		¿Enviar informes de fallos automáticamente?	Envoyer les rapports de plantage automatiquement ?	Absturzberichte automatisch senden?	Skicka kraschrapporter automatiskt?	Inviare automaticamente i rapporti di arresto?
+If OpenCPN stops unexpectedly, the app sends a report to the developer at the next start: what went wrong, the type of device and the last buttons and menus used.		Si OpenCPN se cierra de forma inesperada, la app envía un informe al desarrollador en el siguiente inicio: qué falló, el tipo de dispositivo y los últimos botones y menús usados.	Si OpenCPN s'arrête de façon inattendue, l'app envoie un rapport au développeur au prochain démarrage : ce qui s'est passé, le type d'appareil et les derniers boutons et menus utilisés.	Wird OpenCPN unerwartet beendet, sendet die App beim nächsten Start einen Bericht an den Entwickler: was schiefging, der Gerätetyp und die zuletzt benutzten Tasten und Menüs.	Om OpenCPN avslutas oväntat skickar appen en rapport till utvecklaren vid nästa start: vad som gick fel, typen av enhet och de senast använda knapparna och menyerna.	Se OpenCPN si arresta in modo imprevisto, l'app invia un rapporto allo sviluppatore all'avvio successivo: cosa è andato storto, il tipo di dispositivo e gli ultimi pulsanti e menu usati.
+Your position, routes and charts are not sent.		No se envían tu posición, tus rutas ni tus cartas.	Votre position, vos routes et vos cartes ne sont pas envoyées.	Deine Position, Routen und Karten werden nicht gesendet.	Din position, dina rutter och sjökort skickas inte.	La tua posizione, le rotte e le carte non vengono inviate.
+This helps me a lot and I really appreciate it!		¡Me ayuda mucho y lo agradezco de verdad!	Cela m'aide beaucoup et je vous en remercie vraiment !	Das hilft mir sehr, und ich weiß es wirklich zu schätzen!	Det hjälper mig mycket och jag uppskattar det verkligen!	Mi aiuta molto e lo apprezzo davvero!
+Don't Send		No enviar	Ne pas envoyer	Nicht senden	Skicka inte	Non inviare
+Crash Reports		Informes de fallos	Rapports de plantage	Absturzberichte	Kraschrapporter	Rapporti di arresto
+Send Automatically		Enviar automáticamente	Envoyer automatiquement	Automatisch senden	Skicka automatiskt	Invia automaticamente
+After an unexpected stop a report goes to the developer at the next start. Your position, routes and charts are not sent.		Tras un cierre inesperado se envía un informe al desarrollador en el siguiente inicio. No se envían tu posición, tus rutas ni tus cartas.	Après un arrêt inattendu, un rapport est envoyé au développeur au prochain démarrage. Votre position, vos routes et vos cartes ne sont pas envoyées.	Nach einem unerwarteten Ende geht beim nächsten Start ein Bericht an den Entwickler. Deine Position, Routen und Karten werden nicht gesendet.	Efter ett oväntat stopp skickas en rapport till utvecklaren vid nästa start. Din position, dina rutter och sjökort skickas inte.	Dopo un arresto imprevisto, all'avvio successivo un rapporto va allo sviluppatore. La tua posizione, le rotte e le carte non vengono inviate.
+%d ships		%d barcos	%d navires	%d Schiffe	%d fartyg	%d navi
+Ships		Barcos	Navires	Schiffe	Fartyg	Navi
+Auto sort		Ordenar automáticamente	Tri automatique	Automatisch sortieren	Sortera automatiskt	Ordina automaticamente
+Call sign		Indicativo	Indicatif	Rufzeichen	Anropssignal	Nominativo
+Centre		Centrar	Centrer	Zentrieren	Centrera	Centra
+Closest approach		Máximo acercamiento	Approche minimale	Nächste Annäherung	Närmaste passage	Massimo avvicinamento
+Course over ground		Rumbo sobre el fondo	Route fond	Kurs über Grund	Kurs över grund	Rotta sul fondo
+Hide all tracks		Ocultar todas las estelas	Masquer toutes les traces	Alle Tracks ausblenden	Dölj alla spår	Nascondi tutte le tracce
+Info		Info	Info	Info	Info	Info
+Limit range		Limitar distancia	Limiter la distance	Entfernung begrenzen	Begränsa avstånd	Limita distanza
+Navigation status		Estado de navegación	Statut de navigation	Navigationsstatus	Navigationsstatus	Stato di navigazione
+Reverse order		Orden inverso	Ordre inverse	Umgekehrte Reihenfolge	Omvänd ordning	Ordine inverso
+Search by name		Buscar por nombre	Rechercher par nom	Nach Name suchen	Sök på namn	Cerca per nome
+Sort by		Ordenar por	Trier par	Sortieren nach	Sortera efter	Ordina per
+Time to approach		Tiempo al acercamiento	Temps avant approche	Zeit bis Annäherung	Tid till passage	Tempo all'avvicinamento
+1 ship		1 barco	1 navire	1 Schiff	1 fartyg	1 nave
+Done		OK	OK	Fertig	Klar	Fine
+Reading charts		Leyendo cartas	Lecture des cartes	Karten werden gelesen	Läser in sjökort	Lettura delle carte
+# Weather routing polar sheet (wr_sheet_ios.cpp) and chart downloader busy text (chartdldr_ios.cpp).
+All polars are there		Están todas las polares	Toutes les polaires sont là	Alle Polaren vorhanden	Alla polarer finns	Ci sono tutte le polari
+Loading Catalog…		Cargando catálogo…	Chargement du catalogue…	Katalog wird geladen…	Läser in katalog…	Caricamento catalogo…
+Missing		Falta	Manquante	Fehlt	Saknas	Mancante
+Polar missing		Falta la polar	Polaire manquante	Polare fehlt	Polar saknas	Polare mancante
+Use the One in the App		Usar la de la app	Utiliser celle de l'app	Die aus der App verwenden	Använd den i appen	Usa quella dell'app

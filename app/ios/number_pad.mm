@@ -15,14 +15,16 @@
 //
 // Neither pad has a return key, while the keyboard Qt gave before had one to close it.
 // So a number field gets a bar above the pad with the keyboard-down symbol on the right (iPhone;
-// the iPad keeps Qt's keyboard by day), at dusk and night red on black. It sends a return, as that
-// key did. Not a button "Done": the window has that one, and two were confusing (OCI-198).
+// the iPad keeps Qt's keyboard by day), at dusk and night red on black. It ends the edit as a tap
+// beside the field does, without a return: a return means Done in a sheet (OCI-202). Not a button
+// "Done": the window has that one, and two were confusing (OCI-198).
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
 #include <QGuiApplication>
+#include <QInputMethod>
 #include <QWidget>
 
 #include "color_scheme.h"
@@ -54,6 +56,13 @@ int NumberField() {
 bool PositionBox() {
   auto* w = qobject_cast<QWidget*>(QGuiApplication::focusObject());
   return w && w->property("ocpnios_position_box").toBool();
+}
+
+// The edit ends and the pad goes away, nothing else.
+void HidePad() {
+  if (NumberField() == 0) return;
+  static_cast<QWidget*>(QGuiApplication::focusObject())->clearFocus();
+  if (QInputMethod* im = QGuiApplication::inputMethod()) im->hide();
 }
 
 }  // namespace
@@ -205,8 +214,8 @@ static const CGFloat kKeyHeight = 50, kGap = 7, kMargin = 8;
 
 @end
 
-// The bar above a number pad: the symbol that puts the pad away on the right. It sends a return
-// to the field, as the return key of the keyboard Qt gave before (it ends the edit too).
+// The bar above a number pad: the symbol that puts the pad away on the right. The field loses the
+// focus, so it keeps what was typed, and the window stays (OCI-202).
 @interface OcpnPadBar : UIInputView
 @property(nonatomic, assign) UIResponder<UIKeyInput>* target;  // not retained, as the pad
 - (instancetype)initNight:(BOOL)night;
@@ -304,8 +313,11 @@ static const CGFloat kKeyHeight = 50, kGap = 7, kMargin = 8;
 }
 
 - (void)done {
-  UIResponder<UIKeyInput>* t = self.target;
-  if (IsFirstResponder(t)) [t insertText:@"\n"];
+  if (!IsFirstResponder(self.target)) return;
+  // After the touch: this bar goes away with the field's responder.
+  dispatch_async(dispatch_get_main_queue(), ^{
+    HidePad();
+  });
 }
 
 @end
@@ -401,6 +413,9 @@ void ocpnios_InstallNumberPad() {
   else
     class_addMethod(cls, @selector(inputAccessoryView), acc, "@@:");
 }
+
+// Own tests (test_screen_ios.cpp): the button that puts the pad away.
+void ocpnios_TestHidePad() { HidePad(); }
 
 // Own tests (test_screen_ios.cpp): keys of the pad, through Qt's text responder as a tap
 // on them gives; "<" is the delete key.

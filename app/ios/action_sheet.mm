@@ -292,36 +292,42 @@ void ocpnios_RoundWindow(QWidget* w, double radius) {
 
 // A picture of an instrument panel in its place while its corner is pulled (OCI-199): laying out
 // the instruments at every step took 13 to 28 ms, scaling a picture takes none. The panel itself
-// stays there, unseen, and keeps the touch. An empty size: the panel again.
+// stays there, unseen, and keeps the touch. The picture is made when the finger touches the corner
+// (ocpnios_PanelPicture) and shown at the first move (OCI-203). An empty size: the panel again.
 static UIView* s_panelImage = nil;  // one reference
 static QPointer<QWidget> s_panelOf;
+static UIView* PanelView(QWidget* w) {
+  return w && w->windowHandle() ? reinterpret_cast<UIView*>(w->windowHandle()->winId()) : nil;
+}
+void ocpnios_PanelImage(QWidget* w, const QSizeF& size);
+void ocpnios_PanelPicture(QWidget* w) {
+  ocpnios_PanelImage(nullptr, QSizeF());
+  UIView* v = PanelView(w);
+  if (!v) return;
+  // What is on the screen now, kept by the system: drawing the panel once more took longer.
+  s_panelImage = [[v snapshotViewAfterScreenUpdates:NO] retain];
+  if (!s_panelImage) return;
+  s_panelImage.userInteractionEnabled = NO;
+  s_panelImage.layer.cornerRadius = v.layer.cornerRadius;
+  s_panelImage.layer.masksToBounds = YES;
+  s_panelImage.layer.borderWidth = v.layer.borderWidth;
+  s_panelImage.layer.borderColor = v.layer.borderColor;
+  s_panelOf = w;
+}
 void ocpnios_PanelImage(QWidget* w, const QSizeF& size) {
-  UIView* v = w && w->windowHandle() ? reinterpret_cast<UIView*>(w->windowHandle()->winId()) : nil;
   if (size.isEmpty()) {
-    if (UIView* old = s_panelOf && s_panelOf->windowHandle() ? reinterpret_cast<UIView*>(s_panelOf->windowHandle()->winId()) : nil)
-      old.alpha = 1;
+    if (UIView* old = PanelView(s_panelOf)) old.alpha = 1;
     [s_panelImage removeFromSuperview];
     [s_panelImage release];
     s_panelImage = nil;
     s_panelOf = nullptr;
     return;
   }
-  if (!v || !v.superview) return;
-  if (!s_panelImage) {
-    UIGraphicsImageRenderer* r = [[UIGraphicsImageRenderer alloc] initWithBounds:v.bounds];
-    UIImage* img = [r imageWithActions:^(UIGraphicsImageRendererContext*) {
-      [v drawViewHierarchyInRect:v.bounds afterScreenUpdates:NO];
-    }];
-    [r release];
-    s_panelImage = [[UIImageView alloc] initWithImage:img];
-    s_panelImage.userInteractionEnabled = NO;
-    s_panelImage.layer.cornerRadius = v.layer.cornerRadius;
-    s_panelImage.layer.masksToBounds = YES;
-    s_panelImage.layer.borderWidth = v.layer.borderWidth;
-    s_panelImage.layer.borderColor = v.layer.borderColor;
+  UIView* v = PanelView(w);
+  if (!v || !v.superview || !s_panelImage || s_panelOf != w) return;
+  if (!s_panelImage.superview) {
     [v.superview insertSubview:s_panelImage aboveSubview:v];
     v.alpha = 0;
-    s_panelOf = w;
   }
   s_panelImage.frame = CGRectMake(v.frame.origin.x, v.frame.origin.y, size.width(), size.height());
 }

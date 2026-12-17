@@ -1,0 +1,60 @@
+From 5fc3ff3258d658ee9ac4b24922146840930d1acc Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 16:53:34 +0100
+Subject: [PATCH 101/103] Signal K: on iOS, look up the server name at every
+ connection attempt
+
+CommDriverSignalKNet looked up the server name once, on the main thread,
+when the connection was made. A name that could not be found then (the
+app started before the server or the network) became 0.0.0.0 and no
+later attempt connected until the app was restarted. Looking up a name
+that does not exist also stopped the app for about 5 seconds.
+
+On iOS the name itself is now handed to the websocket, which looks it up
+in its own thread at every attempt. An IP address works as before.
+
+Behind __OCPN__IOS__; other platforms are not affected. The NMEA 0183
+and NMEA 2000 network drivers look up the name once in the same way;
+they are not changed here.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ model/src/comm_drv_signalk_net.cpp | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/model/src/comm_drv_signalk_net.cpp b/model/src/comm_drv_signalk_net.cpp
+index 12f2d138e..c7b937ef9 100644
+--- a/model/src/comm_drv_signalk_net.cpp
++++ b/model/src/comm_drv_signalk_net.cpp
+@@ -154,7 +154,16 @@ void* WebSocketThread::Entry() {
+ 
+   s_wsSKConsumer = m_consumer;
+ 
++#ifdef __OCPN__IOS__
++  // iOS: hand the name itself to the websocket, which looks it up in its own
++  // thread at every connection attempt. An address looked up once stayed
++  // 0.0.0.0 when the name could not be found at the start, and no later
++  // attempt connected.
++  wxString host = m_parentStream->m_params.NetworkAddress;
++  host.Trim().Trim(false);
++#else
+   wxString host = m_address.IPAddress();
++#endif
+   int port = m_address.Service();
+ 
+   // Craft the address string
+@@ -268,7 +277,11 @@ CommDriverSignalKNet::CommDriverSignalKNet(const ConnectionParams* params,
+ 
+   // Last: looking up the host name may take longer than the first period of
+   // m_stats_timer, which by then reads m_wsThread and m_driver_stats.
++#ifndef __OCPN__IOS__
+   m_addr.Hostname(params->NetworkAddress);
++#endif
++  // iOS: no lookup of the name here, it stopped the app for seconds when the
++  // name did not exist; WebSocketThread::Entry() uses the name.
+   m_addr.Service(params->NetworkPort);
+ 
+   Open();
+-- 
+2.54.0 (Apple Git-157)
+

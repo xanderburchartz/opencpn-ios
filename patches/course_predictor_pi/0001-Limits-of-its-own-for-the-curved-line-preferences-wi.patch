@@ -1,0 +1,1088 @@
+From 6a50bd9b4ca3d32a4b9901e1da68c64e63a0441c Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 17:49:06 +0100
+Subject: [PATCH 1/5] Limits of its own for the curved line, preferences with
+ sliders, a toolbar button
+
+The line went on for the minutes of OpenCPN's own course line: at 30 minutes a turn of 12
+degrees per minute is a full circle. It now stops at the first of three limits: time, distance
+and turn, set apart for the own ship (3 min, 100 m, 90 degrees) and AIS targets (3 min, 1 NM,
+90 degrees). OpenCPN's straight lines and their settings have nothing to do with it any more.
+
+The damping is a setting too (0 to 15 s) and means the same for a received rate of turn, the
+compass and the course over ground: half of a turn that begins shows after that time. A turn
+that is less than the headings jump about counts as none, so that the line no longer jumps
+from side to side on a straight course.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ CMakeLists.txt                   |   2 +-
+ README.md                        |  34 +++++---
+ data/course_predictor_pi_ios.svg |  11 +++
+ po/de_DE.po                      |  21 ++++-
+ po/es_ES.po                      |  21 ++++-
+ po/fr_FR.po                      |  21 ++++-
+ po/it_IT.po                      |  21 ++++-
+ po/nl_NL.po                      |  21 ++++-
+ po/sv_SE.po                      |  21 ++++-
+ src/course_predictor_pi.cpp      |  36 ++++++--
+ src/course_predictor_pi.h        |  10 ++-
+ src/feature.h                    |  11 ++-
+ src/line_limits.h                |  30 +++++++
+ src/rate_of_turn.cpp             |  41 +++++----
+ src/rate_of_turn.h               |  32 +++++--
+ src/turn_curve.cpp               | 143 ++++++++++++++++++++++++-------
+ src/turn_curve.h                 |  30 ++++---
+ test/line_limits_test.cpp        |  36 ++++++++
+ test/rate_of_turn_test.cpp       |  42 ++++++---
+ 19 files changed, 467 insertions(+), 117 deletions(-)
+ create mode 100644 data/course_predictor_pi_ios.svg
+ create mode 100644 src/line_limits.h
+ create mode 100644 test/line_limits_test.cpp
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 70a6254..2e9a42b 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -5,7 +5,7 @@
+ # names below. The sources use only wxWidgets, the plugin API (1.18) and opencpn-libs
+ # (plugin_dc, wxJSON), so that the same files can go into the usual plugin template.
+ set(VERSION_MAJOR 0)
+-set(VERSION_MINOR 1)
++set(VERSION_MINOR 2)
+ set(VERSION_PATCH 0)
+ set(COMMON_NAME "Course Predictor")
+ set(SHORT_DESCRIPTION "Curved course predictor")
+diff --git a/README.md b/README.md
+index e5c9dc8..f3c96da 100644
+--- a/README.md
++++ b/README.md
+@@ -3,23 +3,36 @@
+ A plugin for OpenCPN with aids for looking ahead on the chart. Its first one is the curved course line.
+ 
+ ## Curved course line
+-Where the own ship and AIS targets go when speed and rate of turn stay as they are, over the same minutes and in
+-the same colours as OpenCPN's straight course lines. OpenCPN's own lines stay; without a rate of turn they are all there is.
++Where the own ship and AIS targets go when speed and rate of turn stay as they are. OpenCPN's straight course lines
++stay as they are, with minutes and settings of their own; without a rate of turn they are all there is.
++
++The button on the toolbar opens the preferences. They work on the chart at once; Cancel puts them back.
++
++| | Own ship | AIS targets |
++|---|---|---|
++| Damping HDG | 0 to 15 s (5) | none: the rate comes with the message |
++| Time | 1 to 30 min (3) | 1 to 30 min (3) |
++| Distance | 50 to 2000 m (100) | 0.1 to 5 NM (1) |
++| Turn | 15 to 180 degrees (90) | 15 to 180 degrees (90) |
++
++The line stops at the first limit reached. At 6 knots, 100 m is 32 seconds.
+ 
+ - **Own ship**, from the first of these that is there:
+   1. the rate of turn from NMEA 0183 (`ROT`), NMEA 2000 (PGN 127251) or Signal K
+-     (`navigation.rateOfTurn`), averaged over 6 seconds. Unknown after 5 seconds without a value;
+-  2. the compass: how the heading changed over 15 seconds (NMEA 0183 `HDT`, `HDG`, `HDM`, PGN 127250 or
++     (`navigation.rateOfTurn`). Unknown after 5 seconds without a value;
++  2. the compass: how the heading changes (NMEA 0183 `HDT`, `HDG`, `HDM`, PGN 127250 or
+      Signal K). With more than one compass, the first that came in, as long as it goes on. Less than 5 degrees per
+      minute counts as none. Unknown after 3 seconds without a heading;
+-  3. the course over ground over 20 seconds, from 2 knots. Less than 6 degrees per minute counts as none.
+-
+-  Computed from the compass, half of a turn that begins shows after about 12 seconds; the course over
+-  ground follows later. A yaw of 5 degrees to both sides in waves gives no line.
++  3. the course over ground, from 2 knots. Less than 6 degrees per minute counts as none.
++- **Damping**: half of a turn that begins or ends shows after that many seconds, all of it after twice as many. It
++  works on all three. At 0 a received rate of turn is used as it comes in. A compass takes at least 1 second and the
++  course over ground at least 5, as they need headings some time apart. With little damping the line follows the yaw
++  in waves: 5 degrees to both sides every 6 seconds swings it at 2 seconds of damping, not at 5. A turn from the
++  compass or the course over ground that is less than the headings jump about counts as none.
+ - **AIS**: the rate of turn in the ship's position report. Class B has none. A ship without a turn sensor only
+   reports "more than 5 degrees in 30 seconds": no line, as there is no number.
+ - It assumes that the course over ground turns as fast as the heading.
+-- No line below 3 degrees of turn over its whole length; at most one full circle.
++- No line below 1 degree of turn over its whole length, or shorter than 24 pixels on the screen.
+ 
+ The plugin only listens. It needs plugin API 1.18.
+ 
+@@ -28,9 +41,10 @@ It is made for [OpenCPN for iOS](https://github.com/xanderburchartz/opencpn-ios)
+ no package for other systems. The sources use only wxWidgets, the plugin API and `opencpn-libs` (plugin_dc, wxJSON); the parts for iOS
+ are behind `__OCPN__IOS__`.
+ 
+-The calculation of the rate of turn has a test of its own:
++The calculations have tests of their own:
+ 
+     clang++ -std=c++17 -Isrc test/rate_of_turn_test.cpp src/rate_of_turn.cpp && ./a.out
++    clang++ -std=c++17 -Isrc test/line_limits_test.cpp && ./a.out
+ 
+ ## Another function
+ A class after `Feature` (src/feature.h) and a line in the constructor of `CoursePredictorPi`.
+diff --git a/data/course_predictor_pi_ios.svg b/data/course_predictor_pi_ios.svg
+new file mode 100644
+index 0000000..55aa68b
+--- /dev/null
++++ b/data/course_predictor_pi_ios.svg
+@@ -0,0 +1,11 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
++  <!-- course_predictor_pi.svg in white for the dark toolbar, with a dark edge for the light menu. -->
++  <g fill="#1c3d5a" stroke="#1c3d5a" stroke-linecap="round" stroke-linejoin="round">
++    <path d="M20 60 V48 Q20 18 48 12" fill="none" stroke-width="10" stroke-dasharray="9 8"/>
++    <circle cx="49" cy="12" r="6" stroke-width="5"/>
++    <path d="M20 30 L30 58 L20 52 L10 58 Z" stroke-width="5"/>
++  </g>
++  <path d="M20 60 V48 Q20 18 48 12" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round" stroke-dasharray="9 8"/>
++  <circle cx="49" cy="12" r="6" fill="#ffffff"/>
++  <path d="M20 30 L30 58 L20 52 L10 58 Z" fill="#ffffff"/>
++</svg>
+diff --git a/po/de_DE.po b/po/de_DE.po
+index 6f2de79..9c8c253 100644
+--- a/po/de_DE.po
++++ b/po/de_DE.po
+@@ -5,9 +5,6 @@ msgstr ""
+ "Content-Type: text/plain; charset=UTF-8\n"
+ "Content-Transfer-Encoding: 8bit\n"
+ 
+-msgid "Curved Course Line"
+-msgstr "Gekrümmte Kurslinie"
+-
+ msgid "Curved course line"
+ msgstr "Gekrümmte Kurslinie"
+ 
+@@ -22,3 +19,21 @@ msgstr "Zeigt, wohin Ihr Schiff und AIS-Ziele fahren, wenn sie weiter drehen wie
+ 
+ msgid "Course Predictor"
+ msgstr "Kursvorhersage"
++
++msgid "Curved Line"
++msgstr "Gebogene Linie"
++
++msgid "Damping HDG"
++msgstr "Dämpfung HDG"
++
++msgid "Time"
++msgstr "Zeit"
++
++msgid "Distance"
++msgstr "Distanz"
++
++msgid "Turn"
++msgstr "Drehung"
++
++msgid "The line stops at the first limit reached."
++msgstr "Die Linie endet an der ersten erreichten Grenze."
+diff --git a/po/es_ES.po b/po/es_ES.po
+index fbc7ce5..3c5a2f9 100644
+--- a/po/es_ES.po
++++ b/po/es_ES.po
+@@ -5,9 +5,6 @@ msgstr ""
+ "Content-Type: text/plain; charset=UTF-8\n"
+ "Content-Transfer-Encoding: 8bit\n"
+ 
+-msgid "Curved Course Line"
+-msgstr "Línea de rumbo curva"
+-
+ msgid "Curved course line"
+ msgstr "Línea de rumbo curva"
+ 
+@@ -22,3 +19,21 @@ msgstr "Muestra adónde van su barco y los blancos AIS si siguen girando como ah
+ 
+ msgid "Course Predictor"
+ msgstr "Predicción de rumbo"
++
++msgid "Curved Line"
++msgstr "Línea curva"
++
++msgid "Damping HDG"
++msgstr "Amortiguación HDG"
++
++msgid "Time"
++msgstr "Tiempo"
++
++msgid "Distance"
++msgstr "Distancia"
++
++msgid "Turn"
++msgstr "Giro"
++
++msgid "The line stops at the first limit reached."
++msgstr "La línea termina en el primer límite alcanzado."
+diff --git a/po/fr_FR.po b/po/fr_FR.po
+index dcfa900..f0c4019 100644
+--- a/po/fr_FR.po
++++ b/po/fr_FR.po
+@@ -5,9 +5,6 @@ msgstr ""
+ "Content-Type: text/plain; charset=UTF-8\n"
+ "Content-Transfer-Encoding: 8bit\n"
+ 
+-msgid "Curved Course Line"
+-msgstr "Ligne de route courbe"
+-
+ msgid "Curved course line"
+ msgstr "Ligne de route courbe"
+ 
+@@ -22,3 +19,21 @@ msgstr "Montre où vont votre bateau et les cibles AIS s'ils continuent à tourn
+ 
+ msgid "Course Predictor"
+ msgstr "Prédiction de route"
++
++msgid "Curved Line"
++msgstr "Ligne courbe"
++
++msgid "Damping HDG"
++msgstr "Amortissement HDG"
++
++msgid "Time"
++msgstr "Temps"
++
++msgid "Distance"
++msgstr "Distance"
++
++msgid "Turn"
++msgstr "Rotation"
++
++msgid "The line stops at the first limit reached."
++msgstr "La ligne s’arrête à la première limite atteinte."
+diff --git a/po/it_IT.po b/po/it_IT.po
+index d9f3229..ebe7fb4 100644
+--- a/po/it_IT.po
++++ b/po/it_IT.po
+@@ -5,9 +5,6 @@ msgstr ""
+ "Content-Type: text/plain; charset=UTF-8\n"
+ "Content-Transfer-Encoding: 8bit\n"
+ 
+-msgid "Curved Course Line"
+-msgstr "Linea di rotta curva"
+-
+ msgid "Curved course line"
+ msgstr "Linea di rotta curva"
+ 
+@@ -22,3 +19,21 @@ msgstr "Mostra dove vanno la tua nave e i bersagli AIS se continuano ad accostar
+ 
+ msgid "Course Predictor"
+ msgstr "Previsione di rotta"
++
++msgid "Curved Line"
++msgstr "Linea curva"
++
++msgid "Damping HDG"
++msgstr "Smorzamento HDG"
++
++msgid "Time"
++msgstr "Tempo"
++
++msgid "Distance"
++msgstr "Distanza"
++
++msgid "Turn"
++msgstr "Virata"
++
++msgid "The line stops at the first limit reached."
++msgstr "La linea si ferma al primo limite raggiunto."
+diff --git a/po/nl_NL.po b/po/nl_NL.po
+index 57ed760..361c75e 100644
+--- a/po/nl_NL.po
++++ b/po/nl_NL.po
+@@ -5,9 +5,6 @@ msgstr ""
+ "Content-Type: text/plain; charset=UTF-8\n"
+ "Content-Transfer-Encoding: 8bit\n"
+ 
+-msgid "Curved Course Line"
+-msgstr "Gebogen koerslijn"
+-
+ msgid "Curved course line"
+ msgstr "Gebogen koerslijn"
+ 
+@@ -22,3 +19,21 @@ msgstr "Toont waar je schip en AIS-doelen uitkomen als ze blijven draaien zoals
+ 
+ msgid "Course Predictor"
+ msgstr "Koersvoorspelling"
++
++msgid "Curved Line"
++msgstr "Gebogen lijn"
++
++msgid "Damping HDG"
++msgstr "Demping HDG"
++
++msgid "Time"
++msgstr "Tijd"
++
++msgid "Distance"
++msgstr "Afstand"
++
++msgid "Turn"
++msgstr "Draaiing"
++
++msgid "The line stops at the first limit reached."
++msgstr "De lijn stopt bij de eerste grens die bereikt is."
+diff --git a/po/sv_SE.po b/po/sv_SE.po
+index a3b0ad1..a6eaad4 100644
+--- a/po/sv_SE.po
++++ b/po/sv_SE.po
+@@ -5,9 +5,6 @@ msgstr ""
+ "Content-Type: text/plain; charset=UTF-8\n"
+ "Content-Transfer-Encoding: 8bit\n"
+ 
+-msgid "Curved Course Line"
+-msgstr "Böjd kurslinje"
+-
+ msgid "Curved course line"
+ msgstr "Böjd kurslinje"
+ 
+@@ -22,3 +19,21 @@ msgstr "Visar vart din båt och AIS-mål hamnar om de fortsätter svänga som nu
+ 
+ msgid "Course Predictor"
+ msgstr "Kursprognos"
++
++msgid "Curved Line"
++msgstr "Böjd linje"
++
++msgid "Damping HDG"
++msgstr "Dämpning HDG"
++
++msgid "Time"
++msgstr "Tid"
++
++msgid "Distance"
++msgstr "Avstånd"
++
++msgid "Turn"
++msgstr "Sväng"
++
++msgid "The line stops at the first limit reached."
++msgstr "Linjen slutar vid den första gränsen som nås."
+diff --git a/src/course_predictor_pi.cpp b/src/course_predictor_pi.cpp
+index 5e51f7e..bf14f21 100644
+--- a/src/course_predictor_pi.cpp
++++ b/src/course_predictor_pi.cpp
+@@ -7,6 +7,7 @@
+ 
+ #include "course_predictor_pi.h"
+ 
++#include <algorithm>
+ #include <chrono>
+ #include <cmath>
+ 
+@@ -52,6 +53,11 @@ int CoursePredictorPi::Init() {
+   icon.AppendDir("data");
+   m_bitmap = GetBitmapFromSVGFile(icon.GetFullPath(), 32, 32);
+   Config(false);
++#ifdef __OCPN__IOS__
++  icon.SetName("course_predictor_pi_ios");  // white, as the other buttons on the dark toolbar
++#endif
++  m_tool = InsertPlugInToolSVG(_("Course Predictor"), icon.GetFullPath(), icon.GetFullPath(), icon.GetFullPath(),
++                               wxITEM_NORMAL, _("Course Predictor"), "", nullptr, -1, 0, this);
+   m_listener = GetListener(NMEA2000Id(kPgnRateOfTurn), EVT_COURSE_PREDICTOR_127251, this);
+   Bind(EVT_COURSE_PREDICTOR_127251, [this](ObservedEvt& ev) {
+     // OpenCPN's payload is an Actisense frame: the data from byte 13, its length before it.
+@@ -75,7 +81,7 @@ int CoursePredictorPi::Init() {
+   Bind(wxEVT_TIMER, &CoursePredictorPi::OnTimer, this, m_timer.GetId());
+   m_timer.Start(1000);
+   return WANTS_OVERLAY_CALLBACK | WANTS_OPENGL_OVERLAY_CALLBACK | WANTS_NMEA_SENTENCES | WANTS_NMEA_EVENTS |
+-         WANTS_PLUGIN_MESSAGING | WANTS_PREFERENCES | WANTS_CONFIG;
++         WANTS_PLUGIN_MESSAGING | WANTS_PREFERENCES | WANTS_CONFIG | WANTS_TOOLBAR_CALLBACK | INSTALLS_TOOLBAR_TOOL;
+ }
+ 
+ bool CoursePredictorPi::DeInit() {
+@@ -87,6 +93,8 @@ bool CoursePredictorPi::DeInit() {
+   s_plugin = nullptr;
+   ocpnios_RegisterPluginWait("Course Predictor", nullptr);
+ #endif
++  if (m_tool >= 0) RemovePlugInTool(m_tool);
++  m_tool = -1;
+   Config(true);
+   return true;
+ }
+@@ -108,18 +116,36 @@ void CoursePredictorPi::Config(bool save) {
+   for (auto& f : m_features) save ? f->Save(*c) : f->Load(*c);
+   c->SetPath(old);
+   if (save) c->Flush();
++  TakeDamping();
++}
++
++void CoursePredictorPi::TakeDamping() {
++  for (auto& f : m_features)
++    if (const auto d = f->Damping()) {
++      m_turn.SetDamping(*d);
++      m_byHeading.SetDamping(*d);
++      m_byCourse.SetDamping(std::max(*d, kMinCourseDamping));
++    }
+ }
+ 
++void CoursePredictorPi::OnToolbarToolCallback(int) { ShowPreferencesDialog(GetOCPNCanvasWindow()); }
++
+ void CoursePredictorPi::ShowPreferencesDialog(wxWindow* parent) {
++  if (m_open) return;
+   wxDialog d(parent, wxID_ANY, _("Course Predictor"), wxDefaultPosition, wxDefaultSize,
+              wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+   auto* top = new wxBoxSizer(wxVERTICAL);
+-  for (auto& f : m_features) f->AddSettings(&d, top);
++  // On the chart at once, so that one sees what a slider does.
++  auto changed = [this] {
++    TakeDamping();
++    RequestRefresh(GetOCPNCanvasWindow());
++  };
++  for (auto& f : m_features) f->AddSettings(&d, top, changed);
+   top->Add(d.CreateButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, 5);
+   d.SetSizerAndFit(top);
+-  if (d.ShowModal() != wxID_OK) return;
+-  for (auto& f : m_features) f->TakeSettings();
+-  Config(true);  // at once: on a phone or a tablet DeInit may never come
++  m_open = true;
++  Config(d.ShowModal() == wxID_OK);  // saved at once: on a phone or a tablet DeInit may never come
++  m_open = false;
+   RequestRefresh(GetOCPNCanvasWindow());
+ }
+ 
+diff --git a/src/course_predictor_pi.h b/src/course_predictor_pi.h
+index 6f6e936..491be96 100644
+--- a/src/course_predictor_pi.h
++++ b/src/course_predictor_pi.h
+@@ -35,6 +35,8 @@ public:
+   wxString GetLongDescription() override;
+ 
+   void ShowPreferencesDialog(wxWindow* parent) override;
++  int GetToolbarToolCount() override { return 1; }
++  void OnToolbarToolCallback(int id) override;
+   void SetPositionFixEx(PlugIn_Position_Fix_Ex& fix) override;
+   void SetNMEASentence(wxString& sentence) override;
+   void SetColorScheme(PI_ColorScheme cs) override;
+@@ -56,13 +58,15 @@ private:
+   void OnTimer(wxTimerEvent&);
+   void OnSignalK(const wxString& body);
+   void Config(bool save);
++  void TakeDamping();
+ 
+   std::vector<std::unique_ptr<Feature>> m_features;
+   // The own ship's rate of turn: received; else from its compass; else from its course over
+   // ground, which follows a turn later and jumps about at low speed.
+   static constexpr double kMinSog = 2;  // knots
+-  RateOfTurn m_turn;
+-  TurnFromAngle m_byHeading{15, 5}, m_byCourse{20, 6};
++  static constexpr double kMinCourseDamping = 5;  // a GPS course jumps about more than a compass
++  RateOfTurn m_turn{5};
++  TurnFromAngle m_byHeading{5, 5}, m_byCourse{kMinCourseDamping, 6};
+   // The compass in m_byHeading: one of them as long as it goes on, as two never agree. True or
+   // magnetic is the same for a rate.
+   double m_courseTime = -1e9;  // a course over ground came in; OpenCPN repeats the last one for a while
+@@ -74,6 +78,8 @@ private:
+   std::shared_ptr<ObservableListener> m_listener, m_headingListener, m_courseListener;
+   wxTimer m_timer;
+   wxBitmap m_bitmap;
++  int m_tool = -1;
++  bool m_open = false;  // the preferences
+ };
+ 
+ #endif  // COURSE_PREDICTOR_PI_H
+diff --git a/src/feature.h b/src/feature.h
+index 8870f05..941e409 100644
+--- a/src/feature.h
++++ b/src/feature.h
+@@ -6,6 +6,9 @@
+ #ifndef COURSE_PREDICTOR_FEATURE_H
+ #define COURSE_PREDICTOR_FEATURE_H
+ 
++#include <functional>
++#include <optional>
++
+ #include <wx/wx.h>
+ #include <wx/fileconf.h>
+ 
+@@ -32,9 +35,11 @@ public:
+   /** Once a second. True when the chart must be drawn again. */
+   virtual bool Tick(const OwnShip& own) = 0;
+   virtual void Draw(piDC& dc, PlugIn_ViewPort& vp, const OwnShip& own) = 0;
+-  /** Its part of the settings, and taking it over on OK. */
+-  virtual void AddSettings(wxWindow* parent, wxSizer* sizer) = 0;
+-  virtual void TakeSettings() = 0;
++  /** Its part of the settings. A change works at once and calls `changed`; the plugin saves
++   *  them on OK and loads the old ones again on Cancel. */
++  virtual void AddSettings(wxWindow* parent, wxSizer* sizer, std::function<void()> changed) = 0;
++  /** Seconds of damping of the own ship's rate of turn (RateOfTurn), or nothing to say. */
++  virtual std::optional<double> Damping() const { return {}; }
+   /** Shows nothing of the own ship without its rate of turn. */
+   virtual bool NeedsTurn() const { return false; }
+   virtual void OnMessage(const wxString& id, const wxString& body) {}
+diff --git a/src/line_limits.h b/src/line_limits.h
+new file mode 100644
+index 0000000..4e09403
+--- /dev/null
++++ b/src/line_limits.h
+@@ -0,0 +1,30 @@
++/***************************************************************************
++ *   course_predictor_pi: aids for looking ahead on the chart, for OpenCPN
++ *   SPDX-License-Identifier: GPL-2.0-or-later
++ ***************************************************************************/
++
++#ifndef COURSE_PREDICTOR_LINE_LIMITS_H
++#define COURSE_PREDICTOR_LINE_LIMITS_H
++
++#include <cmath>
++
++/** How far a curved line goes: to the first of these three. */
++struct LineLimits {
++  double minutes, miles, degrees;
++
++  enum By { kNone, kTime, kDistance, kTurn };
++  struct End {
++    double minutes;  ///< from now
++    By by;
++  };
++  /** Speed in knots, turn in degrees per minute to either side. */
++  End Reach(double sog, double turn) const {
++    if (!std::isfinite(sog) || !std::isfinite(turn) || sog < 0) return {0, kNone};
++    End e{minutes, kTime};
++    if (sog * e.minutes / 60 > miles) e = {miles * 60 / sog, kDistance};
++    if (std::fabs(turn) * e.minutes > degrees) e = {degrees / std::fabs(turn), kTurn};
++    return e;
++  }
++};
++
++#endif  // COURSE_PREDICTOR_LINE_LIMITS_H
+diff --git a/src/rate_of_turn.cpp b/src/rate_of_turn.cpp
+index 35a1440..a789b96 100644
+--- a/src/rate_of_turn.cpp
++++ b/src/rate_of_turn.cpp
+@@ -23,15 +23,17 @@ bool ChecksumOk(const std::string& s) {
+ 
+ void RateOfTurn::Add(double v, double now) {
+   if (!std::isfinite(v)) return;
+-  const double dt = now - m_time;
+-  if (dt > kStale || dt < 0)
+-    m_value = v;
+-  else
+-    m_value += (v - m_value) * (1 - std::exp(-dt / kAverage));
+-  m_time = now;
++  if (!m_samples.empty() && (now - m_samples.back().time > kStale || now < m_samples.back().time)) m_samples.clear();
++  m_samples.push_back({now, v});
++  while (m_samples.size() > 1 && now - m_samples.front().time >= m_window) m_samples.pop_front();
+ }
+ 
+-double RateOfTurn::Get(double now) const { return now - m_time > kStale ? NAN : m_value; }
++double RateOfTurn::Get(double now) const {
++  if (m_samples.empty() || now - m_samples.back().time > kStale) return NAN;
++  double sum = 0;
++  for (const Sample& s : m_samples) sum += s.value;
++  return sum / m_samples.size();
++}
+ 
+ std::optional<double> RateOfTurn::From0183(const std::string& s) {
+   if (s.size() < 9 || s[0] != '$' || s.compare(3, 4, "ROT,") != 0 || !ChecksumOk(s)) return {};
+@@ -75,7 +77,7 @@ std::optional<double> HeadingFrom127250(const std::vector<uint8_t>& d) {
+ 
+ void TurnFromAngle::Clear() {
+   m_samples.clear();
+-  m_rate = RateOfTurn();
++  m_rate = NAN;
+   m_turning = false;
+ }
+ 
+@@ -92,24 +94,31 @@ void TurnFromAngle::Add(double degrees, double now) {
+     if (dt < 0 || dt > kGap || std::fabs(step) > 25 * std::fmax(dt, 0.5)) Clear();
+   }
+   m_samples.push_back({now, degrees});
+-  while (now - m_samples.front().time > m_window) m_samples.pop_front();
++  // The first one kept is as old as the window or older, so that one heading a second fills
++  // a short window too.
++  while (m_samples.size() > 2 && now - m_samples[1].time >= m_window) m_samples.pop_front();
+   const double n = m_samples.size(), span = now - m_samples.front().time;
+-  if (n < 5 || span < m_window / 2) return;
+-  double t = 0, a = 0, tt = 0, ta = 0;
++  if (span < m_window / 2 || (n < 5 && span < m_window)) return;
++  double t = 0, a = 0, tt = 0, ta = 0, aa = 0;
+   for (const Sample& s : m_samples) t += (s.time - now) / n, a += (s.angle - degrees) / n;
+   for (const Sample& s : m_samples) {
+     const double dt = s.time - now - t;
+     tt += dt * dt;
+     ta += dt * (s.angle - degrees - a);
++    aa += (s.angle - degrees - a) * (s.angle - degrees - a);
+   }
+-  m_rate.Add(ta / tt * 60, now);
+-  const double v = std::fabs(m_rate.Get(now));
+-  m_turning = v >= (m_turning ? m_least / 2 : m_least);
++  m_rate = ta / tt * 60;
++  const double v = std::fabs(m_rate);
++  // How far the headings are off that straight line: a slope they could as well have by
++  // chance is no turn. Without it the line jumped from side to side on a straight course.
++  const double off = std::sqrt(std::fmax(0, aa - ta * ta / tt) / tt) * 60;
++  const double least = std::fmax(m_least, off);
++  m_turning = v >= (m_turning ? least / 2 : least);
+ }
+ 
+ double TurnFromAngle::Get(double now) const {
+-  const double v = m_samples.empty() || now - m_samples.back().time > kGap ? NAN : m_rate.Get(now);
+-  return std::isnan(v) ? NAN : m_turning ? v : 0;
++  if (m_samples.empty() || now - m_samples.back().time > kGap || std::isnan(m_rate)) return NAN;
++  return m_turning ? m_rate : 0;
+ }
+ 
+ double AisRateOfTurn(int r) {
+diff --git a/src/rate_of_turn.h b/src/rate_of_turn.h
+index f48d153..5ae901d 100644
+--- a/src/rate_of_turn.h
++++ b/src/rate_of_turn.h
+@@ -6,6 +6,7 @@
+ #ifndef COURSE_PREDICTOR_RATE_OF_TURN_H
+ #define COURSE_PREDICTOR_RATE_OF_TURN_H
+ 
++#include <cmath>
+ #include <cstdint>
+ #include <deque>
+ #include <optional>
+@@ -15,11 +16,18 @@
+ /**
+  * The own ship's rate of turn from NMEA 0183 (ROT), NMEA 2000 (127251) or SignalK
+  * (navigation.rateOfTurn), averaged, as a yacht yaws a few degrees in every wave.
++ *
++ * The damping here and in TurnFromAngle is in seconds and means the same in both: half of a
++ * turn that begins (or ends) shows after that time, all of it after twice that time. That is
++ * an average over the last 2 x damping seconds.
+  */
+ class RateOfTurn {
+ public:
+-  static constexpr double kAverage = 6;  ///< seconds
+-  static constexpr double kStale = 5;    ///< seconds without a value: unknown
++  static constexpr double kStale = 5;  ///< seconds without a value: unknown
++
++  /** 0: the last value as it came in. */
++  explicit RateOfTurn(double damping) : m_window(2 * damping) {}
++  void SetDamping(double damping) { m_window = 2 * damping; }
+ 
+   void Add(double degPerMin, double now);
+   /** Degrees per minute, positive to starboard, or NAN. */
+@@ -33,21 +41,29 @@ public:
+   static double FromRadPerSec(double v);
+ 
+ private:
+-  double m_value = 0, m_time = -1e9;
++  struct Sample {
++    double time, value;
++  };
++  double m_window;
++  std::deque<Sample> m_samples;
+ };
+ 
+ /**
+  * The rate of turn of a ship without a sensor for it, from how its heading or its course over
+  * ground changes: the slope of the best straight line through the last seconds, which the
+- * yaw in waves hardly moves, then averaged as a received rate is. A slow turn that could as
+- * well be noise counts as none.
++ * yaw in waves moves less than a mean of the differences. A slow turn, or one
++ * that is less than the headings jump about, counts as none.
+  */
+ class TurnFromAngle {
+ public:
+   static constexpr double kGap = 3;  ///< seconds without a value: begin again
++  /** The shortest damping: a rate needs two headings that are some time apart, and most
++   *  compasses send one a second, in tenths of a degree. */
++  static constexpr double kMinDamping = 1;
+ 
+-  /** `window`: seconds of values the slope is of; `least`: degrees per minute, less is none. */
+-  TurnFromAngle(double window, double least) : m_window(window), m_least(least) {}
++  /** `least`: degrees per minute, less is none. */
++  TurnFromAngle(double damping, double least) : m_least(least) { SetDamping(damping); }
++  void SetDamping(double damping) { m_window = 2 * (damping > kMinDamping ? damping : kMinDamping); }
+   void Add(double degrees, double now);
+   void Clear();
+   /** Degrees per minute, positive to starboard, or NAN: no values lately, or too few yet. */
+@@ -59,7 +75,7 @@ private:
+   };
+   double m_window, m_least;
+   std::deque<Sample> m_samples;
+-  RateOfTurn m_rate;
++  double m_rate = NAN;
+   bool m_turning = false;
+ };
+ 
+diff --git a/src/turn_curve.cpp b/src/turn_curve.cpp
+index a54a943..f4882b1 100644
+--- a/src/turn_curve.cpp
++++ b/src/turn_curve.cpp
+@@ -8,6 +8,12 @@
+ #include <algorithm>
+ #include <cmath>
+ 
++#include <wx/numformatter.h>
++#ifdef __OCPN__IOS__
++#include <QColor>
++#include <QWidget>
++#endif
++
+ #include "pidc.h"
+ #include "wx/json_defs.h"
+ #include "wx/jsonreader.h"
+@@ -16,8 +22,12 @@
+ #include "rate_of_turn.h"
+ 
+ namespace {
+-constexpr double kMinTurn = 3;    // degrees over the whole line: less looks straight
++// Degrees over the whole line: less looks straight. Low, as a line of 100 m is soon past: at 6
++// knots it is 2 degrees per minute, less than a turn from the compass or the GPS course has.
++constexpr double kMinTurn = 1;
+ constexpr double kMinPixels = 24;  // OpenCPN leaves out a shorter line too
++constexpr double kMinSog = 0.3, kMinAisSog = 0.2;  // knots
++constexpr double kMile = 1852;
+ 
+ bool Ok(double v) { return std::isfinite(v); }
+ // AIS fills an empty name with "@" or spaces; OpenCPN has "Unknown" until it knows.
+@@ -25,19 +35,66 @@ bool Named(const char* s) {
+   const wxString n = wxString::FromAscii(s).BeforeFirst('@').Strip(wxString::both);
+   return !n.empty() && n != "Unknown";
+ }
++#ifdef __OCPN__IOS__
++}  // namespace
++void ocpnios_KeepColour(QWidget* w, const QColor& c);  // the app's restyling leaves this colour
++namespace {
++// As iOS has the value in a row and the text under a group.
++void Grey(wxStaticText* t) {
++  t->SetForegroundColour(wxColour(0x8e, 0x8e, 0x93));
++  ocpnios_KeepColour(t->GetHandle(), QColor(0x8e, 0x8e, 0x93));
++}
++// No line between a name and the slider under it.
++void Together(wxStaticText* name) { name->GetHandle()->setProperty("ocpnios_onerow", true); }
++#else
++void Grey(wxStaticText*) {}
++void Together(wxStaticText*) {}
++#endif
++
++// From the plugin's own catalogue: OpenCPN's has "Time" for a moment ("Tijdstip") and is asked first.
++wxString Own(const char* text) { return wxGetTranslation(wxString(text), "opencpn-course_predictor_pi"); }
+ }  // namespace
+ 
++std::vector<TurnCurve::Setting> TurnCurve::Settings(bool ais) {
++  if (ais)
++    return {{"AisMinutes", &m_aisMinutes, 3, 1, 30, 1, Setting::kMinutes},
++            {"AisMiles", &m_aisMiles, 1, 0.1, 5, 0.1, Setting::kMiles},
++            {"AisDegrees", &m_aisDegrees, 90, 15, 180, 5, Setting::kDegrees}};
++  return {{"OwnDamping", &m_damping, 5, 0, 15, 1, Setting::kSeconds},
++          {"OwnMinutes", &m_ownMinutes, 3, 1, 30, 1, Setting::kMinutes},
++          {"OwnMetres", &m_ownMetres, 100, 50, 2000, 50, Setting::kMetres},
++          {"OwnDegrees", &m_ownDegrees, 90, 15, 180, 5, Setting::kDegrees}};
++}
++
++wxString TurnCurve::Setting::Text() const {
++  switch (unit) {
++    case kSeconds: return wxString::Format("%.0f s", *value);
++    case kMinutes: return wxString::Format("%.0f min", *value);
++    case kMetres: return wxString::Format("%.0f m", *value);
++    case kMiles: return wxNumberFormatter::ToString(*value, 1, wxNumberFormatter::Style_None) + " NM";
++    case kDegrees: return wxString::Format("%.0f", *value) + wxString::FromUTF8("\u00b0");
++  }
++  return "";
++}
++
+ void TurnCurve::Load(wxFileConfig& c) {
+   c.Read("CurveOwnShip", &m_own, true);
+   c.Read("CurveAis", &m_ais, true);
++  for (bool ais : {false, true})
++    for (const Setting& s : Settings(ais)) {
++      c.Read(s.key, s.value, s.normal);
++      *s.value = Ok(*s.value) ? std::clamp(*s.value, s.least, s.most) : s.normal;
++    }
+ }
+ 
+ void TurnCurve::Save(wxFileConfig& c) {
+   c.Write("CurveOwnShip", m_own);
+   c.Write("CurveAis", m_ais);
++  for (bool ais : {false, true})
++    for (const Setting& s : Settings(ais)) c.Write(s.key, *s.value);
+ }
+ 
+-// The minutes and the look of OpenCPN's own course lines.
++// The look of OpenCPN's own course line; its minutes are not used.
+ void TurnCurve::ReadCore() {
+   wxFileConfig* c = GetOCPNConfigObject();
+   if (!c) return;
+@@ -45,16 +102,10 @@ void TurnCurve::ReadCore() {
+   long l;
+   wxString s;
+   c->SetPath("/Settings");
+-  if (c->Read("OwnshipCOGPredictorMinutes", &l)) m_ownMinutes = l;
+   if (c->Read("OwnshipCOGPredictorWidth", &l)) m_ownWidth = std::clamp<long>(l, 1, 12);
+   // OpenCPN's width is in pixels: on a screen with small ones a curve of it is hard to see.
+   if (wxWindow* w = GetOCPNCanvasWindow()) m_ownWidth = std::lround(m_ownWidth * std::max(1.0, w->GetContentScaleFactor() * 0.75));
+   if (c->Read("OwnshipCOGPredictorColor", &s)) m_ownColour.Set(s);
+-  c->SetPath("/Settings/AIS");
+-  c->Read("bShowCOGArrows", &m_aisLines, true);
+-  double d;
+-  if (c->Read("CogArrowMinutes", &s) && s.ToDouble(&d)) m_aisMinutes = d;
+-  if (c->Read("SOGMinimumForCOGDisplay", &s) && s.ToDouble(&d)) m_aisMinSog = d;
+   c->SetPath(old);
+ }
+ 
+@@ -73,7 +124,7 @@ void TurnCurve::OnMessage(const wxString& id, const wxString& body) {
+ bool TurnCurve::Tick(const OwnShip& own) {
+   ReadCore();
+   m_ships.clear();
+-  if (m_ais && m_aisLines) {
++  if (m_ais) {
+     ArrayOfPlugIn_AIS_Targets* all = GetAISTargetArray();
+     for (size_t i = 0; all && i < all->GetCount(); i++) {
+       const PlugIn_AIS_Target* t = all->Item(i);
+@@ -81,7 +132,7 @@ bool TurnCurve::Tick(const OwnShip& own) {
+       const auto active = m_active.find(t->MMSI);
+       if (active == m_active.end() || !active->second || !Ok(turn)) continue;
+       // Not available in an AIS message: course 360, speed 102.3.
+-      if (t->COG < 0 || t->COG >= 360 || t->SOG <= m_aisMinSog || t->SOG > 102.2) continue;
++      if (t->COG < 0 || t->COG >= 360 || t->SOG <= kMinAisSog || t->SOG > 102.2) continue;
+       m_ships.push_back({t->Lat, t->Lon, t->COG, t->SOG, turn, t->alarm_state == PI_AIS_ALARM_SET, Named(t->ShipName)});
+     }
+     if (all) {
+@@ -100,8 +151,6 @@ std::vector<TurnCurve::Point> TurnCurve::Way(double lat, double lon, double cog,
+   std::vector<Point> way;
+   if (!Ok(lat) || !Ok(lon) || !Ok(cog) || !Ok(sog) || !Ok(turn) || minutes <= 0) return way;
+   if (std::fabs(turn * minutes) < kMinTurn) return way;
+-  // After a full circle it would only go round again.
+-  minutes = std::min(minutes, 360 / std::fabs(turn));
+   // Steps of at most 3 degrees; each goes along the chord, the course halfway.
+   const int n = std::clamp(int(std::ceil(std::fabs(turn * minutes) / 3)), 12, 120);
+   const double dt = minutes / n, half = turn * dt / 2 * M_PI / 180;
+@@ -150,27 +199,59 @@ void TurnCurve::Draw(piDC& dc, PlugIn_ViewPort& vp, const OwnShip& own) {
+   GetGlobalColor("UINFG", &target);
+   GetGlobalColor("CHYLW", &noName);
+   GetGlobalColor("URED", &alarm);
+-  for (const Ship& s : m_ships)
+-    DrawWay(dc, vp, Way(s.lat, s.lon, s.cog, s.sog, s.turn, m_aisMinutes), s.alarm ? alarm : s.named ? target : noName,
+-            m_ownWidth);
+-  if (!m_own || !Ok(own.turn) || !Ok(own.sog) || own.sog < 0.3) return;
++  const LineLimits ais{m_aisMinutes, m_aisMiles, m_aisDegrees};
++  if (m_ais)
++    for (const Ship& s : m_ships)
++      DrawWay(dc, vp, Way(s.lat, s.lon, s.cog, s.sog, s.turn, ais.Reach(s.sog, s.turn).minutes),
++              s.alarm ? alarm : s.named ? target : noName, m_ownWidth);
++  if (!m_own || !Ok(own.turn) || !Ok(own.sog) || own.sog < kMinSog) return;
+   wxColour c = m_ownColour.IsOk() ? m_ownColour : alarm;
+   if (dark) c.Set(c.Red() * 3 / 5, c.Green() * 3 / 5, c.Blue() * 3 / 5);
+-  DrawWay(dc, vp, Way(own.lat, own.lon, own.cog, own.sog, own.turn, m_ownMinutes), c, m_ownWidth);
++  const LineLimits limits{m_ownMinutes, m_ownMetres / kMile, m_ownDegrees};
++  DrawWay(dc, vp, Way(own.lat, own.lon, own.cog, own.sog, own.turn, limits.Reach(own.sog, own.turn).minutes), c, m_ownWidth);
+ }
+ 
+-void TurnCurve::AddSettings(wxWindow* parent, wxSizer* sizer) {
+-  auto* box = new wxStaticBoxSizer(wxVERTICAL, parent, _("Curved Course Line"));
+-  m_cbOwn = new wxCheckBox(box->GetStaticBox(), wxID_ANY, _("Own Ship"));
+-  m_cbAis = new wxCheckBox(box->GetStaticBox(), wxID_ANY, _("AIS Targets"));
+-  m_cbOwn->SetValue(m_own);
+-  m_cbAis->SetValue(m_ais);
+-  box->Add(m_cbOwn, 0, wxALL, 5);
+-  box->Add(m_cbAis, 0, wxALL, 5);
+-  sizer->Add(box, 0, wxEXPAND | wxALL, 5);
+-}
+-
+-void TurnCurve::TakeSettings() {
+-  m_own = m_cbOwn->GetValue();
+-  m_ais = m_cbAis->GetValue();
++void TurnCurve::AddSettings(wxWindow* parent, wxSizer* sizer, std::function<void()> changed) {
++  // By Unit.
++  const wxString names[] = {Own("Damping HDG"), Own("Time"), Own("Distance"), Own("Distance"), Own("Turn")};
++  for (bool ais : {false, true}) {
++    auto* box = new wxStaticBoxSizer(wxVERTICAL, parent, ais ? Own("AIS Targets") : Own("Own Ship"));
++    wxWindow* w = box->GetStaticBox();
++    auto* on = new wxCheckBox(w, wxID_ANY, Own("Curved Line"));
++    bool* shown = ais ? &m_ais : &m_own;
++    on->SetValue(*shown);
++    on->Bind(wxEVT_CHECKBOX, [shown, changed](wxCommandEvent& e) {
++      *shown = e.IsChecked();
++      changed();
++    });
++    box->Add(on, 0, wxEXPAND | wxALL, 5);
++    for (const Setting& s : Settings(ais)) {
++      auto* row = new wxBoxSizer(wxHORIZONTAL);
++      auto* value = new wxStaticText(w, wxID_ANY, s.Text());
++      auto* name = new wxStaticText(w, wxID_ANY, names[s.unit]);
++      Together(name);
++      row->Add(name, 1, wxALIGN_CENTER_VERTICAL);
++      row->Add(value, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 10);
++      auto* slider = new wxSlider(w, wxID_ANY, std::lround(*s.value / s.step), std::lround(s.least / s.step),
++                                  std::lround(s.most / s.step));
++      slider->SetMinSize(wxSize(260, -1));
++      slider->Bind(wxEVT_SLIDER, [s, slider, value, row, changed](wxCommandEvent&) {
++        *s.value = slider->GetValue() * s.step;
++        value->SetMinSize(wxDefaultSize);
++        value->SetLabel(s.Text());
++        row->Layout();  // a longer text grows to the left
++        changed();
++      });
++      auto* both = new wxBoxSizer(wxVERTICAL);
++      both->Add(row, 0, wxEXPAND | wxTOP, 5);
++      both->Add(slider, 0, wxEXPAND);
++      box->Add(both, 0, wxEXPAND | wxLEFT | wxRIGHT, 5);
++      Grey(value);
++    }
++    sizer->Add(box, 0, wxEXPAND | wxALL, 5);
++    if (ais) continue;
++    auto* note = new wxStaticText(parent, wxID_ANY, Own("The line stops at the first limit reached."));
++    Grey(note);
++    sizer->Add(note, 0, wxLEFT | wxRIGHT, 20);
++  }
+ }
+diff --git a/src/turn_curve.h b/src/turn_curve.h
+index 0250005..a05ba66 100644
+--- a/src/turn_curve.h
++++ b/src/turn_curve.h
+@@ -10,12 +10,13 @@
+ #include <vector>
+ 
+ #include "feature.h"
++#include "line_limits.h"
+ 
+ /**
+- * The curved course predictor: the way of the own ship and of AIS targets over the minutes
+- * of OpenCPN's own course line, when speed and rate of turn stay as they are. It assumes
+- * that the course over ground turns as fast as the heading. Without a rate of turn, or with
+- * one that bends the line by less than it is wide, OpenCPN's straight line is all there is.
++ * The curved course predictor: the way of the own ship and of AIS targets when speed and rate
++ * of turn stay as they are, up to the limits in its own settings. It assumes that the course
++ * over ground turns as fast as the heading. OpenCPN's straight lines and their minutes have
++ * nothing to do with it; without a turn they are all there is.
+  */
+ class TurnCurve : public Feature {
+ public:
+@@ -23,8 +24,8 @@ public:
+   void Save(wxFileConfig& conf) override;
+   bool Tick(const OwnShip& own) override;
+   void Draw(piDC& dc, PlugIn_ViewPort& vp, const OwnShip& own) override;
+-  void AddSettings(wxWindow* parent, wxSizer* sizer) override;
+-  void TakeSettings() override;
++  void AddSettings(wxWindow* parent, wxSizer* sizer, std::function<void()> changed) override;
++  std::optional<double> Damping() const override { return m_damping; }
+   bool NeedsTurn() const override { return m_own; }
+   void OnMessage(const wxString& id, const wxString& body) override;
+ 
+@@ -42,16 +43,25 @@ private:
+   void ReadCore();
+   void DrawWay(piDC& dc, PlugIn_ViewPort& vp, const std::vector<Point>& way, const wxColour& colour, int width);
+ 
++  /** A setting with a slider. */
++  struct Setting {
++    const char* key;
++    double* value;
++    double normal, least, most, step;
++    enum Unit { kSeconds, kMinutes, kMetres, kMiles, kDegrees } unit;
++    wxString Text() const;
++  };
++  std::vector<Setting> Settings(bool ais);
++
+   bool m_own = true, m_ais = true;
+-  // OpenCPN's own lines.
+-  double m_ownMinutes = 5, m_aisMinutes = 6, m_aisMinSog = 0.2;
+-  bool m_aisLines = true;
++  double m_damping = 5, m_ownMinutes = 3, m_ownMetres = 100, m_ownDegrees = 90;
++  double m_aisMinutes = 3, m_aisMiles = 1, m_aisDegrees = 90;
++  // The look of OpenCPN's own course line.
+   wxColour m_ownColour;
+   int m_ownWidth = 3;
+   std::vector<Ship> m_ships;
+   std::map<int, bool> m_active;  // MMSI: heard of lately, from OpenCPN's "AIS" message
+   bool m_drawn = false;
+-  wxCheckBox *m_cbOwn = nullptr, *m_cbAis = nullptr;
+ };
+ 
+ #endif  // COURSE_PREDICTOR_TURN_CURVE_H
+diff --git a/test/line_limits_test.cpp b/test/line_limits_test.cpp
+new file mode 100644
+index 0000000..e50460d
+--- /dev/null
++++ b/test/line_limits_test.cpp
+@@ -0,0 +1,36 @@
++// clang++ -std=c++17 -Isrc test/line_limits_test.cpp && ./a.out
++// SPDX-License-Identifier: GPL-2.0-or-later
++#include "line_limits.h"
++#include <initializer_list>
++#include <cstdio>
++static int bad = 0;
++static void C(const char* n, LineLimits::End e, double minutes, LineLimits::By by) {
++  const bool ok = std::fabs(e.minutes - minutes) < 0.001 && e.by == by;
++  printf("%s %s: %.3f min, limit %d\n", ok ? "ok " : "BAD", n, e.minutes, e.by);
++  bad += !ok;
++}
++int main() {
++  const LineLimits own{3, 100 / 1852.0, 90}, ais{3, 1, 90};
++  C("6 kn, 30 deg/min: 100 m first", own.Reach(6, 30), 0.53996, LineLimits::kDistance);
++  C("0.5 kn, 10 deg/min: 3 minutes first", own.Reach(0.5, 10), 3, LineLimits::kTime);
++  C("2 kn, 180 deg/min: 90 degrees first", own.Reach(2, 180), 0.5, LineLimits::kTurn);
++  C("the same to port", own.Reach(2, -180), 0.5, LineLimits::kTurn);
++  C("no turn", own.Reach(6, 0), 0.53996, LineLimits::kDistance);
++  C("no speed", own.Reach(0, 5), 3, LineLimits::kTime);
++  C("AIS, 12 kn, 10 deg/min", ais.Reach(12, 10), 3, LineLimits::kTime);
++  C("AIS, 30 kn, 10 deg/min", ais.Reach(30, 10), 2, LineLimits::kDistance);
++  C("AIS, 12 kn, 60 deg/min", ais.Reach(12, 60), 1.5, LineLimits::kTurn);
++  C("unknown", own.Reach(NAN, 5), 0, LineLimits::kNone);
++  C("unknown turn", own.Reach(5, NAN), 0, LineLimits::kNone);
++  // Never past a limit, for every place of the sliders.
++  int over = 0;
++  for (double min : {1., 3., 30.}) for (double nm : {50 / 1852., 100 / 1852., 2000 / 1852., 0.1, 5.}) for (double deg : {15., 90., 180.})
++    for (double sog = 0; sog < 60; sog += 0.7) for (double turn = -700; turn <= 700; turn += 13) {
++      const auto e = LineLimits{min, nm, deg}.Reach(sog, turn);
++      over += e.minutes > min + 1e-9 || sog * e.minutes / 60 > nm + 1e-9 || std::fabs(turn) * e.minutes > deg + 1e-9;
++    }
++  printf("%s past a limit: %d\n", over ? "BAD" : "ok ", over);
++  bad += over > 0;
++  printf("%d bad\n", bad);
++  return bad;
++}
+diff --git a/test/rate_of_turn_test.cpp b/test/rate_of_turn_test.cpp
+index e9074f0..b2ee774 100644
+--- a/test/rate_of_turn_test.cpp
++++ b/test/rate_of_turn_test.cpp
+@@ -7,6 +7,8 @@
+ static std::string S(std::string b){unsigned char c=0;for(char x:b)c^=x;char t[8];snprintf(t,8,"*%02X\r\n",c);return "$"+b+t;}
+ int bad=0; void C(const char*n,double a,double b){bool ok=(std::isnan(a)&&std::isnan(b))||std::fabs(a-b)<0.02;printf("%s %s %.3f (%.3f)\n",ok?"ok ":"BAD",n,a,b);bad+=!ok;}
+ double V(std::optional<double> v){return v?*v:NAN;}
++// At most so much, in degrees per minute.
++void M(const char*n,double a,double most){bool ok=a<=most;printf("%s %s: %.1f, at most %.1f\n",ok?"ok ":"BAD",n,a,most);bad+=!ok;}
+ int main(){
+  C("0183 port",V(RateOfTurn::From0183("$HEROT,-3.188,A*04\r\n")),-3.188);
+  C("0183 starboard",V(RateOfTurn::From0183(S("TIROT,30.0,A"))),30);
+@@ -21,24 +23,38 @@ int main(){
+  C("n2k not available",V(RateOfTurn::From127251(n(0x7fffffff))),NAN);
+  C("signalk",RateOfTurn::FromRadPerSec(0.0087266),30);
+  C("ais -15",AisRateOfTurn(-15),-10.044); C("ais 126",AisRateOfTurn(126),708.7); C("ais 127",AisRateOfTurn(127),NAN); C("ais -127",AisRateOfTurn(-127),NAN); C("ais -128",AisRateOfTurn(-128),NAN); C("ais 0",AisRateOfTurn(0),0);
+- RateOfTurn r; C("nothing",r.Get(0),NAN); r.Add(30,100); C("first",r.Get(100),30); C("old",r.Get(106),NAN); r.Add(30,100);
++ RateOfTurn r(6); C("nothing",r.Get(0),NAN); r.Add(30,100); C("first",r.Get(100),30); C("old",r.Get(106),NAN); r.Add(30,100);
+  // yaw of +-60 deg/min in 4 s around a turn of 20
+- RateOfTurn y; double lo=1e9,hi=-1e9; for(double t=0;t<60;t+=0.1){y.Add(20+60*std::sin(t*2*M_PI/4),t); if(t>30){lo=std::fmin(lo,y.Get(t));hi=std::fmax(hi,y.Get(t));}} printf("yaw: %.1f..%.1f\n",lo,hi);
++ RateOfTurn y(6); double lo=1e9,hi=-1e9; for(double t=0;t<60;t+=0.1){y.Add(20+60*std::sin(t*2*M_PI/4),t); if(t>30){lo=std::fmin(lo,y.Get(t));hi=std::fmax(hi,y.Get(t));}} printf("yaw: %.1f..%.1f\n",lo,hi);
+  C("0183 HDT",V(HeadingFrom0183(S("HEHDT,205.1,T"))),205.1); C("0183 HDG",V(HeadingFrom0183(S("HCHDG,98.0,,,2.0,E"))),98); C("0183 HDM",V(HeadingFrom0183(S("HCHDM,0.5,M"))),0.5);
+  C("0183 HDG empty",V(HeadingFrom0183(S("HCHDG,,,,,"))),NAN); C("0183 no heading",V(HeadingFrom0183(S("TIROT,30.0,A"))),NAN);
+  C("n2k heading",V(HeadingFrom127250({255,0x5c,0x3d,0xff,0x7f,0xff,0x7f,0xfd})),90.0); C("n2k heading not available",V(HeadingFrom127250({255,0xff,0xff,0xff,0x7f,0xff,0x7f,0xfd})),NAN);
+- {TurnFromAngle f(15,5);double v=0;for(double t=0;t<60;t+=.1){f.Add(std::fmod(350+20*t/60,360),t);v=f.Get(t);}C("compass: ten a second",v,20);}
++ {TurnFromAngle f(7.5,5);double v=0;for(double t=0;t<60;t+=.1){f.Add(std::fmod(350+20*t/60,360),t);v=f.Get(t);}C("compass: ten a second",v,20);}
+  // From an angle, once a second, as the plugin gets it.
+  auto run=[](TurnFromAngle& f,double from,double to,auto angle){double v=NAN;for(double t=from;t<to;t+=1){f.Add(std::fmod(angle(t)+3600,360),t);v=f.Get(t);}return v;};
+  auto range=[](TurnFromAngle& f,double from,double to,auto angle){double m=0;for(double t=from;t<to;t+=1){f.Add(std::fmod(angle(t)+3600,360),t);if(t>from+40)m=std::fmax(m,std::fabs(f.Get(t)));}return m;};
+- {TurnFromAngle f(15,5);C("compass: turn over north",run(f,0,60,[](double t){return 350+20*t/60*1;}),20);}
+- {TurnFromAngle f(15,5);C("compass: to port over north",run(f,0,60,[](double t){return 10-30*t/60;}),-30);}
+- {TurnFromAngle f(15,5);run(f,0,5,[](double t){return 10*t;});C("compass: too few yet",f.Get(4),NAN);}
+- {TurnFromAngle f(15,5);C("compass: slow drift is none",run(f,0,60,[](double t){return 100+2*t/60;}),0);}
+- {TurnFromAngle f(15,5);run(f,0,40,[](double t){return 30*t/60;});C("compass: gone",f.Get(43),NAN);C("compass: gone, just now",std::isnan(f.Get(41)),0);}
+- {TurnFromAngle f(15,5);run(f,0,40,[](double){return 80;});C("another compass 90 degrees off",run(f,40,60,[](double){return 170;}),0);}
+- for(double p:{3.,4.,5.,6.,8.,10.}){TurnFromAngle f(15,5);char n[64];snprintf(n,64,"yaw of +-5 in %.0f s, straight on",p);C(n,range(f,0,300,[p](double t){return 200+5*std::sin(2*M_PI*t/p+.4);}),0);}
+- for(double p:{4.,6.,8.}){TurnFromAngle f(15,5);double lo=1e9,hi=-1e9;for(double t=0;t<300;t+=1){f.Add(std::fmod(30*t/60+5*std::sin(2*M_PI*t/p),360),t);if(t>40){lo=std::fmin(lo,f.Get(t));hi=std::fmax(hi,f.Get(t));}}printf("turn of 30 with a yaw of +-5 in %.0f s: %.1f..%.1f\n",p,lo,hi);if(lo<22||hi>38)bad++;}
+- {TurnFromAngle f(15,5);double at=0;for(double t=0;t<100;t+=1){f.Add(t<50?100:100+60*(t-50)/60,t);if(!at&&f.Get(t)>30)at=t-50;}printf("half of a turn that begins shows after %.0f s\n",at);}
+- {TurnFromAngle f(20,6);unsigned r=7;auto noise=[&r]{r=r*1103515245+12345;return ((r>>16)%1000)/1000.*4-2;};C("GPS course +-2, straight on",range(f,0,600,[&](double){return 45+noise();}),0);}
++ {TurnFromAngle f(7.5,5);C("compass: turn over north",run(f,0,60,[](double t){return 350+20*t/60*1;}),20);}
++ {TurnFromAngle f(7.5,5);C("compass: to port over north",run(f,0,60,[](double t){return 10-30*t/60;}),-30);}
++ {TurnFromAngle f(7.5,5);run(f,0,5,[](double t){return 10*t;});C("compass: too few yet",f.Get(4),NAN);}
++ {TurnFromAngle f(7.5,5);C("compass: slow drift is none",run(f,0,60,[](double t){return 100+2*t/60;}),0);}
++ {TurnFromAngle f(7.5,5);run(f,0,40,[](double t){return 30*t/60;});C("compass: gone",f.Get(43),NAN);C("compass: gone, just now",std::isnan(f.Get(41)),0);}
++ {TurnFromAngle f(7.5,5);run(f,0,40,[](double){return 80;});C("another compass 90 degrees off",run(f,40,60,[](double){return 170;}),0);}
++ for(double p:{3.,4.,5.,6.,8.,10.}){TurnFromAngle f(12,5);char n[64];snprintf(n,64,"yaw of +-5 in %.0f s, straight on",p);M(n,range(f,0,300,[p](double t){return 200+5*std::sin(2*M_PI*t/p+.4);}),7);}
++ for(double p:{4.,6.,8.}){TurnFromAngle f(12,5);double lo=1e9,hi=-1e9;for(double t=0;t<300;t+=1){f.Add(std::fmod(30*t/60+5*std::sin(2*M_PI*t/p),360),t);if(t>40){lo=std::fmin(lo,f.Get(t));hi=std::fmax(hi,f.Get(t));}}printf("turn of 30 with a yaw of +-5 in %.0f s: %.1f..%.1f\n",p,lo,hi);if(lo<22||hi>38)bad++;}
++ {TurnFromAngle f(12,5);double at=0;for(double t=0;t<100;t+=1){f.Add(t<50?100:100+60*(t-50)/60,t);if(!at&&f.Get(t)>30)at=t-50;}printf("half of a turn that begins shows after %.0f s\n",at);}
++ {TurnFromAngle f(12,6);unsigned r=7;auto noise=[&r]{r=r*1103515245+12345;return ((r>>16)%1000)/1000.*4-2;};M("GPS course +-2, straight on",range(f,0,600,[&](double){return 45+noise();}),8);}
++ // The damping is what one notices: half of a turn that begins shows after that time, all of it
++ // after twice that time, and it is gone as fast (a compass: a little sooner, as a slow turn counts as none). Once a second and ten times a second.
++ for(double step:{1.,.1})for(double d:{0.,1.,2.,5.,10.,15.}){
++  TurnFromAngle f(d,5);RateOfTurn r(d);double half[2]={NAN,NAN},all[2]={NAN,NAN},gone[2]={NAN,NAN};
++  for(int i=0;i*step<200;i++){const double t=i*step,on=t-60,off=t-130;
++   f.Add(100+(on<0?0:off<0?on:70.),t);r.Add(on<=0||off>0?0:60,t);
++   const double v[2]={f.Get(t),r.Get(t)};
++   for(int k=0;k<2;k++){if(std::isnan(half[k])&&v[k]>=29.9)half[k]=on;if(std::isnan(all[k])&&v[k]>=59.9)all[k]=on;if(off>=0&&std::isnan(gone[k])&&v[k]<=0.1)gone[k]=off;}}
++  char n[120];const double h=d>1?d:1;
++  for(int k=0;k<2;k++){const double want=k?d:h;snprintf(n,120,"damping %.0f s, %s, every %.1f s: half after %.1f, all after %.1f, gone after %.1f",d,k?"rate":"compass",step,half[k],all[k],gone[k]);
++   const bool ok=std::fabs(half[k]-want)<=step+.01&&std::fabs(all[k]-2*want)<=step+.05*want+.01&&gone[k]>=want&&gone[k]<=2*want+step+.01;printf("%s %s\n",ok?"ok ":"BAD",n);bad+=!ok;}}
++ // How much a yaw of 5 degrees to both sides bends a line of 100 m at 6 knots (32 s), straight on.
++ for(double d:{0.,2.,5.,10.,15.})for(double p:{4.,6.,8.}){TurnFromAngle f(d,5);const double m=range(f,0,300,[p](double t){return 200+5*std::sin(2*M_PI*t/p+.4);});printf("damping %.0f s, yaw in %.0f s: up to %.0f deg/min, %.0f degrees at the end\n",d,p,m,m*32.4/60);}
++ {TurnFromAngle f(5,6);unsigned r=7;auto noise=[&r]{r=r*1103515245+12345;return ((r>>16)%1000)/1000.*4-2;};printf("GPS course +-2, damping 5 s: up to %.1f deg/min\n",range(f,0,600,[&](double){return 45+noise();}));}
+  printf("%d bad\n",bad); return bad;}
+-- 
+2.54.0 (Apple Git-157)
+

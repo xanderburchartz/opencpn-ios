@@ -4,9 +4,10 @@
 //   GRIB           copied to Documents/GRIB and opened in the GRIB panel, through its own
 //                  open button.
 //   Polar          (.pol, .csv) copied to Weather Routing's polar folder.
-//   Charts         (.mbtiles, .kap, a .zip of charts) to Documents/Kaarten/<name>, which is
-//                  added to the chart folders (and saved in the settings) when no listed
-//                  folder holds it, then the chart database is updated. A CM93 zip: its
+//   Charts         (.mbtiles, .kap, a .zip of charts) to Documents/Charts/<name> ("Kaarten"
+//                  in an older installation, chart_folder_ios.cpp), which is added to
+//                  the chart folders (and saved in the settings) when no listed folder
+//                  holds it, then the chart database is updated. A CM93 zip: its
 //                  root folder (8-digit cell folders) becomes the chart folder.
 // A file with the same name and contents as one already there is used as it is; nothing
 // is replaced (B-57, 8 Dec 2026).
@@ -50,6 +51,7 @@
 #include "ocpn_plugin.h"  // GetpPrivateApplicationDataLocation
 
 wxString ocpnios_Tr(const char* en, const char* nl);  // ios_tr.cpp
+std::string ocpnios_ChartFolder(const std::string& documents);  // chart_folder_ios.cpp
 bool ocpnios_PressToolbarButton(const wxString& what);  // toolbar_ios.cpp
 void ocpnios_PresetNextPick(const QString& path);    // file_picker.mm
 
@@ -302,7 +304,9 @@ QStringList FilesBelow(const QString& dir) {
 }
 
 // The app's own chart folder, where the chart downloader puts its charts too (frame_ios.cpp).
-QString ChartBase() { return Documents() + "/Kaarten"; }
+QString ChartBase() {
+  return QString::fromStdString(ocpnios_ChartFolder(Documents().toStdString()));
+}
 
 // A folder holding the same files as `staged` (an earlier share), or a free name for it.
 QString ChartFolderFor(const QString& staged, const QString& base) {

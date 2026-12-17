@@ -22,6 +22,8 @@
 
 #include "color_scheme.h"
 
+wxString ocpnios_DoneText();  // ios_tr.cpp
+
 QImage ocpnios_SymbolImage(const char* name, int pointSize);  // ios_look.mm
 bool ocpnios_HasGlass(QWidget* w);                               // glass_layer.mm
 bool ocpnios_NativeHeaderButton(QPushButton* b, int kind, bool bold);  // glass_layer.mm
@@ -59,6 +61,7 @@ bool IsDone(QPushButton* b) {
       if (tlw->GetDefaultItem() == w) return true;
   }
   const QString t = b->text().trimmed();
+  if (t == QString::fromUtf8(ocpnios_DoneText().utf8_str().data())) return true;
   for (const char* d : {"Done", "OK", "Ok"})
     if (t == QString::fromUtf8(wxGetTranslation(d).utf8_str().data()) || t == d) return true;
   return false;

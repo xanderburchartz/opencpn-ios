@@ -73,6 +73,11 @@ wxString ocpnios_TrC(const char* ctx, const char* en, const char* nl) {
   return msgid;
 }
 
+// The Done button of a sheet, with the word iOS uses ("Fertig", not "Beendet"): OpenCPN's
+// own "Done" is the status of a chart catalogue, a past participle in several languages
+// (OCI-210).
+wxString ocpnios_DoneText() { return ocpnios_TrC("button", "Done", "Gereed"); }
+
 // Whether the app's language is Dutch (for the few places that still choose by language).
 bool ocpnios_LangIs(const char* prefix) {
   const wxLocale* l = wxGetLocale();

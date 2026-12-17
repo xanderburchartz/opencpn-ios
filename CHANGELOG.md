@@ -3,11 +3,96 @@
 Changes to the unofficial iOS port of OpenCPN, per TestFlight build. All builds so far are
 OpenCPN 5.14.2. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+Only builds that went to the external testers get a block of their own. The changes of a build that stayed internal are listed under the next external build.
+
 ## [Unreleased]
 
-## [Build 14.0.1225] - 2026-12-13
+## [Build 26.51.3] - 2026-12-16
 
-Includes the changes of build 14.0.1209 (2026-12-09).
+### Added
+- Chart downloader: the search field above a catalogue's charts stays at the top while you scroll the list.
+- Course Predictor has a button on the toolbar that opens its preferences: the curved line on or off, damping, time,
+  distance and turn, with sliders that work on the chart at once, apart for your own ship and for AIS targets.
+- The app can send crash reports by itself, in builds where this is set up. It asks once; after OK a report goes to the
+  developer at the start after an unexpected stop. Your position, routes and charts are not sent. The switch is in
+  Settings > About and Repair > Crash Reports.
+
+### Changed
+- Watchdog no longer offers Boundary for a new alarm: its areas come from OCPN Draw, which the app does not have yet.
+  A Boundary alarm you already have stays and can be deleted.
+- New installs keep their charts in a folder "Charts", in every language. An install that already has "Kaarten" keeps
+  using it, and a chart folder you chose yourself stays.
+- The AIS target list is a small "Ships" card: per ship the name, distance and speed, and on the right the closest
+  approach and the time to it, red in alarm. Search, sorting, range limit and tracks are under •••. A tap on a ship, in
+  the list or on the chart, opens a box next to the ship with the closest approach, distance, bearing, speed, the MMSI
+  to copy and buttons for Centre, Waypoint, Track and Info. A double tap still opens the info window.
+- The CPA alarm follows the curved line: an AIS target that reports a rate of turn, or your own ship with a rate of
+  turn sensor, is checked along the turn up to Course Predictor's turn limit and straight on after it. A target that
+  turns towards you raises the alarm, one that turns away does not, and a jumpy rate of turn no longer makes the alarm
+  flash. Without a rate of turn the CPA is the straight one, as before.
+- When the autopilot steers a heading (NMEA 2000, SignalK or APB from the autopilot), the curved line of your own ship
+  turns only up to that heading and goes straight on from there, and the CPA alarm does the same. In standby, or when
+  the autopilot is no longer heard for 3 seconds, the line turns up to the turn limit again.
+- The curved line of an AIS target uses the same averaged rate of turn as the CPA alarm, so a target whose rate of
+  turn jumps from report to report no longer makes its line jump.
+- Where the CPA point of a curved CPA is shown (a target in alarm, or one whose CPA you show), the curved line runs to
+  that point: the turn up to the turn limit, then straight on. Your own line runs to the farthest of its CPA points
+  of the targets in alarm. Elsewhere the usual limits stay.
+- Where the curved line is drawn, the straight course line is left out. With only a compass, or with the curved line
+  off, the straight line stays.
+- The curved line of Course Predictor no longer goes round in circles. It stops after 3 minutes, 100 m (AIS targets: 1 NM)
+  or 90 degrees, whichever comes first, and no longer follows the minutes of OpenCPN's own course line.
+- A crash report names only buttons, menus and windows of the app itself. A name you gave something is left out.
+
+### Fixed
+- iPhone with the largest text sizes: Tactics' Performance Parameters fit the screen. The Heel table shows each wind
+  speed above its three fields, and the Load button and the switches fit their cards.
+- iPhone with the largest text sizes, in Dutch: Tactics' Performance Parameters no longer run off the right edge. The
+  Laylines fields show their whole value, a long card title fits, and switches with two lines of text no longer
+  overlap the next row.
+- Spanish, French, German, Swedish and Italian: the polar checks of Weather Routing and the "Loading Catalog" text
+  of the chart downloader are translated.
+- iPad: a Dashboard or Tactics panel no longer shows a frame with far too large text, after a switch between row and
+  column or at the start.
+- Buttons in a form, such as Watchdog's "Sync to Boat", stay readable when you switch between day, dusk and night
+  with the form open.
+- Dashboard and Tactics: switching a panel between row and column shows the new panel within about a second;
+  it took over two seconds, as if nothing happened. The quick screen no longer opens a second time after Done.
+- Tactics, Performance Parameters: long option texts wrap inside the sheet, so every field stays in view (the
+  Dutch leeway option pushed all fields off the sheet). Shorter Dutch text for that option. Option buttons take the
+  new colours when iOS switches between light and dark.
+- A plugin window that was still open (dragged down) closes and keeps its changes when you open another window from
+  the toolbar, as if you tapped Done. Done in Settings no longer does nothing while the Tactics settings are still open.
+- The Done button of a window uses the word iOS uses: "Fertig" in German instead of "Beendet", "OK" in French and
+  Spanish, "Fine" in Italian and "Klar" in Swedish.
+- The Dutch title of the apparent wind instrument in the Dashboard stays "Schijnbare wind" after Done in its preferences;
+  with Tactics on it became a longer title that did not fit.
+- At night, black parts of route point and mark icons, such as the Tactics mark, and the names beside them are drawn in
+  a dim red instead of black, so they stay visible on the dark chart. Coloured parts keep their own dimmed colour; day
+  and dusk are unchanged.
+- The CPA alarm along a curved line looks as far ahead as OpenCPN's own: without a TCPA limit, a target that comes
+  close after more than an hour raises the alarm too. Near 180 degrees of longitude it takes the short way round.
+- The button above the number pad that puts the keyboard away no longer closes the window: what you typed stays.
+- iPad: a Dashboard or Tactics panel follows the finger from the first moment its corner is pulled.
+- On a Mac with a second display the window no longer stays white when it opens there. Moved to another display, the
+  chart fills the window at once and is as sharp as that display allows.
+- With a SignalK connection to a server name that cannot be found, or is slow to be found, OpenCPN no longer stops a few
+  seconds after the start.
+- Quitting the app during or just after a chart database update no longer crashes it.
+- A Signal K connection by name now connects by itself when the name is found after the app has started, and
+  switching on a connection to a name that does not exist no longer stops the app for seconds.
+- Centre view on position, and centring an AIS target, mark or route point, now puts a far target in the middle. Above
+  about 45 degrees north or south the chart stopped half a screen short.
+- Download Charts: a large catalogue (NOAA, over 7000 charts) no longer freezes the app for minutes. The catalogue shows
+  its progress in its row; a tap there stops it, and the catalogue on the device stays as it was. While a large list is
+  read, a spinning wheel says so. Search and scrolling in the list respond at once.
+- Weather Routing: a boat from another device whose polar is not in the app says which polar is missing, on the boat's
+  page, at Compute and on the crossover chart. A polar of the same name in the app can be used with one tap, or another
+  chosen; the boat keeps it. This also works when it is the boat's only polar.
+- Closing Settings no longer zooms the chart in. On a Mac the toolbar no longer sits lower on one display than on
+  another, and on an iPad with an external display the window controls get their room on the right display.
+
+## [Build 14.0.1225] - 2026-12-13
 
 ### Added
 - Polar says under the name which boats sail with the polar that is open. For one that no boat uses, Use for Boat puts
@@ -70,24 +155,6 @@ Includes the changes of build 14.0.1209 (2026-12-09).
   from the chart text size.
 - Download Charts has Download All under the charts of a catalogue: every new or
   out-of-date chart in one go. A tap while it runs stops it.
-- Files shared with OpenCPN from Files, Mail or AirDrop open in the app, also when it is not
-  running: a GPX file is imported and shown, a GRIB file opens in the GRIB panel, a polar
-  (.pol, .csv) is saved for Weather Routing, and charts (.kap, .mbtiles, or ENC or CM93
-  charts in a .zip) are added to the chart folders and shown.
-- A long press on a chart bar key shows the chart's information: name, type, scale and
-  edition, with more details when extended chart bar information is on.
-- The chart bar keys show the kind of chart (ENC, RNC, CM93, MBT). Settings > Display >
-  Chart Bar > Text in Chart Bar chooses None, Type or Type and Scale ("ENC" over "1:22k").
-- The toolbar shows Dashboard, GRIB and Weather Routing directly; other plugins are behind
-  •••. A long press on the toolbar, or Settings > Plugins > Toolbar, sets their order and
-  how many are on the bar.
-- Polar opens with the polar file you last loaded or saved.
-- A long press on the status box (also as a bar) chooses floating box or bar and which
-  fields it shows, in your own order. A long press on the route box does the same for
-  XTE, BRG, VMG, RNG and TTG.
-- A long press on the Dashboard or Tactics panel opens a short screen: layout (column or
-  row), which instruments it shows in your own order, All Settings… and Hide Panel. The
-  same screen opens from Settings > Plugins > Preferences.
 - Autopilot Route has a button on the toolbar when the plugin is on. It opens the plugin's
   preferences; it does not start anything.
 - Charts: with CM93, a part that has no data at the scale shown (such as the Oosterschelde or
@@ -120,42 +187,6 @@ Includes the changes of build 14.0.1209 (2026-12-09).
   while the chart moves, also when the chart bar comes and goes. The zoom bar also goes
   away with a swipe on the chart scale next to it.
 - Polar Diagram > View: the scale setting is called "Boat speed up to", as it sets the boat speed axis.
-- A panel at the bottom follows the finger smoothly when you drag its grabber and stays
-  at the height where you let go; drag it all the way down to close it.
-- On an iPad, a panel such as the AIS target list is a card at the left with rounded
-  corners, above the SOG/COG box; the chart beside it stays in use.
-- With the iPhone's or iPad's own GPS, the GPS status shows its accuracy, for example
-  "±5 m", in green, instead of "0 sat"; an external GPS still shows its satellites.
-- Polar diagram: a Diagram | Table switch at the top, a row of wind speeds (All, the speeds
-  with data, Max) and one Start/Stop recording button with the time recorded, in place of
-  the plugin's controls and the table under the diagram.
-- Polar diagram: a View button opens a sheet with the data source (NMEA, VDR file,
-  manual), boat speed (STW or SOG), the circles and angle step of the diagram and Filter;
-  a File button loads or saves a polar and clears the data after asking. The title stays
-  whole between them, in the middle where it fits. With large text each choice stays one
-  row in a slightly smaller letter.
-- Polar diagram: Filter in the View sheet opens a page that sets how a new speed goes into
-  a cell of the table: the highest, the average, or the average within a range below the
-  highest.
-- Polar diagram: a tap on a cell of the table opens a small sheet with its angle and wind
-  speed, to enter the boat speed or clear the cell. On an iPhone the keyboard opens at once
-  and the sheet stands above it; the Polar window stays in place.
-- Polar diagram on an iPad: in landscape the window is wider (about four fifths of the
-  screen, the chart showing on both sides), with the diagram and the table side by side;
-  View, Filter and a cell open as popovers.
-- Polar diagram: the table is dark in the dusk and night looks, also when the look changes
-  with the table open.
-- Polar diagram on an iPhone in landscape: the switch, the wind speeds and the record button
-  share one row, so the diagram is larger. With large text the record button keeps its
-  whole text.
-- Polar diagram: the legend lists only the wind speeds that have data in the table.
-- Polar diagram: the angle labels stand outside the end of their line, so 170° and 180° no
-  longer run into each other; where the diagram is small (an iPhone in landscape) only every
-  30° and every other speed on the axis is labelled, and the diagram is a little larger.
-- Polar diagram: a switch in the View sheet shows the wind speed in m/s in the chips, the
-  table and the legend.
-- Polar diagram at dusk and night: each wind speed has its own line pattern, shown in the
-  legend; a chosen wind speed is bright and thick above the others.
 
 ### Fixed
 - iPad: pulling the corner of a Dashboard or Tactics panel follows the finger smoothly, also to the side or down only.
@@ -298,6 +329,68 @@ Includes the changes of build 14.0.1209 (2026-12-09).
   question) without the app stopping.
 - A choice in the long-press menu that comes after the menu has closed is ignored,
   instead of crashing the app.
+
+## [Build 14.0.1209] - 2026-12-09
+
+### Added
+- Files shared with OpenCPN from Files, Mail or AirDrop open in the app, also when it is not
+  running: a GPX file is imported and shown, a GRIB file opens in the GRIB panel, a polar
+  (.pol, .csv) is saved for Weather Routing, and charts (.kap, .mbtiles, or ENC or CM93
+  charts in a .zip) are added to the chart folders and shown.
+- A long press on a chart bar key shows the chart's information: name, type, scale and
+  edition, with more details when extended chart bar information is on.
+- The chart bar keys show the kind of chart (ENC, RNC, CM93, MBT). Settings > Display >
+  Chart Bar > Text in Chart Bar chooses None, Type or Type and Scale ("ENC" over "1:22k").
+- The toolbar shows Dashboard, GRIB and Weather Routing directly; other plugins are behind
+  •••. A long press on the toolbar, or Settings > Plugins > Toolbar, sets their order and
+  how many are on the bar.
+- Polar opens with the polar file you last loaded or saved.
+- A long press on the status box (also as a bar) chooses floating box or bar and which
+  fields it shows, in your own order. A long press on the route box does the same for
+  XTE, BRG, VMG, RNG and TTG.
+- A long press on the Dashboard or Tactics panel opens a short screen: layout (column or
+  row), which instruments it shows in your own order, All Settings… and Hide Panel. The
+  same screen opens from Settings > Plugins > Preferences.
+
+### Changed
+- A panel at the bottom follows the finger smoothly when you drag its grabber and stays
+  at the height where you let go; drag it all the way down to close it.
+- On an iPad, a panel such as the AIS target list is a card at the left with rounded
+  corners, above the SOG/COG box; the chart beside it stays in use.
+- With the iPhone's or iPad's own GPS, the GPS status shows its accuracy, for example
+  "±5 m", in green, instead of "0 sat"; an external GPS still shows its satellites.
+- Polar diagram: a Diagram | Table switch at the top, a row of wind speeds (All, the speeds
+  with data, Max) and one Start/Stop recording button with the time recorded, in place of
+  the plugin's controls and the table under the diagram.
+- Polar diagram: a View button opens a sheet with the data source (NMEA, VDR file,
+  manual), boat speed (STW or SOG), the circles and angle step of the diagram and Filter;
+  a File button loads or saves a polar and clears the data after asking. The title stays
+  whole between them, in the middle where it fits. With large text each choice stays one
+  row in a slightly smaller letter.
+- Polar diagram: Filter in the View sheet opens a page that sets how a new speed goes into
+  a cell of the table: the highest, the average, or the average within a range below the
+  highest.
+- Polar diagram: a tap on a cell of the table opens a small sheet with its angle and wind
+  speed, to enter the boat speed or clear the cell. On an iPhone the keyboard opens at once
+  and the sheet stands above it; the Polar window stays in place.
+- Polar diagram on an iPad: in landscape the window is wider (about four fifths of the
+  screen, the chart showing on both sides), with the diagram and the table side by side;
+  View, Filter and a cell open as popovers.
+- Polar diagram: the table is dark in the dusk and night looks, also when the look changes
+  with the table open.
+- Polar diagram on an iPhone in landscape: the switch, the wind speeds and the record button
+  share one row, so the diagram is larger. With large text the record button keeps its
+  whole text.
+- Polar diagram: the legend lists only the wind speeds that have data in the table.
+- Polar diagram: the angle labels stand outside the end of their line, so 170° and 180° no
+  longer run into each other; where the diagram is small (an iPhone in landscape) only every
+  30° and every other speed on the axis is labelled, and the diagram is a little larger.
+- Polar diagram: a switch in the View sheet shows the wind speed in m/s in the chips, the
+  table and the legend.
+- Polar diagram at dusk and night: each wind speed has its own line pattern, shown in the
+  legend; a chosen wind speed is bright and thick above the others.
+
+### Fixed
 - MBTiles overlays, such as sea marks, show on top of vector charts again.
 - On an iPad, Load in the file menu of Polar opens the file picker again.
 - A quick tap on the number pad while it closes no longer puts a digit in another field.
@@ -485,59 +578,7 @@ Includes the changes of build 14.0.1209 (2026-12-09).
   large grey area (seen in North America and Asia).
 - CM93: charts on screen are drawn also when the centre of the view lies outside the CM93 set.
 
-## [Build 13.1] - 2026-11-30
-
-### Changed
-- The bars and boxes on the chart slide away only to the side: the compass box, the zoom
-  bar and the route box to the right, the status box to the left or right. A swipe up or
-  down no longer puts a bar away. A new installation starts with all of them put away,
-  each with a tab at the side.
-- Links in sheets (About, properties of marks, routes and tracks) are in the iOS link blue,
-  also once visited.
-
-### Fixed
-- Tactics: the app no longer crashes at start when laylines or current are shown on the chart;
-  the laylines and the current arrow are drawn on the chart.
-- Settings > Notifications and sounds after a new installation: each alarm shows its sound
-  in one row again; the first visit showed a loose file name field.
-- About OpenCPN opens as a full sheet again; it was a small box with only its links.
-- Dashboard wind instruments at dusk and night: the boat is dimmed, so both needles stand
-  out above it; it was a full red area.
-- Tactics and Dashboard panels always open as a floating panel; a Tactics panel with Average
-  Wind was a sheet at the bottom that kept its day colours in dark mode, dusk and night.
-- Wind History and Baro History at dusk and night: the lines and the TWD and TWS texts are
-  in the colour of the values; they were nearly invisible.
-- Tactics at dusk and night: the lines and values in Performance, Average Wind and Baro
-  History are readable red; at dusk they were almost invisible.
-- Dashboard at dusk and night: the needles are as bright as the values (true wind a step
-  lower), and instrument colours saved in another light follow the current one.
-- Tactics: at dusk and night the layline sectors of the bearing and polar compass are a
-  dimmed red, visible but less bright than the values.
-- iPad: the Weather Routing report opens as a sheet with its pages; it was an alert with
-  only its buttons.
-- AIS target list: it stays where you swipe it; with moving targets it jumped back to the
-  selected target at every update.
-- Text pages (Weather Routing report, GRIB download info, About, help) follow a switch
-  between light, dark, dusk and night without closing them.
-- An empty list in a plugin window or in Settings shows no table header.
-- Weather Routing: values of a routing that is not computed show as "---" instead of "N/A" or
-  "nan".
-- Weather Routing on a new installation starts with an empty list instead of example
-  routes from 2017; routes you made yourself stay.
-- Watchdog > Edit alarm: after a switch between light and dark the sound button and the
-  switches follow the look; the button was a light grey block in dark mode.
-- About: after switching between light, dark, dusk and night the links no longer stand in
-  black or white boxes or lose their first letters.
-- Dark mode: the status box (SOG/COG), the toolbar and the buttons on the chart are dark
-  glass again, as in light mode; the figures were white on light blue.
-- Night and dusk: the values of Dashboard and Tactics are in the full red, at least as
-  bright as the buttons; they were dim grey on black.
-- Dusk and night: the links and small grey lines in sheets (About and others) are a
-  readable red; in dark mode the version line under OpenCPN in About is readable again.
-- Dusk and night: the scale bar at the bottom left of the chart is red; it was black on the
-  dark chart.
-
-## [Build 13] - 2026-11-29
+## [Build 13.1.1] - 2026-11-30
 
 ### Added
 - Settings > Charts and Tides > Download Charts as an iOS list: your catalogues as rows
@@ -563,8 +604,33 @@ Includes the changes of build 14.0.1209 (2026-12-09).
   GRIB.
 - Chart menu: "Weather Route Position" on a long press on a waypoint or the chart, also
   while the Weather Routing window is closed.
+- Settings lists: swipe a row to the left for Delete, and Edit where the list has one (tide
+  data sets, chart folders, MMSI properties, Chart Downloader catalogues). In Settings a
+  delete waits until Done: the row stays struck through with Undo, and "Revert Changes" at
+  the top brings every such row back.
+- The interface follows the system's light or dark appearance, live: toolbar, status box,
+  map buttons, settings, lists, menus and messages. The chart keeps the Day, Dusk or Night
+  scheme you chose; Dusk and Night keep the interface dark with dimmed red accents.
+- Chart menu: "Route from here" starts a route at the spot you pressed.
+- The status box can show the distance to the destination and the ETA of the active route.
+- The route data (XTE, bearing, VMG, distance, time to go) is a floating box like the status
+  box: drag it anywhere, it keeps its place.
+- Each plugin with a toolbar button has a "Toolbar button" switch in Settings > Plugins.
+- Alarm sounds: a list of the built-in sounds that plays each one when you tap it, and
+  "Choose from Files" for a sound of your own.
+- Chart Files: one "Update Charts" button; ENC charts are prepared right after charts are
+  added, removed or updated. "Rebuild chart database" is under "Repair".
+- A new installation uses the device's GPS right away: iOS asks for location access at the
+  first start, without first adding a connection. A position source on the boat's network
+  that you add later goes first.
 
 ### Changed
+- The bars and boxes on the chart slide away only to the side: the compass box, the zoom
+  bar and the route box to the right, the status box to the left or right. A swipe up or
+  down no longer puts a bar away. A new installation starts with all of them put away,
+  each with a tab at the side.
+- Links in sheets (About, properties of marks, routes and tracks) are in the iOS link blue,
+  also once visited.
 - Text size follows the iOS setting up to the largest size outside Accessibility; the
   larger Accessibility sizes show as that size for now.
 - Small plugin windows on an iPhone are a sheet at the bottom as high as their content, with
@@ -649,8 +715,135 @@ Includes the changes of build 14.0.1209 (2026-12-09).
   actions where they stood beside a field. Lists of boat files show the file name.
 - Lists with several columns in plugin windows show each entry as a row with its details
   below it.
+- A new installation starts with Chart Downloader switched on, as OpenCPN does on the
+  desktop. The other plugins, o-charts too, stay off; an existing installation keeps its
+  choice.
+- With large text on a narrow screen, a choice whose value does not fit beside its label
+  goes on the line below the label (Vector Chart Display).
+- MMSI Properties is an iOS list: per MMSI the ship's name, below it the MMSI, track mode
+  and the options that are on; an empty list says "No MMSI properties".
+- With large text, a label that does not fit beside its value goes above it (Routes and
+  Marks: default icons).
+- Settings pages with a switch beside a button (o-charts) put the switch on a row of its own
+  and the buttons below it.
+- Chart Groups: pick the group in a "Group" row, its folders are listed below it, and
+  "Add Folder" offers the chart folders by name. The tree of all folders and the tabs are
+  gone.
+- Alerts and Sounds: each alert has one "Sound" row with the sound's name; it opens the
+  list of sounds, which plays a sound when you tap it. The separate Test button is gone.
+- Own Ship: short labels with the unit ("COG predictor (min)"), "MMSI" and its field on one
+  row, and "Daily tracks" with a "Starts at" row for the time.
+- Screen: "Hide Toolbar Automatically" is a switch with an "After (seconds)" row below it.
+- Routes and Marks: the default icons are on the same row as their label, and the scale
+  field shows the whole number.
+- A new installation starts with the toolbar slid away; the tab at the left edge moves once
+  so it is seen. After that the app starts the way you left the toolbar.
+- Options is now Settings, in the language of the device, arranged as in the iOS Settings
+  app: ten subjects with icons (Chart Display, Charts and Tides, Screen, Units, Own Ship and
+  AIS, Routes and Marks, Connections, Alerts and Sounds, Plugins, About and Repair) and a
+  search field that finds a setting by its name. On an iPad the sheet is in the middle of
+  the screen and as high as what it shows. "Rebuild Chart Database" is under About and
+  Repair.
+- Choice lists open as an iOS menu with a check mark at the current value.
+- Units: bearings is one choice (True, Magnetic or Both), date and time is a choice like the
+  other units, and the magnetic variation field fits on the card, also with large text.
+- Vector Chart Display is an iOS form with groups; the user standard objects only show for
+  the Mariner's Standard category.
+- "Chart Rotation Averaging Time" is now "Course-up damping", with a short note, and only
+  shows while the chart is course-up or head-up.
+- Skewed raster charts are always shown north up; the switch is gone.
+- Dashboard instrument titles are at least 11 pt.
+- Radar: the window shows a short status ("No radar", "Initializing"); network details go to
+  the log. The greyed-out OpenGL requirement is gone (OpenGL is always on).
+- Messages and questions are iOS alerts with the system font and capsule buttons; a delete
+  action is red and Cancel sits where iOS puts it.
+- Settings with one good value on a tablet or phone are no longer in Settings and are always
+  on: smooth panning and zooming, 10 Hz updates, OpenGL, texture compression where the GPU
+  supports it, smoothing, accelerated panning and the touchscreen interface. The screen
+  size is automatic. North up / course up, mouse-wheel zoom, Debug in the chart menu and
+  Templates are gone.
+- The toolbar settings no longer list MOB (always on the toolbar) or the plugins.
+- The chart menu only holds actions for the spot you pressed or the object under it; New
+  route, radar and overlay switches, chart groups and zoom are on the toolbar.
+- Toolbar icons are dimmed at Dusk and red at Night.
+- The Chart Downloader saves new catalogues in OpenCPN > Kaarten (Files: On My iPad >
+  OpenCPN > Kaarten). Charts in an existing catalogue's folder stay where they are.
+- The chart's context menu (long press, right click, two-finger click on a trackpad) is an
+  iOS menu: rounded, system font, a symbol on each line, delete actions in red at the bottom,
+  no "..." after items. It opens at the finger or the pointer. The same for the menus of a
+  route, waypoint, track and AIS target.
+- North up / course up is no longer in the context menu; the compass box at the top right
+  does this. The "Main Menu" submenu is gone.
+- Settings pages look more like the iOS Settings app: labels without a colon, a thin line
+  between the rows of a group, a switch on the right of its text, a "..." button as a
+  chevron. Sliders fill the row and show their value.
+- On iPad, Display > Advanced is no longer laid out in three columns: each setting is a
+  row in a group with a heading, and the explanation is under its group.
+- Choices one below the other (Upload format, Network or Internal GPS) are a list with a
+  check mark instead of round buttons.
+- Settings > Plugins is one list instead of a card per plugin.
+- Charts > Chart Files: the chart folders are a list; swipe a folder to the left to
+  delete it.
+- Chart Downloader: the catalogues are a list with the date and folder under each name;
+  swipe a catalogue to the left to edit or delete it.
+- Panels at the bottom of the screen (GRIB, AIS target list, autopilot, radar) have a
+  handle at the top. Drag it to make the panel a third, half or almost all of the screen;
+  drag it down to close the panel.
+- Shorter window titles: "Mark", "Waypoint", "Routes", "Route", "Track", and "GRIB" with
+  the file name under it. The chart display options have their title in the header.
+- Mark properties: the gear (save as default) is in the header.
+- Route & Mark Manager: each tab is a list over the full height with the name and, under
+  it, the details; an empty list says so. The filter is a search field. The actions are in
+  the ⋯ menu at the top (delete actions in red at the bottom); swipe a row to the left for
+  Properties and Delete. The grid of buttons is gone, and the layers tab fits the screen.
+- Track and route properties are laid out as a form: one setting per row with its value
+  on the right, the time zone as a list with a check mark, the waypoint table with room for
+  several rows. Actions that did not fit (Print, Split, Extend, To route) are in the ⋯ menu.
+- Plugin windows with a title "Name - Plugin" show only the name (Weather Routing).
+- Text follows the text size set in iOS Settings, also when it is changed while the app
+  is open.
 
 ### Fixed
+- Tactics: the app no longer crashes at start when laylines or current are shown on the chart;
+  the laylines and the current arrow are drawn on the chart.
+- Settings > Notifications and sounds after a new installation: each alarm shows its sound
+  in one row again; the first visit showed a loose file name field.
+- About OpenCPN opens as a full sheet again; it was a small box with only its links.
+- Dashboard wind instruments at dusk and night: the boat is dimmed, so both needles stand
+  out above it; it was a full red area.
+- Tactics and Dashboard panels always open as a floating panel; a Tactics panel with Average
+  Wind was a sheet at the bottom that kept its day colours in dark mode, dusk and night.
+- Wind History and Baro History at dusk and night: the lines and the TWD and TWS texts are
+  in the colour of the values; they were nearly invisible.
+- Tactics at dusk and night: the lines and values in Performance, Average Wind and Baro
+  History are readable red; at dusk they were almost invisible.
+- Dashboard at dusk and night: the needles are as bright as the values (true wind a step
+  lower), and instrument colours saved in another light follow the current one.
+- Tactics: at dusk and night the layline sectors of the bearing and polar compass are a
+  dimmed red, visible but less bright than the values.
+- iPad: the Weather Routing report opens as a sheet with its pages; it was an alert with
+  only its buttons.
+- AIS target list: it stays where you swipe it; with moving targets it jumped back to the
+  selected target at every update.
+- Text pages (Weather Routing report, GRIB download info, About, help) follow a switch
+  between light, dark, dusk and night without closing them.
+- An empty list in a plugin window or in Settings shows no table header.
+- Weather Routing: values of a routing that is not computed show as "---" instead of "N/A" or
+  "nan".
+- Weather Routing on a new installation starts with an empty list instead of example
+  routes from 2017; routes you made yourself stay.
+- Watchdog > Edit alarm: after a switch between light and dark the sound button and the
+  switches follow the look; the button was a light grey block in dark mode.
+- About: after switching between light, dark, dusk and night the links no longer stand in
+  black or white boxes or lose their first letters.
+- Dark mode: the status box (SOG/COG), the toolbar and the buttons on the chart are dark
+  glass again, as in light mode; the figures were white on light blue.
+- Night and dusk: the values of Dashboard and Tactics are in the full red, at least as
+  bright as the buttons; they were dim grey on black.
+- Dusk and night: the links and small grey lines in sheets (About and others) are a
+  readable red; in dark mode the version line under OpenCPN in About is readable again.
+- Dusk and night: the scale bar at the bottom left of the chart is red; it was black on the
+  dark chart.
 - Track properties: no black area behind the first card; the name field is readable again.
 - Route Manager on a small iPhone: the tab choice shows its title once, not over the tabs.
 - Mark, Route and Track properties fit a narrow iPhone: the colour and tide buttons on
@@ -814,24 +1007,10 @@ Includes the changes of build 14.0.1209 (2026-12-09).
   download after opening such a file could end in "No valid GRIB file".
 - Tide window on iPhone: station text, tide times and graph all fit; with six tide times the
   graph was squeezed and its date cut off, and the station text was blank.
-
-
-## [Build 12] - 2026-11-28
-
-### Fixed
 - iPad: the app used a full processor core while a long Settings page, or the Connections
   page, was open.
 - After a new install, and whenever the chart was not following the boat, the app redrew
   the chart ten times a second even without a position, which kept the processor busy.
-
-## [Build 11] - 2026-11-28
-
-### Changed
-- A new installation starts with Chart Downloader switched on, as OpenCPN does on the
-  desktop. The other plugins, o-charts too, stay off; an existing installation keeps its
-  choice.
-
-### Fixed
 - Settings: a plugin you switch on (Chart Downloader, o-charts) shows its page under
   Charts and Tides at once, without restarting the app; switched off, the page goes.
 - Settings: "Tides && Currents" now reads "Tides & Currents".
@@ -844,117 +1023,6 @@ Includes the changes of build 14.0.1209 (2026-12-09).
   showed Cancel, the title and Done on three lines; they now share one line and the
   title is shortened. The built-in GPS says "Uses the GPS of this device", and
   "Signal K" fits beside TCP, UDP and GPSD.
-
-## [Build 10] - 2026-11-27
-
-### Added
-- Settings lists: swipe a row to the left for Delete, and Edit where the list has one (tide
-  data sets, chart folders, MMSI properties, Chart Downloader catalogues). In Settings a
-  delete waits until Done: the row stays struck through with Undo, and "Revert Changes" at
-  the top brings every such row back.
-- The interface follows the system's light or dark appearance, live: toolbar, status box,
-  map buttons, settings, lists, menus and messages. The chart keeps the Day, Dusk or Night
-  scheme you chose; Dusk and Night keep the interface dark with dimmed red accents.
-- Chart menu: "Route from here" starts a route at the spot you pressed.
-- The status box can show the distance to the destination and the ETA of the active route.
-- The route data (XTE, bearing, VMG, distance, time to go) is a floating box like the status
-  box: drag it anywhere, it keeps its place.
-- Each plugin with a toolbar button has a "Toolbar button" switch in Settings > Plugins.
-- Alarm sounds: a list of the built-in sounds that plays each one when you tap it, and
-  "Choose from Files" for a sound of your own.
-- Chart Files: one "Update Charts" button; ENC charts are prepared right after charts are
-  added, removed or updated. "Rebuild chart database" is under "Repair".
-- A new installation uses the device's GPS right away: iOS asks for location access at the
-  first start, without first adding a connection. A position source on the boat's network
-  that you add later goes first.
-
-### Changed
-- With large text on a narrow screen, a choice whose value does not fit beside its label
-  goes on the line below the label (Vector Chart Display).
-- MMSI Properties is an iOS list: per MMSI the ship's name, below it the MMSI, track mode
-  and the options that are on; an empty list says "No MMSI properties".
-- With large text, a label that does not fit beside its value goes above it (Routes and
-  Marks: default icons).
-- Settings pages with a switch beside a button (o-charts) put the switch on a row of its own
-  and the buttons below it.
-- Chart Groups: pick the group in a "Group" row, its folders are listed below it, and
-  "Add Folder" offers the chart folders by name. The tree of all folders and the tabs are
-  gone.
-- Alerts and Sounds: each alert has one "Sound" row with the sound's name; it opens the
-  list of sounds, which plays a sound when you tap it. The separate Test button is gone.
-- Own Ship: short labels with the unit ("COG predictor (min)"), "MMSI" and its field on one
-  row, and "Daily tracks" with a "Starts at" row for the time.
-- Screen: "Hide Toolbar Automatically" is a switch with an "After (seconds)" row below it.
-- Routes and Marks: the default icons are on the same row as their label, and the scale
-  field shows the whole number.
-- A new installation starts with the toolbar slid away; the tab at the left edge moves once
-  so it is seen. After that the app starts the way you left the toolbar.
-- Options is now Settings, in the language of the device, arranged as in the iOS Settings
-  app: ten subjects with icons (Chart Display, Charts and Tides, Screen, Units, Own Ship and
-  AIS, Routes and Marks, Connections, Alerts and Sounds, Plugins, About and Repair) and a
-  search field that finds a setting by its name. On an iPad the sheet is in the middle of
-  the screen and as high as what it shows. "Rebuild Chart Database" is under About and
-  Repair.
-- Choice lists open as an iOS menu with a check mark at the current value.
-- Units: bearings is one choice (True, Magnetic or Both), date and time is a choice like the
-  other units, and the magnetic variation field fits on the card, also with large text.
-- Vector Chart Display is an iOS form with groups; the user standard objects only show for
-  the Mariner's Standard category.
-- "Chart Rotation Averaging Time" is now "Course-up damping", with a short note, and only
-  shows while the chart is course-up or head-up.
-- Skewed raster charts are always shown north up; the switch is gone.
-- Dashboard instrument titles are at least 11 pt.
-- Radar: the window shows a short status ("No radar", "Initializing"); network details go to
-  the log. The greyed-out OpenGL requirement is gone (OpenGL is always on).
-- Messages and questions are iOS alerts with the system font and capsule buttons; a delete
-  action is red and Cancel sits where iOS puts it.
-- Settings with one good value on a tablet or phone are no longer in Settings and are always
-  on: smooth panning and zooming, 10 Hz updates, OpenGL, texture compression where the GPU
-  supports it, smoothing, accelerated panning and the touchscreen interface. The screen
-  size is automatic. North up / course up, mouse-wheel zoom, Debug in the chart menu and
-  Templates are gone.
-- The toolbar settings no longer list MOB (always on the toolbar) or the plugins.
-- The chart menu only holds actions for the spot you pressed or the object under it; New
-  route, radar and overlay switches, chart groups and zoom are on the toolbar.
-- Toolbar icons are dimmed at Dusk and red at Night.
-- The Chart Downloader saves new catalogues in OpenCPN > Kaarten (Files: On My iPad >
-  OpenCPN > Kaarten). Charts in an existing catalogue's folder stay where they are.
-- The chart's context menu (long press, right click, two-finger click on a trackpad) is an
-  iOS menu: rounded, system font, a symbol on each line, delete actions in red at the bottom,
-  no "..." after items. It opens at the finger or the pointer. The same for the menus of a
-  route, waypoint, track and AIS target.
-- North up / course up is no longer in the context menu; the compass box at the top right
-  does this. The "Main Menu" submenu is gone.
-- Settings pages look more like the iOS Settings app: labels without a colon, a thin line
-  between the rows of a group, a switch on the right of its text, a "..." button as a
-  chevron. Sliders fill the row and show their value.
-- On iPad, Display > Advanced is no longer laid out in three columns: each setting is a
-  row in a group with a heading, and the explanation is under its group.
-- Choices one below the other (Upload format, Network or Internal GPS) are a list with a
-  check mark instead of round buttons.
-- Settings > Plugins is one list instead of a card per plugin.
-- Charts > Chart Files: the chart folders are a list; swipe a folder to the left to
-  delete it.
-- Chart Downloader: the catalogues are a list with the date and folder under each name;
-  swipe a catalogue to the left to edit or delete it.
-- Panels at the bottom of the screen (GRIB, AIS target list, autopilot, radar) have a
-  handle at the top. Drag it to make the panel a third, half or almost all of the screen;
-  drag it down to close the panel.
-- Shorter window titles: "Mark", "Waypoint", "Routes", "Route", "Track", and "GRIB" with
-  the file name under it. The chart display options have their title in the header.
-- Mark properties: the gear (save as default) is in the header.
-- Route & Mark Manager: each tab is a list over the full height with the name and, under
-  it, the details; an empty list says so. The filter is a search field. The actions are in
-  the ⋯ menu at the top (delete actions in red at the bottom); swipe a row to the left for
-  Properties and Delete. The grid of buttons is gone, and the layers tab fits the screen.
-- Track and route properties are laid out as a form: one setting per row with its value
-  on the right, the time zone as a list with a check mark, the waypoint table with room for
-  several rows. Actions that did not fit (Print, Split, Extend, To route) are in the ⋯ menu.
-- Plugin windows with a title "Name - Plugin" show only the name (Weather Routing).
-- Text follows the text size set in iOS Settings, also when it is changed while the app
-  is open.
-
-### Fixed
 - Settings and the chart list survive an app that is closed at a bad moment: the app keeps
   a copy of its settings and restores it when the settings file is empty or incomplete, and
   rebuilds a chart list that was only partly written or damaged. Such a chart list could
@@ -1156,64 +1224,10 @@ Includes the changes of build 14.0.1209 (2026-12-09).
 ### Added
 - First build that can be tested outside the internal group, through a public TestFlight link
   once Apple has reviewed it.
-
-### Changed
-- Screenshots and the diagnostic log are off by default. They are only for the developer's own
-  tests.
-
-## [Build 7] - 2026-11-25
-
-### Added
 - Radar through a mayara-server on the boat's network (mayara_pi plugin), in its own window or as
   an overlay on the chart.
 - Data sources that use UDP broadcast or multicast now work. iOS requires a special permission for
   this, which the app now has.
-
-## [Build 6] - 2026-11-24
-
-### Fixed
-- Crash when the app went to the background and the device was rotated.
-- After rotating back to portrait, the zoom bar stood away from the edge of the screen.
-
-## [Build 5] - 2026-11-24
-
-### Changed
-- In landscape, the toolbar and zoom bar sit against the edge of the screen and keep clear of the
-  camera island only on the side where it is.
-
-### Fixed
-- The status box with the bell, compass and GPS icons ended up partly off screen after rotating.
-- The follow options in the MMSI editor overlapped. They are now listed one below the other.
-
-## [Build 4] - 2026-11-24
-
-### Changed
-- The connection editor shows all fields at once; the "Advanced" section is gone. Sentence filters
-  have their own page.
-- Settings that apply to all connections are grouped, with output to a GPS or autopilot in its own
-  group.
-- Source priorities: tap Edit to reorder sources; otherwise the list scrolls.
-- Option pages with switches, values and long labels are laid out for a narrow screen.
-- OpenGL options, the MMSI list, tides and chart folders fit the screen without sideways scrolling.
-
-### Fixed
-- Fields in the UDP connection editor could not be reached by scrolling.
-
-## [Build 3] - 2026-11-24
-
-### Changed
-- The connection list works like the iOS Wi-Fi list: tap to edit, swipe left to delete, a switch to
-  turn a connection on or off, and a status line ("No data", "Receiving", "Unreachable").
-- The connection editor puts TCP, UDP, GPSD and Signal K in one row, with the usual OpenCPN ports.
-- Source priorities show each source on two lines.
-
-### Fixed
-- Crash when closing the source priorities.
-- On the iPad, the keyboard popped up when opening the source priorities.
-
-## [Build 2] - 2026-11-24
-
-### Added
 - First TestFlight build. OpenCPN 5.14.2 on iPhone and iPad, adapted for touch and small screens:
   vector charts (S-57 ENC and CM93), a world basemap, charts from the chart downloader or the Files
   app, the device's GPS, and NMEA 0183, AIS, NMEA 2000 through a gateway, and Signal K from the
@@ -1223,7 +1237,28 @@ Includes the changes of build 14.0.1209 (2026-12-09).
   and autopilot route. The o-charts plugin is included, but encrypted o-charts charts don't work on
   iOS yet.
 
-## [Build 1] - 2026-11-24
+### Changed
+- Screenshots and the diagnostic log are off by default. They are only for the developer's own
+  tests.
+- In landscape, the toolbar and zoom bar sit against the edge of the screen and keep clear of the
+  camera island only on the side where it is.
+- The connection editor shows all fields at once; the "Advanced" section is gone. Sentence filters
+  have their own page.
+- Settings that apply to all connections are grouped, with output to a GPS or autopilot in its own
+  group.
+- Source priorities: tap Edit to reorder sources; otherwise the list scrolls.
+- Option pages with switches, values and long labels are laid out for a narrow screen.
+- OpenGL options, the MMSI list, tides and chart folders fit the screen without sideways scrolling.
+- The connection list works like the iOS Wi-Fi list: tap to edit, swipe left to delete, a switch to
+  turn a connection on or off, and a status line ("No data", "Receiving", "Unreachable").
+- The connection editor puts TCP, UDP, GPSD and Signal K in one row, with the usual OpenCPN ports.
+- Source priorities show each source on two lines.
 
-Not released. Apple's processing rejected it because of a graphics function that iOS does not
-allow apps to use. Fixed in build 2.
+### Fixed
+- Crash when the app went to the background and the device was rotated.
+- After rotating back to portrait, the zoom bar stood away from the edge of the screen.
+- The status box with the bell, compass and GPS icons ended up partly off screen after rotating.
+- The follow options in the MMSI editor overlapped. They are now listed one below the other.
+- Fields in the UDP connection editor could not be reached by scrolling.
+- Crash when closing the source priorities.
+- On the iPad, the keyboard popped up when opening the source priorities.

@@ -84,6 +84,14 @@
 #include <QSlider>
 #include <QWidget>
 
+// The chart list of Download Charts (chartdldr_ios.cpp marks it): its rows style and size
+// themselves (StyleRows). The page passes leave it out: with a large catalogue (NOAA,
+// 7280 cells) every pass over its rows cost seconds, and the app stood still (OCI-220).
+bool ocpnios_IsChartList(wxWindow* w) {
+  QWidget* q = w ? w->GetHandle() : nullptr;
+  return q && q->property("ocpnios_dllist").toBool();
+}
+
 #include <algorithm>
 #include <map>
 #include <set>
@@ -1232,6 +1240,34 @@ static void ChoiceValueRows(wxWindow* root) {
 // browse button and Edit): on a phone each goes on a row of its own, and the "..." (a
 // grey chevron elsewhere, MoreButtons) stood alone on a row without a word. Here it is
 // a blue text row "Choose a file", as an iOS action.
+// Styles of buttons laid out once (file, inline and check-value buttons). They hold the
+// colours of the look they were drawn in, so ocpnios_RefreshSheetLooks sets them again on
+// a switch between day, dusk and night (Watchdog's "Sync to Boat" stayed red by day, OCI-192).
+static bool LookDark() {
+  return QCoreApplication::instance() &&
+         QCoreApplication::instance()->property("ocpnios_dark").toBool();
+}
+static QString FileButtonStyle() {
+  return QString("QPushButton { background-color: %1; color: %2; border: none;"
+                 " border-radius: 17px; padding: 7px 14px; font-weight: 600; }"
+                 "QPushButton:pressed { background-color: %3; }")
+      .arg(ocpnios_ButtonFill(), ocpnios_ButtonText(), ocpnios_ButtonPressed());
+}
+static QString InlineButtonStyle() {
+  return QString("QPushButton { background-color: %1; color: %2; border: none;"
+                 " border-radius: 17px; padding: 7px 14px; font-weight: 600; }"
+                 "QPushButton:pressed { background-color: %3; }"
+                 "QPushButton:disabled { color: %4; }")
+      .arg(ocpnios_ButtonFill(), ocpnios_ButtonText(), ocpnios_ButtonPressed(),
+           LookDark() ? "#636366" : "#c7c7cc");
+}
+static QString CheckValueButtonStyle() {
+  return QString("QPushButton { background: transparent; color: %2;"
+                 " border: none; text-align: left; padding: 10px 4px; font-weight: normal; }"
+                 "QPushButton:pressed { color: %1; }")
+      .arg(LookDark() ? "#8d8d93" : "#6d6d72", ocpnios_ButtonText());
+}
+
 static void FileRows(wxWindow* root) {
   const bool dark = QCoreApplication::instance() &&
                     QCoreApplication::instance()->property("ocpnios_dark").toBool();
@@ -1248,10 +1284,7 @@ static void FileRows(wxWindow* root) {
     q->setProperty("ocpnios_filebtn", true);
     b->SetLabel(wxGetTranslation("Choose a file"));
     (void)dark;
-    q->setStyleSheet(QString("QPushButton { background-color: %1; color: %2; border: none;"
-                             " border-radius: 17px; padding: 7px 14px; font-weight: 600; }"
-                             "QPushButton:pressed { background-color: %3; }")
-                         .arg(ocpnios_ButtonFill(), ocpnios_ButtonText(), ocpnios_ButtonPressed()));
+    q->setStyleSheet(FileButtonStyle());
     b->SetMinSize(wxSize(-1, -1));
     b->InvalidateBestSize();
   });
@@ -1262,8 +1295,6 @@ static void FileRows(wxWindow* root) {
 // middle of a form row, cut off on a phone ("Huidige tijc"). As in iOS forms a blue
 // text button at the end of the row.
 static void InlineButtons(wxWindow* root) {
-  const bool dark = QCoreApplication::instance() &&
-                    QCoreApplication::instance()->property("ocpnios_dark").toBool();
   ForEachSizer(root, [&](wxSizer* sz) {
     auto* fg = dynamic_cast<wxFlexGridSizer*>(sz);
     if (!fg) return;
@@ -1290,12 +1321,7 @@ static void InlineButtons(wxWindow* root) {
             q->property("ocpnios_morebtn").toBool())
           continue;
         q->setProperty("ocpnios_inlinebtn", true);
-        q->setStyleSheet(QString("QPushButton { background-color: %1; color: %2; border: none;"
-                                 " border-radius: 17px; padding: 7px 14px; font-weight: 600; }"
-                                 "QPushButton:pressed { background-color: %3; }"
-                                 "QPushButton:disabled { color: %4; }")
-                             .arg(ocpnios_ButtonFill(), ocpnios_ButtonText(),
-                                  ocpnios_ButtonPressed(), dark ? "#636366" : "#c7c7cc"));
+        q->setStyleSheet(InlineButtonStyle());
         v[r + c]->SetFlag((v[r + c]->GetFlag() | wxALIGN_RIGHT | wxALIGN_CENTER_VERTICAL) &
                           ~wxEXPAND);
         b->SetMinSize(wxSize(-1, -1));
@@ -2531,15 +2557,12 @@ void ocpnios_CheckValueGrids(wxWindow* root) {
         r->Hide();
       } else if (auto* b = dynamic_cast<wxButton*>(r)) {
         // An action of its own: a row over the full width, in the label colour.
-        const bool dark = QCoreApplication::instance() &&
-                          QCoreApplication::instance()->property("ocpnios_dark").toBool();
         b->SetMinSize(wxSize(-1, 44));
         b->SetMaxSize(wxSize(-1, -1));
-        if (QWidget* q = b->GetHandle())
-          q->setStyleSheet(QString("QPushButton { background: transparent; color: %2;"
-                                   " border: none; text-align: left; padding: 10px 4px; font-weight: normal; }"
-                                   "QPushButton:pressed { color: %1; }")
-                               .arg(dark ? "#8d8d93" : "#6d6d72", ocpnios_ButtonText()));
+        if (QWidget* q = b->GetHandle()) {
+          q->setProperty("ocpnios_checkvaluebtn", true);
+          q->setStyleSheet(CheckValueButtonStyle());
+        }
         fg->Add(b, 0, wxEXPAND | wxLEFT | wxRIGHT, 4);
       } else if (dynamic_cast<wxChoice*>(r)) {
         // A choice under its switch over the full width ("APRS positierappc...").
@@ -5947,6 +5970,7 @@ void ocpnios_FitRowHeights(wxWindow* root) {
   std::function<void(wxWindow*)> visit = [&](wxWindow* w) {
     for (wxWindow* c : w->GetChildren()) {
       if (c->IsTopLevel()) continue;
+      if (ocpnios_IsChartList(c)) continue;  // sizes its own rows; per row it laid out the list again
       QWidget* q = c->GetHandle();
       if (q && q->property("ocpnios_row").toBool() && q->width() > 80) {
         QString text = static_cast<QCheckBox*>(q)->text();
@@ -6246,6 +6270,28 @@ void ocpnios_RefreshSheetLooks() {
     for (QTabBar* bar : top->findChildren<QTabBar*>())
       if (bar->property("ocpnios_segment").toBool()) SegmentBarLook(bar);
     ocpnios_RetintTabPickers(top);
+    for (QPushButton* b : top->findChildren<QPushButton*>()) {
+      if (b->property("ocpnios_inlinebtn").toBool()) b->setStyleSheet(InlineButtonStyle());
+      else if (b->property("ocpnios_filebtn").toBool()) b->setStyleSheet(FileButtonStyle());
+      else if (b->property("ocpnios_checkvaluebtn").toBool())
+        b->setStyleSheet(CheckValueButtonStyle());
+    }
+    // Round radio buttons keep the palette they were drawn with: after a switch between
+    // light and dark they stayed black on white or white on black (Tactics' Performance
+    // Parameters, OCI-218). The ground and the dot of the new look.
+    {
+      const bool dk = top->property("ocpnios_look_dark").toInt() == 2;
+      for (QRadioButton* r : top->findChildren<QRadioButton*>()) {
+        QPalette p = r->palette();
+        for (const auto g : {QPalette::Active, QPalette::Inactive}) {
+          p.setColor(g, QPalette::Base, QColor(dk ? "#2c2c2e" : "#ffffff"));
+          p.setColor(g, QPalette::Text, QColor(dk ? "#ffffff" : "#000000"));
+          p.setColor(g, QPalette::WindowText, QColor(dk ? "#ffffff" : "#000000"));
+          p.setColor(g, QPalette::Window, QColor(dk ? "#1c1c1e" : "#ffffff"));
+        }
+        r->setPalette(p);
+      }
+    }
     for (QWidget* c : top->findChildren<QWidget*>()) c->update();
     // The strip under a panel's content (window_fit.cpp, FitToScreen) in the new ground
     // colour: it stayed light at night, a bright red band under Weather Routing (#8).
@@ -7022,7 +7068,7 @@ void ocpnios_FixControls(wxWindow* root) {
     });
     std::function<void(wxWindow*)> wrap = [&](wxWindow* w) {
       for (wxWindow* c : w->GetChildren()) {
-        if (c->IsTopLevel()) continue;
+        if (c->IsTopLevel() || ocpnios_IsChartList(c)) continue;
         auto* st = dynamic_cast<wxStaticText*>(c);
         QWidget* q = c->GetHandle();
         QWidget* par = q ? q->parentWidget() : nullptr;
@@ -7066,7 +7112,7 @@ void ocpnios_FixControls(wxWindow* root) {
     bool any = false;
     std::function<void(wxWindow*)> narrow = [&](wxWindow* w) {
       for (wxWindow* c : w->GetChildren()) {
-        if (c->IsTopLevel()) continue;
+        if (c->IsTopLevel() || ocpnios_IsChartList(c)) continue;
         if (auto* lc = dynamic_cast<wxListCtrl*>(c)) {
           if (lc->GetBestSize().x > rq->width() - 40 && lc->GetMinSize().x != 100) {
             lc->SetMinSize(wxSize(100, lc->GetMinSize().y));
@@ -7082,7 +7128,7 @@ void ocpnios_FixControls(wxWindow* root) {
     if (any) {
       std::function<void(wxWindow*)> inval = [&](wxWindow* w) {
         for (wxWindow* c : w->GetChildren())
-          if (!c->IsTopLevel()) inval(c);
+          if (!c->IsTopLevel() && !ocpnios_IsChartList(c)) inval(c);
         w->InvalidateBestSize();
         if (w->GetSizer()) w->Layout();
       };
@@ -7092,7 +7138,7 @@ void ocpnios_FixControls(wxWindow* root) {
     // breedte van de breedste pagina vast.
     std::function<void(wxWindow*)> clampBook = [&](wxWindow* w) {
       for (wxWindow* c : w->GetChildren()) {
-        if (c->IsTopLevel()) continue;
+        if (c->IsTopLevel() || ocpnios_IsChartList(c)) continue;
         if (auto* nb = dynamic_cast<wxBookCtrlBase*>(c)) {
           QWidget* nq = nb->GetHandle();
           const int x = nq ? nq->mapTo(rq, QPoint(0, 0)).x() : 0;
@@ -7158,7 +7204,7 @@ void ocpnios_FixControls(wxWindow* root) {
   {
     std::function<void(wxWindow*)> dirs = [&](wxWindow* w) {
       for (wxWindow* c : w->GetChildren()) {
-        if (c->IsTopLevel()) continue;
+        if (c->IsTopLevel() || ocpnios_IsChartList(c)) continue;
         if (auto* dc = dynamic_cast<wxGenericDirCtrl*>(c))
           if (dc->GetTreeCtrl())
             if (auto* tv = qobject_cast<QTreeView*>(dc->GetTreeCtrl()->GetHandle()))
@@ -7189,7 +7235,7 @@ void ocpnios_FixControls(wxWindow* root) {
     bool any = false;
     std::function<void(wxWindow*)> fit = [&](wxWindow* w) {
       for (wxWindow* c : w->GetChildren()) {
-        if (c->IsTopLevel()) continue;
+        if (c->IsTopLevel() || ocpnios_IsChartList(c)) continue;
         QWidget* q = c->GetHandle();
         if (q && q->property("ocpnios_formvalue").toBool() && dynamic_cast<wxChoice*>(c) &&
             !q->property("ocpnios_formtext").toBool()) {
@@ -7272,7 +7318,7 @@ void ocpnios_FixControls(wxWindow* root) {
   std::set<wxWindow*> parents;
   std::function<void(wxWindow*)> grow = [&](wxWindow* w) {
     for (wxWindow* c : w->GetChildren()) {
-      if (c->IsTopLevel()) continue;
+      if (c->IsTopLevel() || ocpnios_IsChartList(c)) continue;
       // Invulveld te smal voor zijn inhoud (2147483646 in Routes/markeringspunten).
       if (auto* t = dynamic_cast<wxTextCtrl*>(c)) {
         QWidget* tq = t->GetHandle();
@@ -7323,7 +7369,7 @@ void ocpnios_FixControls(wxWindow* root) {
   const int limit = rq->width() - 16;
   std::function<void(wxWindow*)> clamp = [&](wxWindow* w) {
     for (wxWindow* c : w->GetChildren()) {
-      if (c->IsTopLevel()) continue;
+      if (c->IsTopLevel() || ocpnios_IsChartList(c)) continue;
       QWidget* q = c->GetHandle();
       // Formulierwaarde (FormValueText) niet vastzetten: die vult haar kolom en krimpt
       // mee. Vastgezet op de breedte van een nog te brede indeling bleef Routes breder

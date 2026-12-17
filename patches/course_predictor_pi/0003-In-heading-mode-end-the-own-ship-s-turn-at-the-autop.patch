@@ -1,0 +1,450 @@
+From 71ab1ac9542b918630a0b8ae3c17da68242efacb Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 14:16:06 +0100
+Subject: [PATCH 3/5] In heading mode, end the own ship's turn at the
+ autopilot's heading
+
+When the autopilot steers a heading, the curved line of the own ship
+now turns the short way to that heading, at the rate of turn the ship
+has now, and goes straight on from there for the rest of the line.
+Before, it kept turning until the turn limit.
+
+The heading to steer comes from:
+- NMEA 2000 PGN 127237, steering mode heading control (3 or 4) with a
+  valid heading to steer; standby, follow-up and track clear it;
+- SignalK steering.autopilot.target.headingTrue or headingMagnetic,
+  while steering.autopilot.state is auto or heading;
+- NMEA 0183 APB from an autopilot talker (AP) with both status fields
+  valid, as APB has no field for the pilot mode.
+A magnetic heading needs the variation from the position fix. A heading
+older than 3 s no longer counts. Without one, nothing changes.
+
+All platforms. On iOS the app's CPA gets the heading too.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ README.md                   |  1 +
+ src/course_predictor_pi.cpp | 38 ++++++++++++++++++-
+ src/course_predictor_pi.h   |  8 +++-
+ src/feature.h               |  1 +
+ src/steer_target.cpp        | 76 +++++++++++++++++++++++++++++++++++++
+ src/steer_target.h          | 49 ++++++++++++++++++++++++
+ src/turn_curve.cpp          | 32 +++++++++++++---
+ src/turn_curve.h            |  6 +++
+ test/steer_target_test.cpp  | 21 ++++++++++
+ 9 files changed, 224 insertions(+), 8 deletions(-)
+ create mode 100644 src/steer_target.cpp
+ create mode 100644 src/steer_target.h
+ create mode 100644 test/steer_target_test.cpp
+
+diff --git a/README.md b/README.md
+index f3c96da..c8d488a 100644
+--- a/README.md
++++ b/README.md
+@@ -45,6 +45,7 @@ The calculations have tests of their own:
+ 
+     clang++ -std=c++17 -Isrc test/rate_of_turn_test.cpp src/rate_of_turn.cpp && ./a.out
+     clang++ -std=c++17 -Isrc test/line_limits_test.cpp && ./a.out
++    clang++ -std=c++17 -Isrc test/steer_target_test.cpp src/steer_target.cpp && ./a.out
+ 
+ ## Another function
+ A class after `Feature` (src/feature.h) and a line in the constructor of `CoursePredictorPi`.
+diff --git a/src/course_predictor_pi.cpp b/src/course_predictor_pi.cpp
+index 26372bc..7bd9dac 100644
+--- a/src/course_predictor_pi.cpp
++++ b/src/course_predictor_pi.cpp
+@@ -26,13 +26,17 @@ namespace {
+ constexpr int kPgnRateOfTurn = 127251;
+ constexpr int kPgnHeading = 127250;
+ constexpr int kPgnCourse = 129026;
++constexpr int kPgnSteering = 127237;  // Heading/Track Control
+ constexpr double kFixAge = 10;  // seconds
++// SignalK sends the autopilot's state on a change and then only now and then.
++constexpr double kPilotStateAge = 120;  // seconds
+ constexpr const char* kConfigPath = "/PlugIns/CoursePredictor";
+ }  // namespace
+ 
+ wxDEFINE_EVENT(EVT_COURSE_PREDICTOR_127251, ObservedEvt);
+ wxDEFINE_EVENT(EVT_COURSE_PREDICTOR_127250, ObservedEvt);
+ wxDEFINE_EVENT(EVT_COURSE_PREDICTOR_129026, ObservedEvt);
++wxDEFINE_EVENT(EVT_COURSE_PREDICTOR_127237, ObservedEvt);
+ 
+ #ifdef __OCPN__IOS__
+ // The plugin's page in the Settings of the iOS app says what is missing (app/ios/plugin_rows_ios.cpp).
+@@ -74,6 +78,15 @@ int CoursePredictorPi::Init() {
+   });
+   m_courseListener = GetListener(NMEA2000Id(kPgnCourse), EVT_COURSE_PREDICTOR_129026, this);
+   Bind(EVT_COURSE_PREDICTOR_129026, [this](ObservedEvt&) { m_courseTime = Now(); });
++  m_steerListener = GetListener(NMEA2000Id(kPgnSteering), EVT_COURSE_PREDICTOR_127237, this);
++  Bind(EVT_COURSE_PREDICTOR_127237, [this](ObservedEvt& ev) {
++    const std::vector<uint8_t> p = GetN2000Payload(NMEA2000Id(kPgnSteering), ev);
++    if (p.size() < 14) return;
++    if (auto o = SteerTarget::From127237({p.begin() + 13, p.end()}))
++      m_target.Set(*o, m_variation, Now());
++    else
++      m_target.Clear();  // standby, follow-up, track: the order no longer holds
++  });
+ #ifdef __OCPN__IOS__
+   s_plugin = this;
+   ocpnios_RegisterPluginWait("Course Predictor", [] { return s_plugin ? int(s_plugin->Waiting()) : 0; });
+@@ -89,6 +102,7 @@ bool CoursePredictorPi::DeInit() {
+   m_listener.reset();
+   m_headingListener.reset();
+   m_courseListener.reset();
++  m_steerListener.reset();
+ #ifdef __OCPN__IOS__
+   s_plugin = nullptr;
+   ocpnios_RegisterPluginWait("Course Predictor", nullptr);
+@@ -159,6 +173,7 @@ OwnShip CoursePredictorPi::Own() const {
+   OwnShip o = m_fix;
+   o.turn = Turn(o.sog);
+   o.measured = !std::isnan(m_turn.Get(Now()));
++  o.target = m_target.Get(Now());
+   return o;
+ }
+ 
+@@ -184,6 +199,7 @@ void CoursePredictorPi::SetPositionFixEx(PlugIn_Position_Fix_Ex& fix) {
+   m_fix.lon = fix.Lon;
+   m_fix.cog = fix.Cog;
+   m_fix.sog = fix.Sog;
++  if (std::isfinite(fix.Var)) m_variation = fix.Var;
+   m_fixTime = Now();
+   if (!(fix.Sog >= kMinSog))
+     m_byCourse.Clear();
+@@ -207,6 +223,12 @@ void CoursePredictorPi::SetNMEASentence(wxString& sentence) {
+   const wxString id = sentence.Mid(3, 4);
+   if (id == "RMC," || id == "VTG,") m_courseTime = Now();
+   if (auto v = HeadingFrom0183(sentence.ToStdString())) OnHeading(sentence.Left(6).ToStdString(), *v);
++  if (sentence.StartsWith("$APAPB,")) {
++    if (auto o = SteerTarget::FromApb(sentence.ToStdString()))
++      m_target.Set(*o, m_variation, Now());
++    else
++      m_target.Clear();
++  }
+ }
+ 
+ void CoursePredictorPi::SetColorScheme(PI_ColorScheme cs) {
+@@ -222,8 +244,9 @@ void CoursePredictorPi::OnSignalK(const wxString& body) {
+   // Most deltas are something else: not parsed.
+   const bool turn = body.Contains("navigation.rateOfTurn");
+   const bool heading = body.Contains("navigation.heading");
++  const bool pilot = body.Contains("steering.autopilot.");
+   if (body.Contains("navigation.courseOverGround")) m_courseTime = Now();
+-  if (!turn && !heading && !body.Contains("\"self\"")) return;
++  if (!turn && !heading && !pilot && !body.Contains("\"self\"")) return;
+   wxJSONValue root;
+   wxJSONReader reader;
+   if (reader.Parse(body, &root) > 0) return;
+@@ -231,15 +254,26 @@ void CoursePredictorPi::OnSignalK(const wxString& body) {
+     m_self = root["self"].AsString();
+     if (!m_self.empty() && !m_self.StartsWith("vessels.")) m_self = "vessels." + m_self;
+   }
+-  if ((!turn && !heading) || (root.HasMember("context") && root["context"].AsString() != m_self)) return;
++  if ((!turn && !heading && !pilot) || (root.HasMember("context") && root["context"].AsString() != m_self)) return;
+   wxJSONValue& updates = root["updates"];
+   for (int i = 0; i < updates.Size(); i++) {
+     wxJSONValue& values = updates[i]["values"];
+     for (int k = 0; k < values.Size(); k++) {
+       const wxString path = values[k]["path"].AsString();
+       wxJSONValue& v = values[k]["value"];
++      if (path == "steering.autopilot.state" && v.IsString()) {
++        m_pilotState = v.AsString();
++        m_pilotStateTime = Now();
++        if (m_pilotState != "auto" && m_pilotState != "heading") m_target.Clear();
++      }
+       if (!v.IsDouble() && !v.IsInt()) continue;
+       const double number = v.IsInt() ? v.AsInt() : v.AsDouble();
++      // The target only in heading mode; the state comes with every change and now and then.
++      const bool headingMode = (m_pilotState == "auto" || m_pilotState == "heading") &&
++                               Now() - m_pilotStateTime < kPilotStateAge;
++      if (headingMode && (path == "steering.autopilot.target.headingTrue" ||
++                          path == "steering.autopilot.target.headingMagnetic"))
++        m_target.Set({number * 180 / M_PI, path.EndsWith("Magnetic")}, m_variation, Now());
+       if (path == "navigation.rateOfTurn") m_turn.Add(RateOfTurn::FromRadPerSec(number), Now());
+       if (path == "navigation.headingTrue" || path == "navigation.headingMagnetic")
+         OnHeading((path + updates[i]["$source"].AsString()).ToStdString(), number * 180 / M_PI);
+diff --git a/src/course_predictor_pi.h b/src/course_predictor_pi.h
+index 491be96..b2ebc6d 100644
+--- a/src/course_predictor_pi.h
++++ b/src/course_predictor_pi.h
+@@ -17,6 +17,7 @@
+ 
+ #include "feature.h"
+ #include "rate_of_turn.h"
++#include "steer_target.h"
+ 
+ class CoursePredictorPi : public wxEvtHandler, public opencpn_plugin_118 {
+ public:
+@@ -75,7 +76,12 @@ private:
+   OwnShip m_fix;
+   double m_fixTime = -1e9;
+   wxString m_self;  // SignalK's name of the own ship
+-  std::shared_ptr<ObservableListener> m_listener, m_headingListener, m_courseListener;
++  // The autopilot's heading to steer in heading mode, and the variation for a magnetic one.
++  SteerTarget m_target;
++  double m_variation = NAN;
++  wxString m_pilotState;  // SignalK steering.autopilot.state
++  double m_pilotStateTime = -1e9;
++  std::shared_ptr<ObservableListener> m_listener, m_headingListener, m_courseListener, m_steerListener;
+   wxTimer m_timer;
+   wxBitmap m_bitmap;
+   int m_tool = -1;
+diff --git a/src/feature.h b/src/feature.h
+index 4ed2260..4876733 100644
+--- a/src/feature.h
++++ b/src/feature.h
+@@ -21,6 +21,7 @@ struct OwnShip {
+   double lat = NAN, lon = NAN, cog = NAN, sog = NAN;
+   double turn = NAN;  ///< degrees per minute, positive to starboard
+   bool measured = false;  ///< the turn is from a rate of turn sensor
++  double target = NAN;    ///< the autopilot's heading to steer in heading mode, degrees true
+ };
+ 
+ /**
+diff --git a/src/steer_target.cpp b/src/steer_target.cpp
+new file mode 100644
+index 0000000..df5087a
+--- /dev/null
++++ b/src/steer_target.cpp
+@@ -0,0 +1,76 @@
++/***************************************************************************
++ *   course_predictor_pi: aids for looking ahead on the chart, for OpenCPN
++ *   SPDX-License-Identifier: GPL-2.0-or-later
++ ***************************************************************************/
++
++#include "steer_target.h"
++
++#include <cstdlib>
++
++namespace {
++constexpr double kDeg = 57.29577951308232;
++
++bool ChecksumOk(const std::string& s) {
++  const size_t star = s.find('*');
++  if (star == std::string::npos) return true;
++  if (star + 2 >= s.size()) return false;
++  unsigned char sum = 0;
++  for (size_t i = 1; i < star; i++) sum ^= static_cast<unsigned char>(s[i]);
++  return std::strtol(s.substr(star + 1, 2).c_str(), nullptr, 16) == sum;
++}
++
++/** The fields of a sentence, without the checksum; the first is "$--APB". */
++std::vector<std::string> Fields(const std::string& s) {
++  std::vector<std::string> f;
++  const size_t end = s.find_first_of("*\r\n");
++  size_t at = 0;
++  for (;;) {
++    const size_t comma = s.find(',', at);
++    if (comma == std::string::npos || comma > end) {
++      f.push_back(s.substr(at, end == std::string::npos ? std::string::npos : end - at));
++      return f;
++    }
++    f.push_back(s.substr(at, comma - at));
++    at = comma + 1;
++  }
++}
++}  // namespace
++
++void SteerTarget::Set(const Order& order, double variation, double now) {
++  double d = order.degrees;
++  if (order.magnetic) {
++    if (!std::isfinite(variation)) return;  // no way to make it true
++    d += variation;
++  }
++  m_degrees = std::fmod(d + 360, 360);
++  m_time = now;
++}
++
++double SteerTarget::Get(double now) const { return now - m_time > kStale ? NAN : m_degrees; }
++
++std::optional<SteerTarget::Order> SteerTarget::From127237(const std::vector<uint8_t>& d) {
++  if (d.size() < 7) return {};
++  const int mode = d[1] & 7;
++  if (mode != 3 && mode != 4) return {};  // heading control, standalone or not
++  const unsigned raw = d[5] | d[6] << 8;
++  if (raw > 62832) return {};  // not available, error, reserved
++  return Order{raw * 1e-4 * kDeg, ((d[1] >> 6) & 3) == 1};
++}
++
++std::optional<SteerTarget::Order> SteerTarget::FromApb(const std::string& s) {
++  if (s.size() < 9 || s.compare(0, 7, "$APAPB,") != 0 || !ChecksumOk(s)) return {};
++  const std::vector<std::string> f = Fields(s);
++  if (f.size() < 15 || f[1] != "A" || f[2] != "A") return {};
++  char* end = nullptr;
++  const double v = std::strtod(f[13].c_str(), &end);
++  if (f[13].empty() || *end || v < 0 || v > 360) return {};
++  if (f[14] != "T" && f[14] != "M") return {};
++  return Order{v, f[14] == "M"};
++}
++
++double ShortestTurn(double from, double to) {
++  double d = std::fmod(to - from, 360);
++  if (d <= -180) d += 360;
++  if (d > 180) d -= 360;
++  return d;
++}
+diff --git a/src/steer_target.h b/src/steer_target.h
+new file mode 100644
+index 0000000..c156ff8
+--- /dev/null
++++ b/src/steer_target.h
+@@ -0,0 +1,49 @@
++/***************************************************************************
++ *   course_predictor_pi: aids for looking ahead on the chart, for OpenCPN
++ *   SPDX-License-Identifier: GPL-2.0-or-later
++ ***************************************************************************/
++
++#ifndef COURSE_PREDICTOR_STEER_TARGET_H
++#define COURSE_PREDICTOR_STEER_TARGET_H
++
++#include <cmath>
++#include <cstdint>
++#include <optional>
++#include <string>
++#include <vector>
++
++/**
++ * The heading an autopilot steers to in heading mode (AUTO). The own ship's curve stops
++ * there instead of at its turn limit. Only heading mode: in wind or track mode the heading
++ * to steer moves on its own, which is not known here.
++ */
++class SteerTarget {
++public:
++  static constexpr double kStale = 3;  ///< seconds without an order: none
++
++  struct Order {
++    double degrees;
++    bool magnetic;
++  };
++  /** Degrees true; `magnetic` orders take the variation (east positive). */
++  void Set(const Order& order, double variation, double now);
++  void Clear() { m_time = -1e9; }
++  /** Degrees true, or NAN. */
++  double Get(double now) const;
++
++  /** PGN 127237 Heading/Track Control: steering mode 3 or 4 (heading control) and a heading
++   *  to steer. Other modes (standby, follow-up, track) give nothing. */
++  static std::optional<Order> From127237(const std::vector<uint8_t>& data);
++  /** "$APAPB,...": field 13, the heading to steer, of an autopilot (talker AP) with valid
++   *  status. APB has no mode, so only an autopilot's own APB counts. */
++  static std::optional<Order> FromApb(const std::string& sentence);
++
++private:
++  double m_degrees = NAN;
++  double m_time = -1e9;
++};
++
++/** Degrees from `from` to `to` the short way round: -180 < d <= 180, positive to starboard. */
++double ShortestTurn(double from, double to);
++
++#endif  // COURSE_PREDICTOR_STEER_TARGET_H
+diff --git a/src/turn_curve.cpp b/src/turn_curve.cpp
+index 3ee669e..3344fdb 100644
+--- a/src/turn_curve.cpp
++++ b/src/turn_curve.cpp
+@@ -15,6 +15,7 @@
+ #endif
+ 
+ #include "pidc.h"
++#include "steer_target.h"
+ #include "wx/json_defs.h"
+ #include "wx/jsonreader.h"
+ #include "wx/jsonval.h"
+@@ -124,15 +125,15 @@ void TurnCurve::OnMessage(const wxString& id, const wxString& body) {
+ #ifdef __OCPN__IOS__
+ // The iOS app calculates the CPA along the curves drawn here (app/ios/cpa_turn.cpp).
+ void ocpnios_CoursePredictorState(bool own, bool ais, double ownTurn, bool ownMeasured, double ownSog,
+-                                  double ownMinutes, double ownMiles, double ownDegrees, double aisMinutes,
+-                                  double aisMiles, double aisDegrees);
++                                  double ownTarget, double ownMinutes, double ownMiles, double ownDegrees,
++                                  double aisMinutes, double aisMiles, double aisDegrees);
+ #endif
+ 
+ bool TurnCurve::Tick(const OwnShip& own) {
+   ReadCore();
+ #ifdef __OCPN__IOS__
+-  ocpnios_CoursePredictorState(m_own, m_ais, own.turn, own.measured, own.sog, m_ownMinutes, m_ownMetres / kMile,
+-                               m_ownDegrees, m_aisMinutes, m_aisMiles, m_aisDegrees);
++  ocpnios_CoursePredictorState(m_own, m_ais, own.turn, own.measured, own.sog, own.target, m_ownMinutes,
++                               m_ownMetres / kMile, m_ownDegrees, m_aisMinutes, m_aisMiles, m_aisDegrees);
+ #endif
+   m_ships.clear();
+   if (m_ais) {
+@@ -218,8 +219,29 @@ void TurnCurve::Draw(piDC& dc, PlugIn_ViewPort& vp, const OwnShip& own) {
+   if (!m_own || !Ok(own.turn) || !Ok(own.sog) || own.sog < kMinSog) return;
+   wxColour c = m_ownColour.IsOk() ? m_ownColour : alarm;
+   if (dark) c.Set(c.Red() * 3 / 5, c.Green() * 3 / 5, c.Blue() * 3 / 5);
++  const OwnPath path = OwnWay(own);
++  if (std::fabs(path.turn * path.curve) < kMinTurn) return;
++  std::vector<Point> way = Way(own.lat, own.lon, own.cog, own.sog, path.turn, path.curve);
++  if (path.straight > 0 && !way.empty()) {
++    // On the autopilot's heading to steer after the turn.
++    double la, lo;
++    PositionBearingDistanceMercator_Plugin(way.back().lat, way.back().lon, own.target, own.sog * path.straight / 60, &la,
++                                           &lo);
++    way.push_back({la, lo});
++  }
++  DrawWay(dc, vp, way, c, m_ownWidth);
++}
++
++TurnCurve::OwnPath TurnCurve::OwnWay(const OwnShip& own) const {
+   const LineLimits limits{m_ownMinutes, m_ownMetres / kMile, m_ownDegrees};
+-  DrawWay(dc, vp, Way(own.lat, own.lon, own.cog, own.sog, own.turn, limits.Reach(own.sog, own.turn).minutes), c, m_ownWidth);
++  if (!Ok(own.target) || !Ok(own.cog) || !Ok(own.turn)) return {own.turn, limits.Reach(own.sog, own.turn).minutes, 0};
++  // In AUTO: turn the short way to the heading to steer, as fast as the ship turns now, and
++  // straight on from there to the end of the line (time or distance).
++  const double left = ShortestTurn(own.cog, own.target);
++  const double turn = std::copysign(std::fabs(own.turn), left);
++  const double total = LineLimits{m_ownMinutes, m_ownMetres / kMile, HUGE_VAL}.Reach(own.sog, turn).minutes;
++  const double curve = std::fabs(turn) > 0 ? std::min(total, std::fabs(left) / std::fabs(turn)) : 0;
++  return {turn, curve, total - curve};
+ }
+ 
+ void TurnCurve::AddSettings(wxWindow* parent, wxSizer* sizer, std::function<void()> changed) {
+diff --git a/src/turn_curve.h b/src/turn_curve.h
+index a05ba66..e5bca77 100644
+--- a/src/turn_curve.h
++++ b/src/turn_curve.h
+@@ -40,6 +40,12 @@ private:
+     double lat, lon, cog, sog, turn;
+     bool alarm, named;
+   };
++  /** The own ship's line: a turn of `curve` minutes, then `straight` minutes on the
++   *  autopilot's heading to steer (none without one). */
++  struct OwnPath {
++    double turn, curve, straight;
++  };
++  OwnPath OwnWay(const OwnShip& own) const;
+   void ReadCore();
+   void DrawWay(piDC& dc, PlugIn_ViewPort& vp, const std::vector<Point>& way, const wxColour& colour, int width);
+ 
+diff --git a/test/steer_target_test.cpp b/test/steer_target_test.cpp
+new file mode 100644
+index 0000000..0051ed4
+--- /dev/null
++++ b/test/steer_target_test.cpp
+@@ -0,0 +1,21 @@
++// clang++ -std=c++17 -Isrc test/steer_target_test.cpp src/steer_target.cpp && ./a.out
++// SPDX-License-Identifier: GPL-2.0-or-later
++#include "steer_target.h"
++#include <cstdio>
++int bad=0; void C(const char*n,double a,double b){bool ok=(std::isnan(a)&&std::isnan(b))||std::fabs(a-b)<0.05;printf("%s %s %.3f (%.3f)\n",ok?"ok ":"BAD",n,a,b);bad+=!ok;}
++double V(std::optional<SteerTarget::Order> o){return o?o->degrees:NAN;}
++int main(){
++ // From the NAC-3 recording (OCI-229): AUTO 337.0 and STBY.
++ std::vector<uint8_t> autoF={0x00,0x0c,0xe0,0xff,0x7f,0xc1,0xe5}, stby={0x00,0x38,0xe0,0xff,0x7f,0xff,0xff};
++ C("127237 AUTO",V(SteerTarget::From127237(autoF)),337.0);
++ C("127237 STBY",V(SteerTarget::From127237(stby)),NAN);
++ std::vector<uint8_t> mag=autoF; mag[1]|=0x40; auto m=SteerTarget::From127237(mag); C("127237 magnetic flag",m&&m->magnetic,1);
++ std::vector<uint8_t> trk=autoF; trk[1]=(trk[1]&~7)|5; C("127237 track mode",V(SteerTarget::From127237(trk)),NAN);
++ C("APB AP true",V(SteerTarget::FromApb("$APAPB,A,A,0.00,L,N,V,V,337.0,T,001,337.0,T,337.0,T*12")),337);
++ C("APB other talker",V(SteerTarget::FromApb("$ECAPB,A,A,0.00,L,N,V,V,337.0,T,001,337.0,T,337.0,T")),NAN);
++ C("APB void",V(SteerTarget::FromApb("$APAPB,V,A,0.00,L,N,V,V,337.0,T,001,337.0,T,337.0,T")),NAN);
++ SteerTarget t; t.Set({337,false},NAN,100); C("fresh",t.Get(102.9),337); C("stale",t.Get(103.1),NAN);
++ t.Set({330,true},2.5,200); C("magnetic + variation",t.Get(200),332.5);
++ t.Set({330,true},NAN,300); C("magnetic without variation: old one stays",t.Get(300),NAN);
++ C("shortest",ShortestTurn(307,337),30);
++ return bad;}
+-- 
+2.54.0 (Apple Git-157)
+

@@ -1,0 +1,61 @@
+From 48d13bdc05fce6d91113264bfbe04c8ecb4c9c66 Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 16:37:26 +0100
+Subject: [PATCH 100/103] ChartCanvas: on iOS, centre a far jump target exactly
+
+JumpToPosition places the start of the last smooth jump half a canvas
+width from the target, with 1852 m per minute of latitude and without
+cos(lat) for the longitude. StartSmoothJump then measures that distance
+on the WGS84 ellipsoid. Above about 45 degrees a degree of latitude is
+longer, the point fell just outside half a canvas width, the smooth jump
+was refused and the chart stopped half a canvas short of a target to the
+north or south (also seen east and west at the equator).
+
+On iOS the start point is now found with Geodesic::GreatCircleTravel at
+0.45 of the canvas width, and if the smooth jump is still refused the
+chart jumps to the target without animation.
+
+Behind __OCPN__IOS__; other platforms are not affected. The same code
+runs on the desktop; a fix there is left for a separate change.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/src/chcanv.cpp | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/gui/src/chcanv.cpp b/gui/src/chcanv.cpp
+index 33418013e..e20eebfd2 100644
+--- a/gui/src/chcanv.cpp
++++ b/gui/src/chcanv.cpp
+@@ -5097,6 +5097,20 @@ void ChartCanvas::JumpToPosition(double lat, double lon, double scale_ppm) {
+       Geodesic::GreatCircleDistBear(m_vLon, m_vLat, lon, lat, &gcDist, NULL,
+                                     &gcBearingEnd);
+       gcBearingEnd += 180;
++#ifdef __OCPN__IOS__
++      // iOS: the offset below took 1852 m per minute of latitude and no
++      // cos(lat) for longitude. Above about 45 degrees the point fell just
++      // outside half a canvas width, the second smooth jump was refused and
++      // the chart stopped there. Measure on the same ellipsoid as
++      // StartSmoothJump, a little inside, and jump plainly if it still fails.
++      double new_lat, new_lon;
++      Geodesic::GreatCircleTravel(lon, lat,
++                                  0.45 * GetCanvasWidth() / GetVPScale(),
++                                  gcBearingEnd, &new_lon, &new_lat);
++      SetViewPoint(new_lat, new_lon);
++      ReloadVP();
++      if (StartSmoothJump(lat, lon, scale_ppm)) return;
++#else
+       double lat_offset = cos(gcBearingEnd * PI / 180.) * 0.5 *
+                           GetCanvasWidth() / GetVPScale();  // meters
+       double lon_offset =
+@@ -5107,6 +5121,7 @@ void ChartCanvas::JumpToPosition(double lat, double lon, double scale_ppm) {
+       ReloadVP();
+       StartSmoothJump(lat, lon, scale_ppm);
+       return;
++#endif
+     }
+   }
+ 
+-- 
+2.54.0 (Apple Git-157)
+

@@ -47,6 +47,18 @@ case "$APPID" in
     ;;
 esac
 
+# iCloud: een profiel staat alle diensten en beide omgevingen toe; de app krijgt alleen wat in
+# app/ios/opencpn.entitlements staat. Omgeving: Development, of OCPNIOS_ICLOUD_ENV=Production.
+if "$PB" -c "Print :com.apple.developer.icloud-services" "$ENT" >/dev/null 2>&1; then
+  for k in icloud-services icloud-container-identifiers icloud-container-environment \
+           icloud-container-development-container-identifiers ubiquity-container-identifiers \
+           ubiquity-kvstore-identifier; do
+    "$PB" -c "Delete :com.apple.developer.$k" "$ENT" 2>/dev/null || true
+  done
+  "$PB" -c "Merge $ROOT/app/ios/opencpn.entitlements" "$ENT" >/dev/null 2>&1
+  "$PB" -c "Add :com.apple.developer.icloud-container-environment string ${OCPNIOS_ICLOUD_ENV:-Development}" "$ENT"
+fi
+
 IDENT="$(security find-identity -v -p codesigning | awk '/Apple Development/ {print $2; exit}')"
 [ -n "$IDENT" ] || { echo "geen Apple Development-identiteit gevonden" >&2; exit 1; }
 codesign --force --sign "$IDENT" --entitlements "$ENT" --timestamp=none --generate-entitlement-der "$APP"

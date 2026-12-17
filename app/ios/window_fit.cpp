@@ -108,6 +108,7 @@
 #include <cstdlib>
 
 wxString ocpnios_Tr(const char* en, const char* nl);  // ios_tr.cpp
+wxString ocpnios_DoneText();  // ios_tr.cpp
 
 void ocpnios_FitToWidth(wxWindow* root);  // fit_width.cpp
 void ocpnios_FitWideGrids(wxWindow* root);  // fit_width.cpp
@@ -612,6 +613,55 @@ void LogSheetClose(QWidget* w) {
     wxLogMessage("opencpn-ios: sheet '%s' close: hidden %lld, app free %lld ms after the tap",
                  title, (long long)hidden, (long long)SinceTap());
   });
+}
+
+// A new window closes the one that was open, as if Done was tapped there (OCI-179, Xander
+// 13 Dec 2026: "A, bewaren"). A plugin window dragged down out of the way stayed open
+// under the new one, and one that waits in ShowModal() (Tactics' preferences) kept the
+// new one from taking taps: Done in Settings did nothing until Tactics was closed.
+// Only for a window that opens after a tap outside the open one (toolbar, chart, a
+// panel): what a window opens itself (Edit Connection in Settings, a question) and the
+// windows a window belongs to (wx parents) stay. A window whose values cannot be saved
+// keeps itself open with its message, as on Done. Alerts and panels are left alone.
+QPointer<QWidget> g_tapWindow;  // the window of the last touch
+bool IsSheetKind(QWidget* w) {
+  if (!w || w->property("ocpnios_nativealert").toBool()) return false;
+  const int k = w->property(kSheetProp).toInt();
+  return k == 1 || k == 2 || k == 3 || k == 5;
+}
+bool WxRelated(wxWindow* a, wxWindow* b) {  // b is a or one of its wx parents
+  for (wxWindow* p = a; p; p = p->GetParent())
+    if (p == b) return true;
+  return false;
+}
+void CloseOtherSheets(QWidget* w) {
+  if (!w || !w->isVisible() || !IsSheetKind(w)) return;
+  const qint64 since = SinceTap();
+  if (since < 0 || since > 1500) return;  // not opened by the user just now
+  wxWindow* ww = wxWindow::QtRetrieveWindowPointer(w);
+  for (QWidget* o : QApplication::topLevelWidgets()) {
+    if (o == w || !o->isVisible() || IsMainWindow(o) || !IsSheetKind(o)) continue;
+    if (o == g_tapWindow || o->isAncestorOf(w)) continue;  // opened from there
+    wxWindow* ow = wxWindow::QtRetrieveWindowPointer(o);
+    if (ww && ow && (WxRelated(ww, ow) || WxRelated(ow, ww))) continue;
+    // Settings keeps its own Done: a chart download may run on its pages.
+    if (ow && std::string(typeid(*ow).name()) == "7options") continue;
+    // Busy: a modal window of its own on top (progress of a download, a question).
+    bool busy = false;
+    for (QWidget* m : QApplication::topLevelWidgets()) {
+      if (m == o || m == w || !m->isVisible() || !m->isModal()) continue;
+      wxWindow* mw = wxWindow::QtRetrieveWindowPointer(m);
+      if (mw && ow && WxRelated(mw, ow)) busy = true;
+    }
+    if (busy) continue;
+    wxLogMessage("opencpn-ios: '%s' closes for '%s'",
+                 wxString::FromUTF8(o->windowTitle().toUtf8().constData()),
+                 wxString::FromUTF8(w->windowTitle().toUtf8().constData()));
+    if (auto* done = o->findChild<QPushButton*>("ocpnios_sheet_done"))
+      done->click();
+    else
+      o->close();
+  }
 }
 
 // Done and Cancel back in a popover's header: it is modal (taps beside it do not reach
@@ -2136,7 +2186,9 @@ void CollectButtons(wxWindow* w, std::vector<wxButton*>& out) {
 bool LabelIs(wxButton* b, std::initializer_list<const char*> names) {
   const wxString l = PlainLabel(b);
   for (const char* n : names)
-    if (l.IsSameAs(n, false) || l.IsSameAs(wxGetTranslation(n), false)) return true;
+    if (l.IsSameAs(n, false) || l.IsSameAs(wxGetTranslation(n), false) ||
+        (!strcmp(n, "Done") && l.IsSameAs(ocpnios_DoneText(), false)))
+      return true;
   return false;
 }
 
@@ -2745,7 +2797,7 @@ void EnsureSheetHeader(QWidget* dialog) {
     // zijn tekst; met "Gereed" was niet te zien dat je ermee akkoord ging (Xander, 11 nov
     // 2026: "op Agree klikken, alleen bestaat die knop niet"). OK/Sluiten wordt "Gereed".
     QString doneText =
-        QString::fromUtf8(wxGetTranslation("Done", "opencpn").utf8_string().c_str());
+        QString::fromUtf8(ocpnios_DoneText().utf8_string().c_str());
     if (done && !LabelIs(done, {"OK", "Ok", "Close", "Done", "Apply"}) &&
         !PlainLabel(done).empty())
       doneText = QString::fromUtf8(PlainLabel(done).utf8_string().c_str());
@@ -3542,6 +3594,8 @@ class WindowFitFilter : public QObject {
     }
     // Once per tap: Qt sends the release to the window first, then to the widget.
     if (ev->type() == QEvent::MouseButtonRelease && !obj->isWidgetType()) g_tapTime.start();
+    if (ev->type() == QEvent::MouseButtonPress && obj->isWidgetType())
+      g_tapWindow = static_cast<QWidget*>(obj)->window();
     if (ev->type() == QEvent::Hide && obj->isWidgetType()) {
       auto* w = static_cast<QWidget*>(obj);
       if (w->isWindow()) ThawChartOf(w);
@@ -3875,6 +3929,10 @@ class WindowFitFilter : public QObject {
         EnsureSheetHeader(w);
         FitToScreen(w);
         RaiseWindowLevel(w);
+        if (!IsMainWindow(w)) {
+          QPointer<QWidget> fresh(w);
+          QTimer::singleShot(0, w, [fresh]() { CloseOtherSheets(fresh); });
+        }
         // Up from the bottom once laid out. The "Working..." indicator would only
         // come up while the sheet waits for its layout: it goes now.
         if (!IsMainWindow(w) && SlidesIn(w)) {

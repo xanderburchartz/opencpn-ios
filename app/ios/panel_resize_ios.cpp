@@ -32,7 +32,8 @@
 
 QWidget* ocpnios_InstrumentsWidget(QWidget* top);  // window_fit.cpp
 QRect ocpnios_UsableRect(QWidget* w);              // window_fit.cpp
-void ocpnios_PanelImage(QWidget* w, const QSizeF& size);  // action_sheet.mm
+void ocpnios_PanelPicture(QWidget* w);                     // action_sheet.mm
+void ocpnios_PanelImage(QWidget* w, const QSizeF& size);
 
 namespace {
 
@@ -65,9 +66,39 @@ wxSize NaturalAt(QWidget* panel, double scale) {
   return reinterpret_cast<wxSize (*)(wxWindow*)>(fn)(w);
 }
 
+// The sizes at the smallest and the largest scale, kept on the panel: asking the plugin for another
+// size takes most of the time of a first move (OCI-203). They hold until the panel gets a size that
+// is not from Apply() below, or other instruments.
+const char* const kEnds[2] = {"ocpnios_panel_min", "ocpnios_panel_max"};
+bool s_applying = false;
+
+void ForgetEnds(QWidget* panel) {
+  for (const char* e : kEnds) panel->setProperty(e, QVariant());
+}
+
+QSize EndSize(QWidget* panel, bool largest) {
+  const char* key = kEnds[largest];
+  QSize size = panel->property(key).toSize();
+  if (!size.isEmpty()) return size;
+  const double scale = ScaleOf(panel);
+  // The plugin lays the instruments out at that scale and back; a paint in between showed one
+  // frame at three times the size, e.g. just after a switch between row and column (OCI-236).
+  QWidget* top = panel->window();
+  const bool drawing = top->updatesEnabled();
+  top->setUpdatesEnabled(false);
+  const wxSize need = NaturalAt(panel, largest ? kMax : kMin);
+  NaturalAt(panel, scale);  // as it was
+  top->setUpdatesEnabled(drawing);
+  size = QSize(need.x, need.y);
+  panel->setProperty(key, size);
+  return size;
+}
+
 // The panel at `scale`, or at the largest scale below it that fits in `room`, but not below
 // `least`: what does not fit then scrolls (InstrumentScroller), as at scale 1.
 bool Apply(QWidget* top, QWidget* panel, double scale, double least, const QSize& room) {
+  const double was = ScaleOf(panel);
+  const QSize had = panel->property("ocpnios_panel_need").toSize();
   wxSize need = NaturalAt(panel, scale);
   for (int i = 0; i < 6 && need.x > 0 && (need.x > room.width() || need.y > room.height()) && scale > least; i++) {
     const double f = std::min(room.width() / double(need.x), room.height() / double(need.y));
@@ -75,6 +106,10 @@ bool Apply(QWidget* top, QWidget* panel, double scale, double least, const QSize
     need = NaturalAt(panel, scale);
   }
   if (need.x <= 0 || need.y <= 0) return false;
+  // Another size at the same scale: other instruments.
+  if (ScaleOf(panel) == was && had != QSize(need.x, need.y)) ForgetEnds(panel);
+  panel->setProperty("ocpnios_panel_need", QSize(need.x, need.y));
+  s_applying = true;
   wxWindow* frame = wxWindow::QtRetrieveWindowPointer(top);
   if (wxAuiPaneInfo* p = PaneOf(top, wxWindow::QtRetrieveWindowPointer(panel)))
     p->FloatingSize(need).MinSize(need).BestSize(need);
@@ -88,6 +123,7 @@ bool Apply(QWidget* top, QWidget* panel, double scale, double least, const QSize
   if (wxWindow* w = wxWindow::QtRetrieveWindowPointer(panel)) w->SendSizeEvent();
   // The size the window layer gives it back after a turn or a resized app (window_fit.cpp).
   top->setProperty("ocpnios_wanted_size", top->size());
+  s_applying = false;
   return true;
 }
 
@@ -124,6 +160,9 @@ class Grip : public QWidget {
     setAttribute(Qt::WA_NoSystemBackground);
     setFixedSize(kGrip, kGrip);
     top->installEventFilter(this);
+    m_prepare.setSingleShot(true);
+    QObject::connect(&m_prepare, &QTimer::timeout, this, [this] { Prepare(); });
+    m_prepare.start(1500);
     Place();
     show();
   }
@@ -133,7 +172,19 @@ class Grip : public QWidget {
     if (QWidget* t = parentWidget()) move(t->width() - width(), t->height() - height());
     raise();
   }
+  // The sizes before they are needed, with no finger on the screen.
+  void Prepare() {
+    QWidget* panel = ocpnios_InstrumentsWidget(parentWidget());
+    if (!panel || !isVisible()) return;
+    if (QApplication::mouseButtons() != Qt::NoButton) return m_prepare.start(500);
+    EndSize(panel, ScaleOf(panel) < 2);
+  }
   bool eventFilter(QObject* obj, QEvent* ev) override {
+    if (obj == parentWidget() && ev->type() == QEvent::Resize) {
+      if (!s_applying)
+        if (QWidget* panel = ocpnios_InstrumentsWidget(parentWidget())) ForgetEnds(panel);
+      m_prepare.start(500);
+    }
     if (obj == parentWidget() && (ev->type() == QEvent::Resize || ev->type() == QEvent::Show ||
                                   ev->type() == QEvent::ChildAdded))
       Place();
@@ -163,6 +214,13 @@ class Grip : public QWidget {
     m_scale = m_now = ScaleOf(m_panel);
     m_moves = 0;
     m_longest = 0;
+    // What takes time now, before the finger moves (OCI-203).
+    QElapsedTimer t;
+    t.start();
+    ocpnios_PanelPicture(top);  // before the plugin is asked for another size
+    m_other = m_scale < 2 ? kMax : kMin;
+    m_otherSize = EndSize(m_panel, m_scale < 2);
+    m_touch = t.nsecsElapsed() / 1000;
     // The finger places the corner: no fitting in between.
     top->setProperty("ocpnios_dragging", true);
     update();
@@ -170,7 +228,7 @@ class Grip : public QWidget {
   // The size the panel gets at a scale, between two sizes the plugin gave.
   QSizeF SizeAt(double s) const {
     const double f = (s - m_scale) / (m_other - m_scale);
-    return QSizeF(m_size.width() + f * (m_otherSize.x - m_size.width()), m_size.height() + f * (m_otherSize.y - m_size.height()));
+    return QSizeF(m_size.width() + f * (m_otherSize.width() - m_size.width()), m_size.height() + f * (m_otherSize.height() - m_size.height()));
   }
   void mouseMoveEvent(QMouseEvent* e) override {
     QWidget* top = parentWidget();
@@ -180,21 +238,17 @@ class Grip : public QWidget {
     t.start();
     if (!m_moves) {
       if (d.manhattanLength() < 3) return;
-      ocpnios_PanelImage(top, m_size);  // before the plugin is asked for another size
-      m_other = m_scale < 2 ? kMax : kMin;
-      m_otherSize = NaturalAt(m_panel, m_other);
-      NaturalAt(m_panel, m_scale);  // as it was
-      if (m_otherSize.x == m_size.width() || m_otherSize.y == m_size.height()) return Drop();
+      if (m_otherSize.width() == m_size.width() || m_otherSize.height() == m_size.height()) return Drop();
     }
     // The scale for the width and that for the height where the finger is: the larger change of
     // the two, so a pull to the side or down is followed as well as one along the diagonal.
     const double per = m_other - m_scale;
-    const double x = per * d.x() / (m_otherSize.x - m_size.width()), y = per * d.y() / (m_otherSize.y - m_size.height());
+    const double x = per * d.x() / (m_otherSize.width() - m_size.width()), y = per * d.y() / (m_otherSize.height() - m_size.height());
     double s = m_scale + (x * y <= 0 ? x + y : std::abs(x) > std::abs(y) ? x : y);
     // Not off the screen.
     const QRect avail = ocpnios_UsableRect(top);
-    s = std::min({s, m_scale + per * (avail.right() - kEdge - top->x() - m_size.width()) / (m_otherSize.x - m_size.width()),
-                  m_scale + per * (avail.bottom() - kEdge - top->y() - m_size.height()) / (m_otherSize.y - m_size.height())});
+    s = std::min({s, m_scale + per * (avail.right() - kEdge - top->x() - m_size.width()) / (m_otherSize.width() - m_size.width()),
+                  m_scale + per * (avail.bottom() - kEdge - top->y() - m_size.height()) / (m_otherSize.height() - m_size.height())});
     m_now = std::clamp(s, kMin, kMax);
     ocpnios_PanelImage(top, SizeAt(m_now));
     (m_moves++ ? m_longest : m_first) = std::max(m_moves > 1 ? m_longest : 0, t.nsecsElapsed() / 1000);
@@ -212,8 +266,8 @@ class Grip : public QWidget {
       Save(top, m_panel, ScaleOf(m_panel));
       m_panel->setProperty("ocpnios_panel_room", avail.size());
       if (pConfig) pConfig->Flush();
-      wxLogMessage("ocpnios panel: scale %.2f, %d x %d, pulled to %.0f x %.0f, %d moves, first %.1f ms, longest after that %.1f ms", ScaleOf(m_panel), top->width(),
-                   top->height(), shown.width(), shown.height(), m_moves, m_first / 1000.0, m_longest / 1000.0);
+      wxLogMessage("ocpnios panel: scale %.2f, %d x %d, pulled to %.0f x %.0f, %d moves, touch %.1f ms, first %.1f ms, longest after that %.1f ms", ScaleOf(m_panel), top->width(),
+                   top->height(), shown.width(), shown.height(), m_moves, m_touch / 1000.0, m_first / 1000.0, m_longest / 1000.0);
     }
     top->setProperty("ocpnios_dragging", false);
     update();
@@ -230,9 +284,10 @@ class Grip : public QWidget {
   QPointF m_start;
   QSize m_size;
   double m_scale = 1, m_now = 1, m_other = kMax;
-  wxSize m_otherSize;
+  QSize m_otherSize;
+  QTimer m_prepare;
   int m_moves = 0;
-  qint64 m_first = 0, m_longest = 0;
+  qint64 m_touch = 0, m_first = 0, m_longest = 0;
 };
 
 }  // namespace

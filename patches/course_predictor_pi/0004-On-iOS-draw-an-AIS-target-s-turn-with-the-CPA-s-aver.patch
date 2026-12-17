@@ -1,0 +1,46 @@
+From 35d39409d677bb9edfcfe4a9dd0c637e7baa2ce5 Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 14:16:15 +0100
+Subject: [PATCH 4/5] On iOS: draw an AIS target's turn with the CPA's averaged
+ rate of turn
+
+The iOS app calculates the CPA along the curve with the mean rate of
+turn of the last 30 s of a target (app/ios/cpa_turn.cpp). The line now
+uses that same value, so that the line and the alarm agree and a line
+whose reported rate of turn jumps from one report to the next no longer
+jumps with it. Other platforms are unchanged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/turn_curve.cpp | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/src/turn_curve.cpp b/src/turn_curve.cpp
+index 3344fdb..8d51794 100644
+--- a/src/turn_curve.cpp
++++ b/src/turn_curve.cpp
+@@ -127,6 +127,9 @@ void TurnCurve::OnMessage(const wxString& id, const wxString& body) {
+ void ocpnios_CoursePredictorState(bool own, bool ais, double ownTurn, bool ownMeasured, double ownSog,
+                                   double ownTarget, double ownMinutes, double ownMiles, double ownDegrees,
+                                   double aisMinutes, double aisMiles, double aisDegrees);
++// The rate of turn of an AIS target as the app's CPA takes it (averaged), so that the line
++// and the alarm agree; `reported` where the app has none.
++double ocpnios_AisTurn(int mmsi, double reported);
+ #endif
+ 
+ bool TurnCurve::Tick(const OwnShip& own) {
+@@ -140,7 +143,10 @@ bool TurnCurve::Tick(const OwnShip& own) {
+     ArrayOfPlugIn_AIS_Targets* all = GetAISTargetArray();
+     for (size_t i = 0; all && i < all->GetCount(); i++) {
+       const PlugIn_AIS_Target* t = all->Item(i);
+-      const double turn = AisRateOfTurn(t->ROTAIS);
++      double turn = AisRateOfTurn(t->ROTAIS);
++#ifdef __OCPN__IOS__
++      if (Ok(turn)) turn = ocpnios_AisTurn(t->MMSI, turn);
++#endif
+       const auto active = m_active.find(t->MMSI);
+       if (active == m_active.end() || !active->second || !Ok(turn)) continue;
+       // Not available in an AIS message: course 360, speed 102.3.
+-- 
+2.54.0 (Apple Git-157)
+

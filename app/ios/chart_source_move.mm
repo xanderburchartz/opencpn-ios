@@ -42,6 +42,8 @@
 
 std::string ocpnios_StablePathStd(const std::string& path);  // stable_cache.mm
 
+std::string ocpnios_ChartFolder(const std::string& documents);  // chart_folder_ios.cpp
+
 namespace {
 
 std::string StripSlash(std::string p) {
@@ -243,7 +245,7 @@ std::string SourceSubdir(const std::string& dataDir, const std::string& url) {
 
 // The chart downloader's base folder in this container. Its setting can still hold the path
 // of an earlier container (frame_ios.cpp maps it later): the part from /Documents/ on. Not
-// in an app's documents at all: Documents/Kaarten, the default (frame_ios.cpp).
+// in an app's documents at all: the app's own chart folder, the default (frame_ios.cpp).
 std::string BaseDir(const std::string& setting, const std::string& documents) {
   const std::string p = StripSlash(setting);
   if (p == documents || p.rfind(documents + "/", 0) == 0) return p;
@@ -253,7 +255,7 @@ std::string BaseDir(const std::string& setting, const std::string& documents) {
   if (d != std::string::npos && d == c + app.size() + 36 &&
       (p.size() == d + 10 || p[d + 10] == '/'))
     return documents + p.substr(d + 10);
-  return documents + "/Kaarten";
+  return ocpnios_ChartFolder(documents);
 }
 
 // What the source's catalogues and download record name, in lower case: chart numbers, cell

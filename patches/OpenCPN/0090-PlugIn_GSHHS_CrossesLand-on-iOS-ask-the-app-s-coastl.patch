@@ -1,5 +1,5 @@
 From 8e0301f1cbc456ba170e57c42733d0f2c7d7c7e3 Mon Sep 17 00:00:00 2001
-From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
 Date: Sun, 13 Dec 2026 02:03:51 +0100
 Subject: [PATCH] PlugIn_GSHHS_CrossesLand: on iOS, ask the app's coastline
 

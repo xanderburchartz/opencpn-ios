@@ -12,7 +12,15 @@
 
 #include <QApplication>
 #include <QList>
+#include <QPointer>
 #include <QWidget>
+
+#include "color_scheme.h"
+
+// The night red of the glass buttons (glass_layer.mm, #d06060).
+static UIColor* NightRedUI() {
+  return [UIColor colorWithRed:0xd0 / 255.0 green:0x60 / 255.0 blue:0x60 / 255.0 alpha:1];
+}
 
 #if __has_feature(objc_arc)
 #error "startup_busy.mm gaat uit van handmatig geheugenbeheer (geen ARC)"
@@ -95,6 +103,10 @@ static const double kHudDelayProgress = 3;
 // Over a progress window the box is small, without text, under the window (see
 // ocpnios_ShowBusyHud); these change it.
 static UILabel* s_hudLabel = nil;
+static UIActivityIndicatorView* s_hudSpin = nil;
+static QPointer<QWidget> s_hudUnder;  // the box goes under it, not over the rows above
+static NSString* s_hudDefault = nil;  // "Working..."
+static NSString* s_hudText = nil;     // another text for this time (ocpnios_ShowBusyHudText)
 static NSLayoutConstraint* s_hudW = nil;
 static NSLayoutConstraint* s_hudH = nil;
 static NSLayoutConstraint* s_hudY = nil;
@@ -147,7 +159,9 @@ static UIWindow* MakeHudWindow() {
     [label.centerXAnchor constraintEqualToAnchor:box.centerXAnchor],
     [label.topAnchor constraintEqualToAnchor:spin.bottomAnchor constant:14],
   ]];
+  s_hudSpin = spin;
   s_hudLabel = label;  // kept by its superview, as the constraints by their views
+  s_hudDefault = [label.text copy];
   w.rootViewController = vc;
   return w;
 }
@@ -175,7 +189,16 @@ void ocpnios_ShowBusyHud() {
     s_hudLabel.hidden = YES;
   } else {
     s_hudY.constant = 0;
-    s_hudW.constant = 140;
+    if (s_hudUnder && s_hudUnder->isVisible()) {
+      // Under that widget: on an iPad the sheet is short and the middle of the screen was
+      // on its rows (OCI-220). In the middle if there is no room under it.
+      const CGFloat half = 60, gap = 16;
+      const CGFloat y = s_hudUnder->mapToGlobal(QPoint(0, s_hudUnder->height())).y() + gap + half;
+      if (y + half <= height) s_hudY.constant = y - height / 2;
+    }
+    s_hudLabel.text = s_hudText ?: s_hudDefault;
+    // Wider for a longer text than "Working...".
+    s_hudW.constant = MAX(140, ceil([s_hudLabel intrinsicContentSize].width) + 48);
     s_hudH.constant = 120;
     s_hudLabel.hidden = NO;
   }
@@ -192,6 +215,13 @@ void ocpnios_ShowBusyHud() {
   fade.fillMode = kCAFillModeForwards;  // na het invagen zichtbaar blijven
   fade.removedOnCompletion = NO;
   [layer addAnimation:fade forKey:@"ocpnios_hud"];
+  // The app's own look, not the system's (it was a light box at night): dark from Dark
+  // on, and the night red at dusk and night, as the glass buttons (glass_layer.mm).
+  const int look = ocpnios_UiLook();
+  s_hudWindow.overrideUserInterfaceStyle =
+      look == kUiLight ? UIUserInterfaceStyleLight : UIUserInterfaceStyleDark;
+  s_hudSpin.color = ocpnios_UiNight() ? NightRedUI() : nil;
+  s_hudLabel.textColor = ocpnios_UiNight() ? NightRedUI() : [UIColor secondaryLabelColor];
   s_hudWindow.hidden = NO;
   // Opmaak nu doen: de hoofdthread rekent hierna door en komt niet aan de normale
   // layoutronde toe; zonder dit had het vak nog geen maat en bleef het onzichtbaar.
@@ -216,4 +246,19 @@ void ocpnios_HideBusyHud() {
   if (!s_hudWindow || s_hudWindow.hidden) return;
   [s_hudWindow.rootViewController.view.layer removeAnimationForKey:@"ocpnios_hud"];
   s_hudWindow.hidden = YES;
+}
+
+// The same box with another text, for work of which the user knows what it is (the chart
+// catalogue being read, OCI-220), under `under` if given.
+void ocpnios_ShowBusyHudText(const QString& text, QWidget* under) {
+  s_hudText = text.toNSString();
+  s_hudUnder = under;
+  if (s_hudWindow && !s_hudWindow.hidden) {
+    s_hudLabel.text = s_hudText;
+    [CATransaction flush];
+  } else {
+    ocpnios_ShowBusyHud();
+  }
+  s_hudText = nil;
+  s_hudUnder = nullptr;
 }

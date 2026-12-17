@@ -1,0 +1,119 @@
+From 57d8ca0d34921d09c73950b7629154a0002d8e53 Mon Sep 17 00:00:00 2001
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 18:06:44 +0100
+Subject: [PATCH] Waypoint icons on iOS: visible at night
+
+At night OpenCPN dims every waypoint and mark icon to 20 %, so a black
+icon, such as the mark of the Tactics plugin, stays black on the dark
+chart, and so does a mark's name in the default black font.
+
+Two hooks let the iOS layer draw them in a dim red:
+
+- ReloadAllIcons takes the night icon from ocpnios_NightIcon(): black
+  and dark grey parts become a dim red, coloured parts are dimmed to
+  20 % as before.
+- The colour of a mark's name goes through ocpnios_MarkNameColour():
+  at night a dark colour becomes the same red.
+
+Both are behind __OCPN__IOS__; day and dusk, and all other platforms,
+are as before.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gui/src/route_point_gui.cpp     | 7 +++++++
+ gui/src/waypointman_gui.cpp     | 5 +++++
+ model/include/model/ios_hooks.h | 8 ++++++++
+ 3 files changed, 20 insertions(+)
+
+diff --git a/gui/src/route_point_gui.cpp b/gui/src/route_point_gui.cpp
+index 22c8a0173..4d671e49e 100644
+--- a/gui/src/route_point_gui.cpp
++++ b/gui/src/route_point_gui.cpp
+@@ -33,6 +33,7 @@
+ #include "model/cutil.h"
+ #include "model/georef.h"
+ #include "model/gui_vars.h"
++#include "model/ios_hooks.h"
+ #include "model/multiplexer.h"
+ #include "model/route.h"
+ #include "model/routeman.h"
+@@ -125,6 +126,9 @@ void RoutePointGui::Draw(ocpnDC &dc, ChartCanvas *canvas, wxPoint *rpn,
+           false, dFont->GetFaceName());
+ 
+       m_point.m_FontColor = FontMgr::Get().GetFontColor(_("Marks"));
++#ifdef __OCPN__IOS__
++      m_point.m_FontColor = ocpnios_MarkNameColour(m_point.m_FontColor);
++#endif
+       m_point.CalculateNameExtents();
+     }
+ 
+@@ -303,6 +307,9 @@ void RoutePointGui::DrawGL(ViewPort &vp, ChartCanvas *canvas, ocpnDC &dc,
+           false, dFont->GetFaceName());
+ 
+       m_point.m_FontColor = FontMgr::Get().GetFontColor(_("Marks"));
++#ifdef __OCPN__IOS__
++      m_point.m_FontColor = ocpnios_MarkNameColour(m_point.m_FontColor);
++#endif
+       if (m_point.m_iTextTexture) {
+         glDeleteTextures(1, &m_point.m_iTextTexture);
+         m_point.m_iTextTexture = 0;
+diff --git a/gui/src/waypointman_gui.cpp b/gui/src/waypointman_gui.cpp
+index 0f50a8ad1..482f1d8d3 100644
+--- a/gui/src/waypointman_gui.cpp
++++ b/gui/src/waypointman_gui.cpp
+@@ -38,6 +38,7 @@
+ #include "model/base_platform.h"
+ #include "model/config_vars.h"
+ #include "model/cutil.h"
++#include "model/ios_hooks.h"
+ #include "model/MarkIcon.h"
+ #include "model/route_point.h"
+ #include "model/svg_utils.h"
+@@ -496,7 +497,11 @@ void WayPointmanGui::ReloadAllIcons(double displayDPmm) {
+       dim_image = m_waypoint_man.CreateDimImage(pmi->iconImage, .50);
+       pmi->iconImage = dim_image;
+     } else if (m_waypoint_man.m_cs == GLOBAL_COLOR_SCHEME_NIGHT) {
++#ifdef __OCPN__IOS__
++      dim_image = ocpnios_NightIcon(pmi->iconImage);
++#else
+       dim_image = m_waypoint_man.CreateDimImage(pmi->iconImage, .20);
++#endif
+       pmi->iconImage = dim_image;
+     } else {
+       continue;
+diff --git a/model/include/model/ios_hooks.h b/model/include/model/ios_hooks.h
+index f5a453e85..d86687d71 100644
+--- a/model/include/model/ios_hooks.h
++++ b/model/include/model/ios_hooks.h
+@@ -48,6 +48,7 @@ class wxDC;
+ class wxDialog;
+ class wxFrame;
+ class wxGridCellRenderer;
++class wxImage;
+ class wxPanel;
+ class wxRect;
+ class wxScrolledWindow;
+@@ -92,6 +93,9 @@ wxString ocpnios_IconCacheDir(const wxString& dir);
+  * options (or the user setting). An empty string: use the core's own format. */
+ wxString ocpnios_LocalizedDateTime(const DateTimeFormatOptions& options,
+                                    const wxDateTime& date_time);
++/** The colour of a mark's name: at night a dark colour becomes the dim red of
++ * the night icons (ocpnios_NightIcon), else `colour` as it is. */
++wxColour ocpnios_MarkNameColour(const wxColour& colour);
+ void ocpnios_MapBundleDataPath(wxString& val);
+ /** Changes a path in the data container the app had before its last update to
+  * the current container. Returns false if \a path is not in there. */
+@@ -105,6 +109,10 @@ void ocpnios_NetmaskRowLayout(wxPanel* row, wxStaticText* text,
+ wxGridCellRenderer* ocpnios_NewSwitchCellRenderer();
+ void ocpnios_NmeaFilterRowLayout(wxPanel* row, wxCheckBox*& checkbox,
+                                  wxTextCtrl*& filter_period);
++/** A waypoint or mark icon for the night colour scheme: dimmed as
++ * WayPointman::CreateDimImage, but black and dark grey parts become a dim red,
++ * so that a black icon stays visible on the dark chart. */
++wxImage ocpnios_NightIcon(const wxImage& image);
+ void ocpnios_OnStartupDone();
+ /** Height of the home indicator strip under the chart bar, in canvas pixels
+  * (the chart itself runs under it to the screen edge). */
+-- 
+2.54.0 (Apple Git-157)
+

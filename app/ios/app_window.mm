@@ -10,6 +10,8 @@
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
+#include <unistd.h>
+
 #include <QCoreApplication>
 #include <QEvent>
 #include <QGuiApplication>
@@ -55,9 +57,20 @@ QRect ocpnios_AppWindowRect() {
 }
 
 // Draait de app in een venster (niet schermvullend)?
+// Vergelijkt met het scherm van de eigen scene, niet met het hoofdscherm: op een extern scherm
+// viel de ruimte voor de vensterknoppen anders verkeerd uit. Op een Mac nooit: daar heeft het
+// venster een echte titelbalk (OCI-208).
+bool ocpnios_AppIsOnMac();
 bool ocpnios_AppIsWindowed() {
+  if (ocpnios_AppIsOnMac()) return false;
   const QRect r = ocpnios_AppWindowRect();
-  UIScreen* scr = [UIScreen mainScreen];
+  UIScreen* scr = nil;
+  for (UIScene* sc in [UIApplication sharedApplication].connectedScenes) {
+    if (![sc isKindOfClass:[UIWindowScene class]]) continue;
+    if (!scr || sc.activationState == UISceneActivationStateForegroundActive)
+      scr = ((UIWindowScene*)sc).screen;
+  }
+  if (!scr) scr = [UIScreen mainScreen];
   if (!r.isValid() || !scr) return false;
   return r.x() + r.width() < scr.bounds.size.width - 1 ||
          r.y() + r.height() < scr.bounds.size.height - 1 || r.y() > 0;
@@ -74,10 +87,19 @@ bool ocpnios_AppIsOnMac() {
 // Own tests only (test_screen_ios.cpp, Documents/ocpnios_test_quit): the app is ended as
 // iOS ends it (swiped away, Cmd-Q on a Mac): UIKit's will-terminate notification, on which
 // Qt leaves the event loop and OpenCPN runs its own exit (wxEntry cleanup, ~MyFrame).
+// Posted from the run loop, as iOS does: posted in a Qt timer's callback, Qt ended the app
+// inside that callback and the timer then used what was gone (a crash in
+// QSingleShotTimer::timerEvent that only the test had).
+// iOS ends the process once the notification is handled; the test does the same, or the
+// app would keep running after its own exit and its timers would use what was gone.
 void ocpnios_TestTerminate() {
-  UIApplication* app = [UIApplication sharedApplication];
-  [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationWillTerminateNotification
-                                                      object:app];
+  dispatch_async(dispatch_get_main_queue(), ^{
+    UIApplication* app = [UIApplication sharedApplication];
+    [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationWillTerminateNotification
+                                                        object:app];
+    NSLog(@"ocpnios test: will-terminate handled, process ends");
+    _exit(0);
+  });
 }
 
 // Own tests only (test_screen_ios.cpp, Documents/ocpnios_test_rotate): turn the app to
@@ -196,3 +218,65 @@ void InstallFirstPaint() {
 }  // namespace
 
 Q_COREAPP_STARTUP_FUNCTION(InstallFirstPaint)
+
+void ocpnios_ChartTakeScale();  // app/ios/canvas_ios.cpp
+
+// The app on a screen that is not the main one: a Mac window on an external display, which comes
+// up on the main display and is moved right after (OCI-205, the window stayed white). Three
+// things in Qt 6.12 go wrong there:
+// - QIOSViewController makes the screen of the app's scene Qt's primary screen, but compares the
+//   scene's role by address. On a Mac the role can be another copy of the same string; new windows
+//   then still went to the main display, where the app has no window to put them in.
+// - QIOSDesktopManagerView hides the app's window when its last Qt window goes away on another
+//   screen than the main one ("back to mirroring"). Between the start-up window and the main
+//   window that is always so. Only right for a screen that shows something beside the app.
+// - A view takes the scale of the screen when it is put in the window, not when the window goes to
+//   another screen: from an external display to a Retina one the picture stayed coarse. Set before
+//   Qt tells its windows about the new screen, which is when it asks for their scale.
+namespace {
+void ScaleViews(UIView* v, CGFloat scale) {
+  for (UIView* sub in v.subviews) {
+    if (![sub isKindOfClass:NSClassFromString(@"QUIView")]) continue;
+    if (sub.contentScaleFactor != scale) {
+      sub.contentScaleFactor = scale;
+      [sub setNeedsDisplay];
+    }
+    ScaleViews(sub, scale);
+  }
+}
+
+void InstallOtherScreen() {
+  if (Method m = class_getInstanceMethod([UISceneSession class], @selector(role))) {
+    using Fn = UISceneSessionRole (*)(id, SEL);
+    static Fn original = reinterpret_cast<Fn>(method_getImplementation(m));
+    method_setImplementation(m, imp_implementationWithBlock(^UISceneSessionRole(id self_) {
+      UISceneSessionRole role = original(self_, @selector(role));
+      return [role isEqualToString:UIWindowSceneSessionRoleApplication]
+                 ? UIWindowSceneSessionRoleApplication
+                 : role;
+    }));
+  }
+  const SEL sel = @selector(willRemoveSubview:);
+  if (Method m = class_getInstanceMethod(NSClassFromString(@"QIOSDesktopManagerView"), sel)) {
+    using Fn = void (*)(id, SEL, UIView*);
+    static Fn original = reinterpret_cast<Fn>(method_getImplementation(m));
+    method_setImplementation(m, imp_implementationWithBlock(^(UIView* self_, UIView* sub) {
+      if (self_.window.windowScene.session.role == UIWindowSceneSessionRoleApplication) return;
+      original(self_, @selector(willRemoveSubview:), sub);
+    }));
+  }
+  const SEL update = NSSelectorFromString(@"updatePlatformScreen");
+  if (Method m = class_getInstanceMethod(NSClassFromString(@"QIOSViewController"), update)) {
+    using Fn = void (*)(id, SEL);
+    static Fn original = reinterpret_cast<Fn>(method_getImplementation(m));
+    method_setImplementation(m, imp_implementationWithBlock(^(UIViewController* self_) {
+      UIWindow* win = self_.viewIfLoaded.window;
+      if (win.windowScene) ScaleViews(self_.viewIfLoaded, win.windowScene.screen.scale);
+      original(self_, NSSelectorFromString(@"updatePlatformScreen"));
+      ocpnios_ChartTakeScale();
+    }));
+  }
+}
+}  // namespace
+
+Q_COREAPP_STARTUP_FUNCTION(InstallOtherScreen)

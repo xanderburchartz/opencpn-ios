@@ -1,5 +1,5 @@
 From ce80e1bfd33e2eed29bbc0f1716aea4b707c6acd Mon Sep 17 00:00:00 2001
-From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 12:38:49 +0100
 Subject: [PATCH 84/84] svg_utils: on iOS, name cached icons independent of the
  app's container

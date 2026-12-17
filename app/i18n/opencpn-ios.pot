@@ -21,8 +21,16 @@ msgstr ""
 msgid "%d of %d"
 msgstr ""
 
+#: ships_ios.cpp
+msgid "%d ships"
+msgstr ""
+
 #: options_ios.cpp, plugin_list_ios.cpp
 msgid "1 chart"
+msgstr ""
+
+#: ships_ios.cpp
+msgid "1 ship"
 msgstr ""
 
 #: wr_sheet_ios.cpp
@@ -39,6 +47,11 @@ msgstr ""
 
 #: options_ios.cpp
 msgid "AIS Display"
+msgstr ""
+
+#: ships_ios.cpp
+msgctxt "AIS target list"
+msgid "Ships"
 msgstr ""
 
 #: options_ios.cpp
@@ -73,6 +86,10 @@ msgstr ""
 msgid "Add without Computing"
 msgstr ""
 
+#: options_ios.cpp
+msgid "After an unexpected stop a report goes to the developer at the next start. Your position, routes and charts are not sent."
+msgstr ""
+
 #: wr_sheet_ios.cpp
 msgid "Air Pressure"
 msgstr ""
@@ -95,6 +112,10 @@ msgstr ""
 
 #: wr_sheet_ios.cpp
 msgid "All departures"
+msgstr ""
+
+#: wr_sheet_ios.cpp
+msgid "All polars are there"
 msgstr ""
 
 #: wr_sheet_ios.cpp
@@ -151,6 +172,10 @@ msgstr ""
 
 #: wr_sheet_ios.cpp
 msgid "At the Finger"
+msgstr ""
+
+#: ships_ios.cpp
+msgid "Auto sort"
 msgstr ""
 
 #: toolbar_ios.cpp
@@ -277,6 +302,14 @@ msgstr ""
 msgid "COG predictor (min)"
 msgstr ""
 
+#: ships_ios.cpp
+msgid "Call sign"
+msgstr ""
+
+#: ships_ios.cpp
+msgid "Centre"
+msgstr ""
+
 #: ais_list_ios.cpp
 msgid "Centre and close"
 msgstr ""
@@ -338,6 +371,10 @@ msgid "Choose From and To"
 msgstr ""
 
 #: wr_sheet_ios.cpp
+msgid "Choose Polar"
+msgstr ""
+
+#: wr_sheet_ios.cpp
 msgid "Choose Polar..."
 msgstr ""
 
@@ -383,6 +420,10 @@ msgstr ""
 
 #: wr_sheet_ios.cpp
 msgid "Climatology: the usual wind of the month, where the GRIB ends."
+msgstr ""
+
+#: ships_ios.cpp
+msgid "Closest approach"
 msgstr ""
 
 #: wr_sheet_ios.cpp
@@ -449,7 +490,7 @@ msgstr ""
 msgid "Continue without Data"
 msgstr ""
 
-#: options_ios.cpp
+#: options_ios.cpp, ships_ios.cpp
 msgid "Copied"
 msgstr ""
 
@@ -465,12 +506,20 @@ msgstr ""
 msgid "Course averaged over this time"
 msgstr ""
 
+#: ships_ios.cpp
+msgid "Course over ground"
+msgstr ""
+
 #: status_panel.cpp
 msgid "Course over ground (COG)"
 msgstr ""
 
 #: options_ios.cpp
 msgid "Course-up damping"
+msgstr ""
+
+#: options_ios.cpp
+msgid "Crash Reports"
 msgstr ""
 
 #: crash_report.mm
@@ -623,6 +672,10 @@ msgstr ""
 
 #: status_panel.cpp
 msgid "Distance to destination"
+msgstr ""
+
+#: crash_report.mm
+msgid "Don't Send"
 msgstr ""
 
 #: chartdldr_ios.cpp
@@ -845,6 +898,10 @@ msgstr ""
 msgid "Hide after (seconds)"
 msgstr ""
 
+#: ships_ios.cpp
+msgid "Hide all tracks"
+msgstr ""
+
 #: wr_sheet_ios.cpp
 msgid "Highest SOG"
 msgstr ""
@@ -861,12 +918,20 @@ msgstr ""
 msgid "Humidity"
 msgstr ""
 
+#: crash_report.mm
+msgid "If OpenCPN stops unexpectedly, the app sends a report to the developer at the next start: what went wrong, the type of device and the last buttons and menus used."
+msgstr ""
+
 #: wr_sheet_ios.cpp
 msgid "Included Example Boats"
 msgstr ""
 
 #: polar_ios.cpp
 msgid "Included Polars"
+msgstr ""
+
+#: ships_ios.cpp
+msgid "Info"
 msgstr ""
 
 #: wr_sheet_ios.cpp
@@ -901,6 +966,10 @@ msgstr ""
 msgid "Land in the way"
 msgstr ""
 
+#: ships_ios.cpp
+msgid "Limit range"
+msgstr ""
+
 #: wr_sheet_ios.cpp
 msgid "Limits"
 msgstr ""
@@ -911,6 +980,10 @@ msgstr ""
 
 #: wr_sheet_ios.cpp
 msgid "Lines"
+msgstr ""
+
+#: chartdldr_ios.cpp
+msgid "Loading Catalog…"
 msgstr ""
 
 #: wr_sheet_ios.cpp
@@ -981,6 +1054,10 @@ msgstr ""
 msgid "Measurements"
 msgstr ""
 
+#: wr_sheet_ios.cpp
+msgid "Missing"
+msgstr ""
+
 #: plugin_rows_ios.cpp
 msgid "Monthly climate data"
 msgstr ""
@@ -1015,6 +1092,10 @@ msgstr ""
 
 #: plugin_rows_ios.cpp
 msgid "Navico Autopilot"
+msgstr ""
+
+#: ships_ios.cpp
+msgid "Navigation status"
 msgstr ""
 
 #: options_ios.cpp
@@ -1053,7 +1134,7 @@ msgstr ""
 msgid "No %s"
 msgstr ""
 
-#: ais_list_ios.cpp
+#: ais_list_ios.cpp, ships_ios.cpp
 msgid "No AIS targets"
 msgstr ""
 
@@ -1298,6 +1379,10 @@ msgid "Polar diagrams"
 msgstr ""
 
 #: wr_sheet_ios.cpp
+msgid "Polar missing"
+msgstr ""
+
+#: wr_sheet_ios.cpp
 msgid "Polar of the New Boat"
 msgstr ""
 
@@ -1357,6 +1442,10 @@ msgstr ""
 msgid "Raymarine Autopilot"
 msgstr ""
 
+#: plugin_list_ios.cpp
+msgid "Reading charts"
+msgstr ""
+
 #: connections_ios.cpp
 msgid "Receiving"
 msgstr ""
@@ -1403,6 +1492,10 @@ msgstr ""
 
 #: status_panel.cpp
 msgid "Reverse"
+msgstr ""
+
+#: ships_ios.cpp
+msgid "Reverse order"
 msgstr ""
 
 #: status_panel.cpp
@@ -1521,6 +1614,10 @@ msgstr ""
 msgid "Search Polars"
 msgstr ""
 
+#: ships_ios.cpp
+msgid "Search by name"
+msgstr ""
+
 #: wr_sheet_ios.cpp
 msgid "Search for"
 msgstr ""
@@ -1531,6 +1628,14 @@ msgstr ""
 
 #: source_scan.cpp
 msgid "Select the sources to add (receive only):"
+msgstr ""
+
+#: options_ios.cpp
+msgid "Send Automatically"
+msgstr ""
+
+#: crash_report.mm
+msgid "Send crash reports automatically?"
 msgstr ""
 
 #: wr_sheet_ios.cpp
@@ -1599,6 +1704,10 @@ msgstr ""
 
 #: plugin_rows_ios.cpp
 msgid "Smartpilot and EVO"
+msgstr ""
+
+#: ships_ios.cpp
+msgid "Sort by"
 msgstr ""
 
 #: file_picker.mm, options_ios.cpp
@@ -1713,6 +1822,10 @@ msgstr ""
 msgid "The saved polar stays."
 msgstr ""
 
+#: crash_report.mm
+msgid "This helps me a lot and I really appreciate it!"
+msgstr ""
+
 #: plugin_rows_ios.cpp
 msgid "This plugin has no button on the toolbar."
 msgstr ""
@@ -1743,6 +1856,10 @@ msgstr ""
 
 #: wr_sheet_ios.cpp
 msgid "Time per Tack"
+msgstr ""
+
+#: ships_ios.cpp
+msgid "Time to approach"
 msgstr ""
 
 #: status_panel.cpp
@@ -1839,6 +1956,10 @@ msgstr ""
 
 #: polar_ios.cpp
 msgid "Use for Boat..."
+msgstr ""
+
+#: wr_sheet_ios.cpp
+msgid "Use the One in the App"
 msgstr ""
 
 #: polar_ios.cpp
@@ -1993,6 +2114,10 @@ msgstr ""
 msgid "Your Other Polars"
 msgstr ""
 
+#: crash_report.mm
+msgid "Your position, routes and charts are not sent."
+msgstr ""
+
 #: map_controls_ios.cpp
 msgid "Zoom in"
 msgstr ""
@@ -2007,6 +2132,11 @@ msgstr ""
 
 #: wr_sheet_ios.cpp
 msgid "at sea"
+msgstr ""
+
+#: ios_tr.cpp
+msgctxt "button"
+msgid "Done"
 msgstr ""
 
 #: wr_sheet_ios.cpp

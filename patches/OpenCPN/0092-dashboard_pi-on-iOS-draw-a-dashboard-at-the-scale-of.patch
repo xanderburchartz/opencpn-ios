@@ -1,5 +1,5 @@
 From fc2eaf55df301f61b0538361be935e5560f71c9b Mon Sep 17 00:00:00 2001
-From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
 Date: Sun, 13 Dec 2026 10:28:02 +0100
 Subject: [PATCH] dashboard_pi: on iOS, draw a dashboard at the scale of its
  pane

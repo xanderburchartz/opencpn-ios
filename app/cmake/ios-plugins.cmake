@@ -421,6 +421,10 @@ ocpnios_ext_plugin(watchdog_pi GLCOMPAT
     "src/WatchdogDialog.cpp@@        Alarm::s_Alarms.push_back(alarm)%SEMI%@@        Alarm::s_Alarms.push_back(alarm)%SEMI%\n        Alarm::SaveConfigAll()%SEMI%"
     "src/WatchdogDialog.cpp@@    delete m_menualarm%SEMI%@@    delete m_menualarm%SEMI%\n    Alarm::SaveConfigAll()%SEMI%"
     "src/WatchdogDialog.cpp@@    Alarm::DeleteAll()%SEMI%@@    Alarm::DeleteAll()%SEMI%\n    Alarm::SaveConfigAll()%SEMI%"
+    # No Boundary in New alarm: its areas come from OCPN Draw, which the app does not have, so
+    # such an alarm can never go off (OCI-192, decision Xander 14 Dec 2026). An alarm someone
+    # already has stays in the list. This line only; OCI-212 removes it with OCPN Draw.
+    "src/NewAlarmDialog.cpp@@        {BOUNDARY, _(\"Boundary\"), _(\"Alerts when crossing user-defined boundaries or exclusion zones\")},\n@@"
   DEFINES TIXML_USE_STL PLUGIN_USE_SVG USE_S57)
 ocpnios_ext_plugin(vdr_pi COMMON vdr
   EXCLUDE "/src/plugingl/"

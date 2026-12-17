@@ -24,6 +24,7 @@
 #include "chartdb.h"
 #include "chcanv.h"
 #include "compass.h"
+#include "gl_chart_canvas.h"
 #include "notification_manager_gui.h"
 #include "ocpn_frame.h"
 #include "quilt.h"
@@ -242,6 +243,13 @@ void ChartCanvas::IosUpdateCompassScale(bool &b_update) {
       wxLogMessage("iOS: chart scale %.2f -> %.2f", m_displayScale, cs);
       m_displayScale = cs;
       VPoint.SetPixelScale(m_displayScale);
+      // The window went to a screen with another scale: its size in points is the same, so no
+      // size event comes, while the chart's size in pixels is another one (OCI-205).
+      CallAfter([this] {
+        SendSizeEvent();
+        if (GetglCanvas()) GetglCanvas()->SendSizeEvent();
+        Refresh();
+      });
     }
     // After rotating the compass/GPS box stood partly off the right edge (TestFlight
     // build 4, iPhone Pro Max with the notification bell): its width (m_rect) came from
@@ -354,6 +362,19 @@ bool ocpnios_TrackpadPanChart(QWidget *w, const QPoint &delta) {
     return true;
   }
   return false;
+}
+
+// The app went to a screen with another scale (app_window.mm). Nothing sends a size event: in
+// points the chart is as large as it was. Without this it kept its old size in pixels until the
+// one second timer saw the new scale: a small chart with black around it on a Retina screen.
+// Drawn here and not at the next update, so no frame with the old size comes in between.
+void ocpnios_ChartTakeScale() {
+  for (unsigned int i = 0; i < g_canvasArray.GetCount(); i++) {
+    ChartCanvas *cc = g_canvasArray.Item(i);
+    if (!cc || !g_bopengl || cc->GetDisplayScale() == cc->GetContentScaleFactor()) continue;
+    cc->SendSizeEvent();  // OnSize: new scale, size in pixels and view
+    if (cc->GetglCanvas()) cc->GetglCanvas()->GetHandle()->repaint();
+  }
 }
 
 #endif  // __OCPN__IOS__

@@ -1,5 +1,5 @@
 From d2f906cdabaefa6cbaa2162d09ec4eddbf812472 Mon Sep 17 00:00:00 2001
-From: xanderburchartz <210020462+xanderburchartz@users.noreply.github.com>
+From: Xander Burchartz <210020462+xanderburchartz@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 12:38:49 +0100
 Subject: [PATCH 83/84] s57chart: on iOS, name SENC files independent of the
  app's container
